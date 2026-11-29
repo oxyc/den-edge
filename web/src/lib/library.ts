@@ -503,7 +503,7 @@ export class ContinueSummaries {
       );
     });
     const live = new Set([...kept.map((record) => titleKey(record.title)), ...active]);
-    // A series marked Seen as a whole is followed with no episode of it watched (`airing.ts` `followedOf`): its
+    // A series marked Seen as a whole is followed with no episode of it watched (den-core `new_episodes`): its
     // dismissal is what takes it off Coming up.
     for (const record of records)
       if (!record.deleted && record.title.type === 'tv' && record.status === 'watched')
@@ -781,7 +781,7 @@ export class ContinueProjector {
   /**
    * The series watched up to their newest aired episode, as den-core last answered them (`continue_entry` code
    * `finished` or `not_aired`): off the row with nothing to offer yet, and caught up. What following a series off
-   * the row rests on (`airing.ts` `followedOf`).
+   * the row rests on (den-core `new_episodes`).
    */
   caughtUp(): SeriesRef[] {
     const out: SeriesRef[] = [];
