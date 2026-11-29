@@ -6,33 +6,15 @@ export type HouseholdWrite =
   { effect: 'allow' | 'refuse' } | { effect: 'restrict'; values: SettingsRow['values'] };
 
 /**
- * The household write rule (profiles-v1 §2), shaped as den-core's `profile_household_write` answers it, so that op
- * replaces this body once it is vendored. Until then it is den-core's `profile_scoped_name`: every preference is
- * profile-scoped, so a `set:prefs` row is refused whole, and `set:keys` keeps everything but `simkl`.
+ * The household write rule (profiles-v1 §2): den-core's `profile_household_write`, the rule the Apple apps run. Every
+ * preference is profile-scoped, so a `set:prefs` row is refused whole; `set:keys` keeps everything but `simkl`; and a
+ * pre-v4 row name (`rec:`, `ep:`, `wat:`, `snt:`, `set:tracker-event:`) is refused, as no v4 write sends one.
  */
 export function profileHouseholdWrite(row: {
   name: string;
   values?: SettingsRow['values'];
 }): HouseholdWrite {
-  const { name } = row;
-  if (
-    name.startsWith('title:') ||
-    name.startsWith('season:') ||
-    name.startsWith('dlv:') ||
-    name.startsWith('set:deliver:') ||
-    name.startsWith('set:handoff:') ||
-    name === 'set:trackers' ||
-    name === 'set:assistant-applied' ||
-    name === 'set:follows' ||
-    name === 'set:updates'
-  )
-    return { effect: 'refuse' };
-  if (name === 'set:prefs') return { effect: 'refuse' };
-  if (name !== 'set:keys') return { effect: 'allow' };
-  const { simkl: _owner, ...household } = row.values ?? {};
-  return Object.keys(household).length
-    ? { effect: 'restrict', values: household }
-    : { effect: 'refuse' };
+  return syncPolicy<HouseholdWrite>({ op: 'profile_household_write', row });
 }
 
 /**

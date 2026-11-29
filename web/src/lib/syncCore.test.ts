@@ -65,8 +65,17 @@ describe('shared Rust WASM sync policy', () => {
   const assistantOp = (request: Record<string, unknown>) =>
     String(request.op).startsWith('assistant_');
   // Native and Hearth carry audio_pick. Browser modules deliberately do not: Web sends wanted languages to Remux,
-  // which owns the pick. Keep running its shared fixtures, but prove this smaller binding refuses the operation.
-  const browserRefusedOps = new Set(['audio_pick']);
+  // which owns the pick. The rest only the Apple apps call (den-core's `apple` feature). Keep running their shared
+  // fixtures, but prove these smaller bindings refuse them.
+  const browserRefusedOps = new Set([
+    'audio_pick',
+    'aired_episodes',
+    'series_state',
+    'commands',
+    'retry',
+    'profile_household_audit',
+    'profile_policy_normalize_legacy',
+  ]);
   // recovery_derive is the one case that is not a few microseconds of policy: the den-spec vector is a real
   // Argon2id at 64 MiB (the cost is the point of the code, and a weaker vector would not be the contract), about
   // 0.3 s on an idle machine and memory-bandwidth bound, so it slows far more than the rest when runners share a

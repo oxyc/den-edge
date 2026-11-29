@@ -320,18 +320,19 @@ it('scopes production Continue work to changed layouts and reuses policy for pre
     values: { 'one.name': { value: { string: name }, at: [1, 0, 'test'] } },
   });
   let decisions = 0;
-  const projector = new ContinueProjector((request) => {
-    decisions++;
-    return syncPolicy(request);
+  const projector = new ContinueProjector((series) => {
+    decisions += series.length;
+    return syncPolicy({ op: 'continue_entries', series });
   });
   const stringify = vi.spyOn(JSON, 'stringify');
+  // A series' projector cache key (its `continue_entry` input), and one `continue_entries` request per decision call.
   const requestStrings = () =>
     stringify.mock.calls.filter(
       ([value]) =>
         typeof value === 'object' &&
         value !== null &&
-        'op' in value &&
-        value.op === 'continue_entry',
+        (('op' in value && value.op === 'continue_entries') ||
+          (!('op' in value) && 'title_watched' in value)),
     ).length;
 
   try {
@@ -340,7 +341,8 @@ it('scopes production Continue work to changed layouts and reuses policy for pre
     expect(initial[0]).toMatchObject({ seconds: 100, device: 'Living Room' });
     expect({ decisions, requestStrings: requestStrings() }).toEqual({
       decisions: 3,
-      requestStrings: 6,
+      // Three cache keys and one request, rather than a request per series.
+      requestStrings: 4,
     });
 
     decisions = 0;

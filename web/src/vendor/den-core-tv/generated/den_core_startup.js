@@ -80,32 +80,6 @@ export class LibraryColumns {
         wasm.__wbg_librarycolumns_free(ptr, 0);
     }
     /**
-     * Continue Watching with `layouts` (JSON, by TMDB id) and `airing` (JSON, or none).
-     * @param {number} now
-     * @param {string} layouts
-     * @param {string | null} [airing]
-     * @returns {ColumnsAnswer}
-     */
-    continuing(now, layouts, airing) {
-        const val3 = +now;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(layouts, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = isLikeNone(airing) ? 0 : passStringToWasm0(airing, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        const ret = wasm.librarycolumns_continuing(this.__wbg_ptr, val3, ptr0, len0, ptr1, len1);
-        if (ret[2]) {
-            throw takeObject(ret[1]);
-        }
-        return ColumnsAnswer.__wrap(ret[0]);
-    }
-    /**
      * `doc_decode` of one row's plaintext, its document kept here: the decode's envelope without the document.
      * @param {Uint8Array | number[]} plaintext
      * @param {string | null} [expected]
@@ -228,14 +202,6 @@ export class LibraryColumns {
             throw takeObject(ret[1]);
         }
         return ret[0] >>> 0;
-    }
-    /**
-     * @param {number} now
-     * @returns {ColumnsAnswer}
-     */
-    watchlist(now) {
-        const ret = wasm.librarycolumns_watchlist(this.__wbg_ptr, now);
-        return ColumnsAnswer.__wrap(ret);
     }
 }
 if (Symbol.dispose) LibraryColumns.prototype[Symbol.dispose] = LibraryColumns.prototype.free;

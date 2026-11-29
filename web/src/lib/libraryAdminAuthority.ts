@@ -8,6 +8,7 @@ import {
 import type { ClockStore } from './clockStore';
 import { buildHistoryExport } from './historyExport';
 import { householdScoped, profileScoped } from './householdScope';
+import { ensureDeferredSyncPolicy } from './syncLoader';
 import { linkKeys } from './inbox';
 import { unaccounted } from './localLibraryMove';
 import { ASSISTANT_RECORDS } from './libraryAssistantAuthority';
@@ -532,6 +533,8 @@ export class LibraryAdminAuthority {
       };
     }
     try {
+      // Splitting rows by scope asks den-core's deferred policy (`profile_household_write`).
+      if (part.scope) await ensureDeferredSyncPolicy();
       const rows = source.storedRows().flatMap((row): Row[] => {
         if (row.kind === 'set' && row.name === 'recovery') return [];
         if (!part.scope) return [row];

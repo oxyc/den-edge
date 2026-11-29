@@ -695,7 +695,13 @@ export function airedSeasons(
     }));
 }
 
-type ContinueDecision = (request: Record<string, unknown>) => ContinueAnswer;
+/** `continue_entries`: each series' `continue_entry` input, answered in order in one call. */
+type ContinueDecision = (series: Record<string, unknown>[]) => ContinueAnswer[];
+
+/** The series a projection asks about, by key, each answered once (`ContinueProjector`'s memo). */
+type ContinueDecide = (
+  asked: ReadonlyArray<readonly [string, Record<string, unknown>]>,
+) => ContinueAnswer[];
 
 export type SeriesRef = { type: 'tv'; id: number };
 /** A series' ref from its `titleKey` (`tv:1399`). */
@@ -723,8 +729,41 @@ export class ContinueProjector {
   private airingChanged = new Set<string>();
 
   constructor(
-    private readonly decide: ContinueDecision = (request) => syncPolicy<ContinueAnswer>(request),
+    private readonly decide: ContinueDecision = (series) =>
+      syncPolicy<ContinueAnswer[]>({ op: 'continue_entries', series }),
   ) {}
+
+  /**
+   * Each asked series' answer: the one kept for it when its input is unchanged, else den-core's, every changed series
+   * in one `continue_entries` call.
+   */
+  private answers(
+    asked: ReadonlyArray<readonly [string, Record<string, unknown>]>,
+    live?: Set<string>,
+  ): ContinueAnswer[] {
+    const answers: (ContinueAnswer | undefined)[] = [];
+    const missing: { at: number; key: string; input: string; request: Record<string, unknown> }[] =
+      [];
+    asked.forEach(([key, request], at) => {
+      live?.add(key);
+      const input = JSON.stringify(request);
+      const known = this.decisions.get(key);
+      if (known?.input === input) answers.push(known.answer);
+      else {
+        answers.push(undefined);
+        missing.push({ at, key, input, request });
+      }
+    });
+    if (missing.length) {
+      const decided = this.decide(missing.map(({ request }) => request));
+      missing.forEach(({ at, key, input }, i) => {
+        const answer = decided[i]!;
+        this.decisions.set(key, { input, answer });
+        answers[at] = answer;
+      });
+    }
+    return answers as ContinueAnswer[];
+  }
 
   /**
    * The followed series' release dates from now on. Returns whether any series' dates, or the day they are counted
@@ -763,16 +802,11 @@ export class ContinueProjector {
     this.airingChanged.clear();
 
     const live = new Set<string>();
-    const decision = (key: string, request: Record<string, unknown>): ContinueAnswer => {
-      live.add(key);
-      const input = JSON.stringify(request);
-      const known = this.decisions.get(key);
-      if (known?.input === input) return known.answer;
-      const answer = this.decide(request);
-      this.decisions.set(key, { input, answer });
-      return answer;
-    };
-    const candidates = continueCandidates(library, decision, this.airing);
+    const candidates = continueCandidates(
+      library,
+      (asked) => this.answers(asked, live),
+      this.airing,
+    );
     for (const key of this.decisions.keys()) if (!live.has(key)) this.decisions.delete(key);
     this.rememberProjection(library, candidates);
     return candidates;
@@ -840,6 +874,8 @@ export class ContinueProjector {
       this.library = library;
       return this.candidates;
     }
+    // Every changed series' plan first, so their decisions are one `continue_entries` call.
+    const plans: { key: string; plan: ReturnType<typeof continuePlan> }[] = [];
     for (const key of changes) {
       const current = library.shapes.get(key);
       if (current) this.shapes.set(key, copyShape(current));
@@ -852,18 +888,12 @@ export class ContinueProjector {
         shapes: current ? new Map([[key, current]]) : new Map(),
         dismissed: dismissed === undefined ? new Map() : new Map([[key, dismissed]]),
       };
-      const candidate = continueCandidates(
-        one,
-        (candidateKey, request) => {
-          const input = JSON.stringify(request);
-          const known = this.decisions.get(candidateKey);
-          if (known?.input === input) return known.answer;
-          const answer = this.decide(request);
-          this.decisions.set(candidateKey, { input, answer });
-          return answer;
-        },
-        this.airing,
-      )[0];
+      plans.push({ key, plan: continuePlan(one, this.airing) });
+    }
+    const answers = this.answers(plans.flatMap(({ plan }) => plan.asked));
+    let at = 0;
+    for (const { key, plan } of plans) {
+      const candidate = plan.finish(answers.slice(at, (at += plan.asked.length)))[0];
       if (candidate) this.seriesCandidates.set(key, candidate);
       else this.seriesCandidates.delete(key);
     }
@@ -964,9 +994,24 @@ function changedShapes(
 /** Started series (the episode to resume or start next), then in-progress movies, before display fields arrive. */
 function continueCandidates(
   library: Library,
-  decide: (key: string, request: Record<string, unknown>) => ContinueAnswer,
+  decide: ContinueDecide,
   airing?: ContinueAiring,
 ): ContinueCandidate[] {
+  const plan = continuePlan(library, airing);
+  return plan.finish(decide(plan.asked));
+}
+
+/**
+ * `continueCandidates` in two halves: the series to ask den-core about (`asked`, each by key), and the candidates from
+ * its answers in the same order (`finish`). Several plans' asks go to den-core in one call.
+ */
+function continuePlan(
+  library: Library,
+  airing?: ContinueAiring,
+): {
+  asked: (readonly [string, Record<string, unknown>])[];
+  finish: (answers: readonly ContinueAnswer[]) => ContinueCandidate[];
+} {
   const dismissedSince = (key: string, activity: number) =>
     (library.dismissed.get(key) ?? -Infinity) >= activity;
   const records = new Map(
@@ -977,10 +1022,6 @@ function continueCandidates(
   const watchedTitles = new Set(
     [...records].flatMap(([key, record]) => (record.status === 'watched' ? [key] : [])),
   );
-  const seen = new Set<string>();
-  const entries: ContinueCandidate[] = [];
-  const activity = new Map<string, number>();
-
   const { latest, finished, flagged } = new ContinueSummaries(library);
   const position = (at?: { season: number; episode: number }) =>
     at ? { season: at.season, episode: at.episode } : null;
@@ -992,6 +1033,8 @@ function continueCandidates(
   const series = [...new Set([...latest.keys(), ...flagged.keys()])].sort(
     (a, b) => (latest.get(b)?.updatedAt ?? -Infinity) - (latest.get(a)?.updatedAt ?? -Infinity),
   );
+  const pending: { key: string; ref: Pick<Title, 'type' | 'id'>; mark?: Mark }[] = [];
+  const asked: (readonly [string, Record<string, unknown>])[] = [];
   for (const key of series) {
     const mark = latest.get(key);
     // A series known only through a bare watched flag has no mark to identify it, so its record does. Display
@@ -1000,80 +1043,93 @@ function continueCandidates(
     if (!ref || (ref.type !== 'movie' && ref.type !== 'tv')) continue;
     const shape = library.shapes.get(key);
     const dated = airing?.series.get(key);
-    // Branch on `code`, never on `reason`: matching the prose swallowed "dismissed" once and put a dismissed
-    // series back on the row.
-    const answer = decide(key, {
-      op: 'continue_entry',
-      mark: mark
-        ? {
-            season: mark.season,
-            episode: mark.episode,
-            fraction: mark.fraction,
-            at: mark.updatedAt,
-          }
-        : null,
-      finished: finishedAt(finished.get(key)),
-      flag: position(flagged.get(key)),
-      seasons: [...(shape?.counts ?? new Map())].map(([season, episodes]) => ({
-        season,
-        episodes,
-      })),
-      last_aired: shape?.lastAired ?? null,
-      dismissed_at: library.dismissed.get(key) ?? null,
-      title_watched: watchedTitles.has(key),
-      ...(dated && airing
-        ? { airing: dated.episodes, today: airing.today, ended: dated.ended }
-        : {}),
-    });
-    if (answer.action === 'none' || !answer.episode || seen.has(key)) continue;
-    seen.add(key);
-    activity.set(key, mark?.updatedAt ?? -Infinity);
-    // Continue Watching may already offer the next episode while the TV is still playing the opening or ending
-    // of this one. Keep that policy answer in `episode`/`fraction`, but carry the latest physical position beside
-    // it so the live clock never disappears merely because the resume policy crossed one of its thresholds.
-    const positioned = mark?.seconds !== undefined;
-    entries.push({
-      ref,
-      display: mark ? 'mark' : 'record',
-      fraction: answer.fraction,
-      episode: answer.episode,
-      ...(answer.action === 'upcoming' && answer.date ? { upcoming: answer.date } : {}),
-      ...(positioned
-        ? {
-            seconds: mark.seconds,
-            ...(mark.playing !== undefined ? { playing: mark.playing } : {}),
-            at: mark.updatedAt,
-            liveEpisode: { season: mark.season, episode: mark.episode },
-            liveFraction: mark.fraction,
-            ...(mark.updatedBy ? { by: mark.updatedBy } : {}),
-          }
-        : {}),
-    });
+    pending.push({ key, ref, mark });
+    asked.push([
+      key,
+      {
+        mark: mark
+          ? {
+              season: mark.season,
+              episode: mark.episode,
+              fraction: mark.fraction,
+              at: mark.updatedAt,
+            }
+          : null,
+        finished: finishedAt(finished.get(key)),
+        flag: position(flagged.get(key)),
+        seasons: [...(shape?.counts ?? new Map())].map(([season, episodes]) => ({
+          season,
+          episodes,
+        })),
+        last_aired: shape?.lastAired ?? null,
+        dismissed_at: library.dismissed.get(key) ?? null,
+        title_watched: watchedTitles.has(key),
+        ...(dated && airing
+          ? { airing: dated.episodes, today: airing.today, ended: dated.ended }
+          : {}),
+      },
+    ]);
   }
 
-  const movies = library.records
-    .filter((r) => !r.deleted && r.status === 'inProgress' && r.title.type === 'movie')
-    .sort((a, b) => b.progressAt - a.progressAt);
-  for (const record of movies) {
-    const key = titleKey(record.title);
-    if (dismissedSince(key, record.progressAt) || seen.has(key)) continue;
-    seen.add(key);
-    activity.set(key, record.progressAt);
-    entries.push({
-      ref: record.title,
-      display: 'record',
-      fraction: record.progress,
-      ...(record.seconds !== undefined
-        ? {
-            seconds: record.seconds,
-            ...(record.playing !== undefined ? { playing: record.playing } : {}),
-            at: record.progressAt,
-            ...(record.progressBy ? { by: record.progressBy } : {}),
-          }
-        : {}),
+  const finish = (answers: readonly ContinueAnswer[]): ContinueCandidate[] => {
+    const seen = new Set<string>();
+    const entries: ContinueCandidate[] = [];
+    const activity = new Map<string, number>();
+    pending.forEach(({ key, ref, mark }, i) => {
+      // Branch on `code`, never on `reason`: matching the prose swallowed "dismissed" once and put a dismissed
+      // series back on the row.
+      const answer = answers[i]!;
+      if (answer.action === 'none' || !answer.episode || seen.has(key)) return;
+      seen.add(key);
+      activity.set(key, mark?.updatedAt ?? -Infinity);
+      // Continue Watching may already offer the next episode while the TV is still playing the opening or ending
+      // of this one. Keep that policy answer in `episode`/`fraction`, but carry the latest physical position beside
+      // it so the live clock never disappears merely because the resume policy crossed one of its thresholds.
+      const positioned = mark?.seconds !== undefined;
+      entries.push({
+        ref,
+        display: mark ? 'mark' : 'record',
+        fraction: answer.fraction,
+        episode: answer.episode,
+        ...(answer.action === 'upcoming' && answer.date ? { upcoming: answer.date } : {}),
+        ...(positioned
+          ? {
+              seconds: mark.seconds,
+              ...(mark.playing !== undefined ? { playing: mark.playing } : {}),
+              at: mark.updatedAt,
+              liveEpisode: { season: mark.season, episode: mark.episode },
+              liveFraction: mark.fraction,
+              ...(mark.updatedBy ? { by: mark.updatedBy } : {}),
+            }
+          : {}),
+      });
     });
-  }
-  return newestFirst(entries, activity);
+
+    const movies = library.records
+      .filter((r) => !r.deleted && r.status === 'inProgress' && r.title.type === 'movie')
+      .sort((a, b) => b.progressAt - a.progressAt);
+    for (const record of movies) {
+      const key = titleKey(record.title);
+      if (dismissedSince(key, record.progressAt) || seen.has(key)) continue;
+      seen.add(key);
+      activity.set(key, record.progressAt);
+      entries.push({
+        ref: record.title,
+        display: 'record',
+        fraction: record.progress,
+        ...(record.seconds !== undefined
+          ? {
+              seconds: record.seconds,
+              ...(record.playing !== undefined ? { playing: record.playing } : {}),
+              at: record.progressAt,
+              ...(record.progressBy ? { by: record.progressBy } : {}),
+            }
+          : {}),
+      });
+    }
+    return newestFirst(entries, activity);
+  };
+  return { asked, finish };
 }
 
 /**
