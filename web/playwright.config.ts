@@ -64,6 +64,7 @@ export default defineConfig({
     'big-library-retained-pull.spec.mjs',
     'big-library-edit.spec.mjs',
     'big-library-airing.spec.mjs',
+    'big-library-lg-home.spec.mjs',
     'big-library-shared-worker.spec.mjs',
     'profile-key-reset-route.spec.mjs',
     ...PRODUCTION_BUILD_SPECS,
