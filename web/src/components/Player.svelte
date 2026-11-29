@@ -144,11 +144,14 @@
     cancelsAutoSkip,
     fetchSkipSegments,
     nextAutoSkip,
+    noteSkip,
     recheckDue,
     SKIP_LABEL,
+    skipTarget,
     type PendingAutoSkip,
     type SkipKind,
     type SkipSegment,
+    type SkipTries,
   } from '../lib/skipdb';
   import {
     bingeGroupFor,
@@ -5080,6 +5083,8 @@
    * so it cannot loop. Plain, like `skipped`.
    */
   const autoSkipSettled: Partial<Record<SkipKind, true>> = {};
+  /** The skips made of each kind (`noteSkip`), so one the player undid is made again. Plain, like `skipped`. */
+  const skipTries: Partial<Record<SkipKind, SkipTries>> = {};
   /** The announced automatic skip, if one is counting down. Plain: `autoSkipIn` is what renders. */
   let autoSkipPending: PendingAutoSkip | null = null;
   /** The countdown's whole seconds, changing once a second rather than at every tick. */
@@ -5170,13 +5175,15 @@
       void loadSegments();
     }
     if (!segments.length) return;
-    active = activeAt(segments, at, length());
+    // Credits to the end are offered only where there is a next episode to hand over to.
+    active = activeAt(segments, at, length(), !!onnext && typeof nextEpisode === 'object');
     const next = nextAutoSkip(
       autoSkip,
       active,
       !!active && !!(skipped[active.kind] || autoSkipSettled[active.kind]),
       autoSkipPending,
       now,
+      active ? skipTries[active.kind] : undefined,
     );
     if (next === 'skip') {
       autoSkipSettled[active!.kind] = true;
@@ -5289,10 +5296,18 @@
     const segment = active;
     if (!segment) return;
     retireAutoSkip();
-    const total = length();
-    const to = total > 0 ? Math.min(total, segment.end) : segment.end;
-    if (video) video.currentTime = to;
-    else if (!seekCastFrame(to)) return;
+    const to = skipTarget(segment, length());
+    if (to === 'finish' && video) {
+      // Credits that run to the last frame end the title as a natural end does — watched, then the next episode —
+      // rather than seeking to a frame a player may not serve and playing on through them.
+      video.pause();
+      finished();
+    } else {
+      const target = to === 'finish' ? length() : to;
+      if (video) video.currentTime = target;
+      else if (!seekCastFrame(target)) return;
+    }
+    noteSkip(skipTries, segment.kind, performance.now());
     skipped[segment.kind] = true;
     active = null;
   }
@@ -6005,6 +6020,7 @@
     rechecks = recheckFrom = 0;
     for (const kind of Object.keys(skipped) as SkipKind[]) delete skipped[kind];
     for (const kind of Object.keys(autoSkipSettled) as SkipKind[]) delete autoSkipSettled[kind];
+    for (const kind of Object.keys(skipTries) as SkipKind[]) delete skipTries[kind];
     retireAutoSkip();
     warmedNext = false;
     nextDetailRequest?.abort();
