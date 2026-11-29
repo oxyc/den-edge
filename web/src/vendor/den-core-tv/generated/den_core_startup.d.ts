@@ -27,10 +27,6 @@ export class LibraryColumns {
     free(): void;
     [Symbol.dispose](): void;
     /**
-     * Continue Watching with `layouts` (JSON, by TMDB id) and `airing` (JSON, or none).
-     */
-    continuing(now: number, layouts: string, airing?: string | null): ColumnsAnswer;
-    /**
      * `doc_decode` of one row's plaintext, its document kept here: the decode's envelope without the document.
      */
     decode(plaintext: Uint8Array | number[], expected?: string | null): string;
@@ -56,7 +52,6 @@ export class LibraryColumns {
      * batch.
      */
     upsert(documents: string): number;
-    watchlist(now: number): ColumnsAnswer;
 }
 
 export function evaluate_startup(request: string): string;
@@ -71,7 +66,6 @@ export interface InitOutput {
     readonly columnsanswer_numbers: (a: number, b: number, c: number) => [number, number];
     readonly columnsanswer_strings: (a: number, b: number, c: number) => [number, number];
     readonly evaluate_startup: (a: number, b: number) => [number, number];
-    readonly librarycolumns_continuing: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly librarycolumns_decode: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly librarycolumns_document: (a: number, b: number, c: number) => [number, number];
     readonly librarycolumns_documents: (a: number) => [number, number];
@@ -82,7 +76,6 @@ export interface InitOutput {
     readonly librarycolumns_newest: (a: number, b: number) => number;
     readonly librarycolumns_remove: (a: number, b: number, c: number) => number;
     readonly librarycolumns_upsert: (a: number, b: number, c: number) => [number, number, number];
-    readonly librarycolumns_watchlist: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

@@ -397,13 +397,16 @@ describe("the TV's rows", () => {
       dismissed: new Map(),
     };
     let decisions = 0;
-    const projector = new ContinueProjector((request) => {
-      decisions++;
-      return syncPolicy(request);
+    let calls = 0;
+    const projector = new ContinueProjector((series) => {
+      decisions += series.length;
+      calls++;
+      return syncPolicy({ op: 'continue_entries', series });
     });
 
     const candidates = projector.project(base);
     expect(decisions).toBe(2);
+    expect(calls, 'every series is decided in one call').toBe(1);
     expect(nameContinueCandidates(candidates, withDisplay(base, []))).toEqual([]);
     expect(
       nameContinueCandidates(
@@ -441,9 +444,9 @@ describe("the TV's rows", () => {
 
   it('bounds projected decisions to the series that remain in the library', () => {
     let decisions = 0;
-    const projector = new ContinueProjector((request) => {
-      decisions++;
-      return syncPolicy(request);
+    const projector = new ContinueProjector((series) => {
+      decisions += series.length;
+      return syncPolicy({ op: 'continue_entries', series });
     });
     const two: Library = {
       records: [],
@@ -745,9 +748,9 @@ describe('a caught-up series waiting for its next episode', () => {
 
   it('decides the series again when its dates or the day change, and only then', () => {
     let decisions = 0;
-    const projector = new ContinueProjector((request) => {
-      decisions++;
-      return syncPolicy(request);
+    const projector = new ContinueProjector((series) => {
+      decisions += series.length;
+      return syncPolicy({ op: 'continue_entries', series });
     });
     projector.setAiring(airing('2026-11-20'));
     expect(row(projector).map(({ id }) => id)).toEqual([8]);

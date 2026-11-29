@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { LibraryColumns } from '../vendor/den-core/startup.js';
 import { watchedHistory } from './history';
 import { selectHomeLibraryView } from './homeLibraryView';
@@ -405,6 +405,43 @@ describe('library columns', () => {
       legacy.free();
     }
   }, 120_000);
+
+  test('the Tizen 3 projection asks den-core once per document until it changes or a held stamp comes due', () => {
+    const documents = varied();
+    const projected = documents.filter(({ kind }) => kind === 'title' || kind === 'season').length;
+    const later = NOW + 2 * DAY;
+    const expected = [perDocument(documents), perDocument(documents, later)];
+    // Each policy request is stringified once on its way to den-core.
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const projections = () =>
+      stringify.mock.calls.filter(
+        ([value]) =>
+          typeof value === 'object' &&
+          value !== null &&
+          'op' in value &&
+          (value.op === 'title_state' || value.op === 'season_state_v4'),
+      ).length;
+    const legacy = new Tizen3LibraryColumns();
+    const index = legacy as unknown as LibraryColumns;
+    try {
+      legacy.upsert(JSON.stringify(documents));
+      expect(lists(index)).toEqual(expected[0]);
+      expect(lists(index)).toEqual(expected[0]);
+      expect(projections()).toBe(projected);
+      const changed = { ...documents[0]!, status: { value: 'watchlist', at: at(NOW - 1) } };
+      legacy.upsert(JSON.stringify([changed]));
+      lists(index);
+      expect(projections()).toBe(projected + 1);
+      legacy.upsert(JSON.stringify([documents[0]]));
+      // The held future stamp is believed from `later` on: only the documents holding one are read again.
+      expect(lists(index, later)).toEqual(expected[1]);
+      expect(projections()).toBeGreaterThan(projected + 2);
+      expect(projections()).toBeLessThan(2 * projected);
+    } finally {
+      legacy.free();
+      stringify.mockRestore();
+    }
+  });
 
   test('a replaced document moves its answer', () => {
     const documents = varied();

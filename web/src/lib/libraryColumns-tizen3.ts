@@ -81,12 +81,35 @@ const number = (value: number | undefined): number => value ?? Number.NaN;
 const boolean = (value: boolean | undefined): number =>
   value === undefined ? Number.NaN : value ? 1 : 0;
 
+const DAY = 86_400_000;
+
+/**
+ * The earliest time after `now` a reading of `document` can change with no write: when a stamp or a play more than a
+ * day ahead stops being so (den-core `LibraryColumns::reconsider_at`).
+ */
+function reconsiderAt(document: DocumentRow, now: number): number {
+  let at = newestSummary(document, now).reconsiderAt ?? Infinity;
+  if (document.kind !== 'season') return at;
+  const episodes = document.episodes as Record<string, { plays?: Record<string, number> }>;
+  for (const episode of Object.values(episodes ?? {}))
+    for (const played of Object.values(episode.plays ?? {}))
+      if (played > now + DAY) at = Math.min(at, played - DAY);
+  return at;
+}
+
 /** A Tizen 3-compatible projection with the LibraryColumns methods the shared log consumes. */
 export class LibraryColumns {
   private readonly held = new Map<string, DocumentRow>();
+  /**
+   * Each held document's projected rows, read at `at` and the same until `until` (`reconsiderAt`). Home and History
+   * read every document on every call; without this each read asked den-core's `title_state` or `season_state_v4`
+   * once per document again, through the wasm2js core on the slowest TVs.
+   */
+  private readonly projected = new Map<string, { rows: Row[]; at: number; until: number }>();
 
   free(): void {
     this.held.clear();
+    this.projected.clear();
   }
 
   len(): number {
@@ -101,11 +124,15 @@ export class LibraryColumns {
       const document = value as DocumentRow;
       return { name: rowName(document), document };
     });
-    for (const { name, document } of documents) this.held.set(name, document);
+    for (const { name, document } of documents) {
+      this.held.set(name, document);
+      this.projected.delete(name);
+    }
     return this.held.size;
   }
 
   remove(name: string): boolean {
+    this.projected.delete(name);
     return this.held.delete(name);
   }
 
@@ -265,28 +292,34 @@ export class LibraryColumns {
 
   newest(now: number): ColumnsAnswer {
     let stamp: Stamp = ZERO_STAMP;
-    let reconsiderAt = Infinity;
+    let reconsider = Infinity;
     for (const document of this.held.values()) {
       const summary = newestSummary(document, now);
       if (compareStamps(summary.stamp, stamp) > 0) stamp = summary.stamp;
-      reconsiderAt = Math.min(reconsiderAt, summary.reconsiderAt ?? Infinity);
-      if (document.kind !== 'season') continue;
-      const episodes = document.episodes as Record<string, { plays?: Record<string, number> }>;
-      for (const episode of Object.values(episodes ?? {}))
-        for (const played of Object.values(episode.plays ?? {}))
-          if (played > now + 86_400_000) reconsiderAt = Math.min(reconsiderAt, played - 86_400_000);
+      reconsider = Math.min(reconsider, reconsiderAt(document, now));
     }
     const answer = new Answer();
     answer.numbers('newest.t', [stamp[0]]);
     answer.numbers('newest.c', [stamp[1]]);
     answer.strings('newest.d', [stamp[2]]);
-    answer.numbers('reconsider.at', [Number.isFinite(reconsiderAt) ? reconsiderAt : Number.NaN]);
+    answer.numbers('reconsider.at', [Number.isFinite(reconsider) ? reconsider : Number.NaN]);
     return answer.answer();
   }
 
   private rows(now: number): Row[] {
     const rows: Row[] = [];
-    for (const document of this.held.values()) rows.push(...projectDocument(document, now));
+    for (const [name, document] of this.held) {
+      let projected = this.projected.get(name);
+      if (!projected || now < projected.at || now >= projected.until) {
+        projected = {
+          rows: projectDocument(document, now),
+          at: now,
+          until: reconsiderAt(document, now),
+        };
+        this.projected.set(name, projected);
+      }
+      for (const row of projected.rows) rows.push(row);
+    }
     return rows;
   }
 }
