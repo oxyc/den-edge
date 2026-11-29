@@ -42,7 +42,6 @@
   import {
     airedSeasons,
     episodeAfter,
-    isAired,
     titleKey,
     type ContinueEntry,
     type Standing,
@@ -1928,8 +1927,17 @@
     );
     playingSeasons = airedSeasons(shape, aired);
     playingSeasonsOf = target.title;
-    const next = episodeAfter({ season: target.season!, episode: target.episode! }, shape);
-    following = !next ? null : isAired(next, aired) ? next : false;
+    following = undefined;
+    void episodeAfter({ season: target.season!, episode: target.episode! }, shape, aired).then(
+      ({ next, aired: out }) => {
+        if (playing !== target) return;
+        following = !next ? null : out ? next : false;
+      },
+      (error) => {
+        console.error('den: the next episode could not be decided', error);
+        if (playing === target) following = undefined;
+      },
+    );
   }
 
   $effect(() => {
