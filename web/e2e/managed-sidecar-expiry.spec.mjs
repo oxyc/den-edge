@@ -110,8 +110,9 @@ test('managed sidecars survive cached re-selection and visibly replan to the fal
       });
     });
 
+    // A French title: TorBox names no audio track, so the automatic pick hears the original language.
     await page.goto(
-      `${ORIGIN}/test/player.html?playback=${encodeURIComponent('/den/config/playback')}`,
+      `${ORIGIN}/test/player.html?originalLanguage=fr&playback=${encodeURIComponent('/den/config/playback')}`,
     );
     // The fixture's English preference exercises the production auto-pick before expiry.
     await expect.poll(() => sidecarRequests).toEqual([`/den/_sidecar/${token}/1.vtt`]);

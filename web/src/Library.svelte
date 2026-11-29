@@ -3710,6 +3710,7 @@
       )}
       audioLanguage={playbackPrefs.audioLanguage}
       interfaceLanguage={playbackPrefs.interfaceLanguage}
+      viewerLanguages={session.identity.libraryKey === null ? navigator.languages : undefined}
       subtitleLanguage={playbackPrefs.hasExplicitSubtitlePreference
         ? (playbackPrefs.subtitleLanguage ?? null)
         : undefined}

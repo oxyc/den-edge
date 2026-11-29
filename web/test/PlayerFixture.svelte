@@ -29,6 +29,8 @@
   const playback =
     playbackQuery === 'managed' ? '/den/config/playback' : (playbackQuery ?? undefined);
   const subtitleLanguage = query.get('subtitleLanguage') ?? undefined;
+  // `?guest`: no profile behind the page, so automatic subtitles follow the browser's languages, as Library passes.
+  const viewerLanguages = query.has('guest') ? navigator.languages : undefined;
   const requestedInterfaceLanguage = query.get('interfaceLanguage');
   const initialInterfaceLanguage = isInterfaceLanguage(requestedInterfaceLanguage)
     ? requestedInterfaceLanguage
@@ -132,6 +134,7 @@
     {remux}
     {playback}
     {interfaceLanguage}
+    {viewerLanguages}
     {autoSkip}
     {subtitleLanguage}
     {shownSubtitleLanguages}
