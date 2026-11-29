@@ -42,8 +42,9 @@
     resumeSeekSeconds,
   } from '../lib/playbackProgress';
   import { playable, withoutRefused, type Playable } from '../lib/playable';
+  import { ensureDeferredSyncPolicy } from '../lib/syncLoader';
   import {
-    autoSubtitleLanguage,
+    pickSubtitleTrack,
     preferredSubtitleTrack,
     subtitleLanguagesMatch,
     visibleSubtitleTracks,
@@ -203,6 +204,7 @@
     subtitles,
     audioLanguage,
     interfaceLanguage = 'en',
+    viewerLanguages,
     subtitleLanguage,
     shownSubtitleLanguages,
     maxSubtitlesPerLanguage = 3,
@@ -252,6 +254,8 @@
     audioLanguage?: string;
     /** Active profile presentation language, used by Automatic subtitles and forwarded to Cast. */
     interfaceLanguage?: InterfaceLanguage;
+    /** The languages automatic subtitles are shown in, the first deciding: a guest's browser list; else the interface's. */
+    viewerLanguages?: readonly string[];
     /** Its subtitle language; undefined is Automatic, null is explicit Off. */
     subtitleLanguage?: string | null;
     /** Settings › Content's visible subtitle languages, offered in the picker beside the chosen one. */
@@ -1599,6 +1603,10 @@
       [interfaceLanguage],
       replacingAudioLanguage,
     );
+    // The subtitle pick below asks den-core's deferred module, inside a commit that must not wait on anything.
+    await ensureDeferredSyncPolicy().catch((error: unknown) =>
+      console.warn('den: subtitle policy failed to load', error),
+    );
     const claimed = (decodes ??= await playable());
     if (attempt.signal.aborted || ended) return false;
     // What this browser hasn't disproved. After a refusal it asks as something that takes no HEVC, no HDR and no
@@ -2040,38 +2048,44 @@
     // Hearth would have tried TorBox first, and answered Remux without a word of one that failed: it has none.
     else if (torboxTried && torbox !== 'offered') torbox = { unavailable: NO_TORBOX };
     sessionRoute = on;
-    // A viewer who never set Settings' subtitle language still gets one where it earns its place: their own
-    // first, or English, never overriding a choice already made. Only on the title's first session — a later
-    // switch (`replacing`) keeps whatever is already showing, auto-picked or turned off by hand. Not on a TorBox
-    // stream whose subtitles the system player could not show (`subtitlesNeedPlaylist`): the menu says Off rather
-    // than name one that never appears, and choosing one there offers Den Remux (`subtitleNeedsRemux`).
-    if (
+    // A viewer who never set Settings' subtitle language gets one only where it earns its place, never overriding a
+    // choice already made. Only on the title's first session — a later switch (`replacing`) keeps whatever is already
+    // showing, auto-picked or turned off by hand. Not on a TorBox stream whose subtitles the system player could not
+    // show (`subtitlesNeedPlaylist`): the menu says Off rather than name one that never appears, and choosing one
+    // there offers Den Remux (`subtitleNeedsRemux`).
+    const automatic =
       !replacing &&
       compatibleSubtitles &&
       subtitleLanguage === undefined &&
       subtitleChoice === null &&
-      !(result.external && subtitlesNeedPlaylist())
-    ) {
-      // A TorBox stream names no audio track: what it plays is the release's default, the title's original language
-      // as far as can be told. Without it, a title in the viewer's own language came up with subtitles on.
-      subtitleChoice = autoSubtitleLanguage(
-        result.audioTracks[result.audioTrack]?.language ?? title.originalLanguage,
-        [interfaceLanguage],
-        result.subtitles ?? [],
-      );
-    }
-    // Settings and auto-pick name a language; the picker names a concrete candidate. Prefer the first offered
-    // full candidate (TorBox embeds precede OpenSubtitles), never a forced-only track merely because it came first,
-    // and keep an exact manual identity across same-language alternatives. Only among those this stream shows as it
-    // is: a TorBox embed it was not created with, or a page-side track the system player can't show, would take
-    // another stream, and a subtitle is never a reason to replace one the viewer didn't ask to replace.
-    if (subtitleChoice) {
+      !(result.external && subtitlesNeedPlaylist());
+    // Settings, a replacement and the automatic choice name a language; the picker names a concrete row, which is
+    // kept as it is. A language becomes a row by den-core's `subtitle_pick`, the Apple apps' rule. Only among the rows
+    // this stream shows as it is: a TorBox embed it was not created with, or a page-side track the system player
+    // can't show, would take another stream, and a subtitle is never a reason to replace one the viewer didn't ask
+    // to replace.
+    if (automatic || subtitleChoice) {
       const shown = (result.subtitles ?? []).filter((track) => showsOnStream(result, track));
-      const picked =
-        preferredSubtitleTrack(shown, subtitleChoice) ??
-        (replacingSubtitleLanguage
-          ? preferredSubtitleTrack(shown, replacingSubtitleLanguage)
-          : undefined);
+      let picked = subtitleChoice
+        ? shown.find((track) => subtitleValue(track) === subtitleChoice)
+        : undefined;
+      // A TorBox stream names no audio track: den-core hears an untagged one as the title's original language.
+      const heard = {
+        viewer: viewerLanguages ?? [interfaceLanguage],
+        audio: result.audioTracks[result.audioTrack]?.language,
+        original: title.originalLanguage,
+      };
+      const languages = automatic
+        ? [undefined]
+        : [subtitleChoice, replacingSubtitleLanguage].filter((language) => !!language);
+      try {
+        for (const language of languages) {
+          if (picked) break;
+          picked = pickSubtitleTrack(shown, { ...heard, language: language ?? undefined });
+        }
+      } catch (error) {
+        console.warn('den: automatic subtitle pick failed', error);
+      }
       subtitleChoice = picked ? subtitleValue(picked) : null;
     }
     // `session`, the player's own reactive copy of `result`: what `loadExternalSubtitle` checks it is still playing,
@@ -6631,17 +6645,31 @@
   }
 
   /** C: subtitles off, or back on — the last one shown, else the preferred language's. */
-  function toggleSubtitles() {
-    const tracks = session?.subtitles ?? [];
-    if (!tracks.length) return;
+  async function toggleSubtitles() {
+    const current = session;
+    const tracks = current?.subtitles ?? [];
+    if (!current || !tracks.length) return;
     if (subtitleChoice !== null) {
       lastSubtitle = subtitleChoice;
       void chooseSubtitle(null);
       return;
     }
-    const track =
-      preferredSubtitleTrack(tracks, lastSubtitle ?? subtitleLanguage ?? interfaceLanguage) ??
-      tracks[0];
+    let track = lastSubtitle ? preferredSubtitleTrack(tracks, lastSubtitle) : undefined;
+    if (!track) {
+      try {
+        await ensureDeferredSyncPolicy();
+        track = pickSubtitleTrack(tracks, {
+          language: subtitleLanguage ?? interfaceLanguage,
+          viewer: viewerLanguages ?? [interfaceLanguage],
+          audio: current.audioTracks[current.audioTrack]?.language,
+          original: title.originalLanguage,
+        });
+      } catch (error) {
+        console.warn('den: subtitle pick failed', error);
+      }
+      if (session !== current || subtitleChoice !== null) return;
+    }
+    track ??= tracks[0];
     if (track) void chooseSubtitle(subtitleValue(track));
   }
 
@@ -6788,7 +6816,7 @@
     else if (event.key === 'ArrowDown') nudgeVolume(-0.05);
     else if (key === 'm') toggleMuted();
     else if (key === 'f') void toggleFullscreen();
-    else if (key === 'c') toggleSubtitles();
+    else if (key === 'c') void toggleSubtitles();
     else return;
     revealWebControls();
     event.preventDefault();

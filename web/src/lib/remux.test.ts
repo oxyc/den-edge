@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  autoSubtitleLanguage,
   describeRelease,
   downmixLabel,
   endSession,
@@ -21,6 +20,7 @@ import {
   LOWERED_LINK_MS,
   learnLink,
   playedSession,
+  pickSubtitleTrack,
   premeasureLink,
   preferredSubtitleTrack,
   relayLimit,
@@ -103,7 +103,7 @@ describe('wantedLanguages', () => {
 
   /**
    * The chosen language must come FIRST: not because a player brings up whichever rendition leads (none is
-   * DEFAULT=YES — see `autoSubtitleLanguage`), but because den-remux's own cap (`subs::plan`) fills from this
+   * DEFAULT=YES — see `pickSubtitleTrack`), but because den-remux's own cap (`subs::plan`) fills from this
    * list in order, so a language named late here is the one most likely to be the cap's casualty.
    */
   it('leads with the chosen language, then Settings’ shown list, then the browser’s', () => {
@@ -122,40 +122,101 @@ describe('wantedLanguages', () => {
   });
 });
 
-describe('autoSubtitleLanguage', () => {
-  it('shows nothing when the audio is already in a language the browser names', () => {
+describe('pickSubtitleTrack (den-core subtitle_pick)', () => {
+  const row = (language: string, name = language, source?: 'opensubtitles') => ({
+    value: `${source ?? 'remux'}:${language}:${name}`,
+    language,
+    name,
+    ...(source ? { source } : {}),
+  });
+  const english = row('en', 'English');
+  const swedish = row('sv', 'Swedish');
+  const englishForced = row('en', 'English (Forced)');
+
+  it('shows nothing when the audio is already in the viewer’s language', () => {
+    // A Matroska release tags its audio the long way (`heb`), never canonicalized before this page sees it.
     expect(
-      autoSubtitleLanguage('heb', ['he-IL', 'en'], [{ language: 'he' }, { language: 'en' }]),
-    ).toBeNull();
+      pickSubtitleTrack([row('he'), english], { viewer: ['he-IL'], audio: 'heb', original: 'he' }),
+    ).toBeUndefined();
   });
 
-  it('picks the browser’s own language when a rendition offers it', () => {
+  it('picks the viewer’s own language when a row offers it', () => {
     expect(
-      autoSubtitleLanguage('he', ['sv-SE', 'sv'], [{ language: 'en' }, { language: 'sv' }]),
-    ).toBe('sv');
+      pickSubtitleTrack([english, swedish], { viewer: ['sv-SE'], audio: 'he', original: 'he' }),
+    ).toBe(swedish);
   });
 
   /**
-   * The Fauda S1E3 bug this was filed against: a guest's audio is Hebrew, their browser is Swedish, and the
-   * release's only rendition is English — den-remux always offers it (`subs::plan` guarantees it a place
-   * second only to the viewer's own first choice), and this is what makes a foreign film actually followable
-   * without the viewer ever opening Settings.
+   * Fauda S1E3: Hebrew audio, a Swedish viewer, and the release's only rendition English — den-remux always offers
+   * it (`subs::plan`), and it is what makes a foreign film followable without the viewer ever opening Settings.
    */
-  it('falls back to English when the browser’s own language has no rendition', () => {
-    expect(autoSubtitleLanguage('he', ['sv-SE', 'sv'], [{ language: 'en' }])).toBe('en');
+  it('falls back to English when the viewer’s own language has no row', () => {
+    expect(pickSubtitleTrack([english], { viewer: ['sv-SE'], audio: 'he', original: 'he' })).toBe(
+      english,
+    );
   });
 
-  it('shows nothing when neither the browser’s language nor English is offered', () => {
-    expect(autoSubtitleLanguage('he', ['sv-SE', 'sv'], [{ language: 'fr' }])).toBeNull();
+  it('shows nothing when neither the viewer’s language nor English is offered', () => {
+    expect(
+      pickSubtitleTrack([row('fr')], { viewer: ['sv'], audio: 'he', original: 'he' }),
+    ).toBeUndefined();
   });
 
-  it('compares an audio track’s own ISO 639-2 tag, not just a BCP-47 one', () => {
-    // A Matroska release tags its audio the long way (`heb`), never canonicalized before this page sees it.
-    expect(autoSubtitleLanguage('heb', ['he'], [{ language: 'en' }])).toBeNull();
+  it('gives a dub in the viewer’s language its forced track', () => {
+    expect(
+      pickSubtitleTrack([english, englishForced], { viewer: ['en'], audio: 'eng', original: 'he' }),
+    ).toBe(englishForced);
   });
 
-  it('treats an unknown audio language as foreign, never as already understood', () => {
-    expect(autoSubtitleLanguage(undefined, ['sv-SE', 'sv'], [{ language: 'en' }])).toBe('en');
+  it('hears untagged audio as the title’s own language, so a Swedish title gets nothing', () => {
+    expect(
+      pickSubtitleTrack([swedish, english], { viewer: ['sv'], audio: undefined, original: 'sv' }),
+    ).toBeUndefined();
+    expect(
+      pickSubtitleTrack([swedish, english], { viewer: ['sv'], audio: 'und', original: 'he' }),
+    ).toBe(swedish);
+  });
+
+  it('lets the first of a guest’s browser languages decide', () => {
+    expect(
+      pickSubtitleTrack([english, swedish], {
+        viewer: ['sv-SE', 'en'],
+        audio: 'he',
+        original: 'he',
+      }),
+    ).toBe(swedish);
+  });
+
+  it('turns on a language asked for even over audio in it, as its full track', () => {
+    expect(
+      pickSubtitleTrack([englishForced, english], {
+        language: 'en',
+        viewer: ['en'],
+        audio: 'en',
+        original: 'en',
+      }),
+    ).toBe(english);
+  });
+
+  it('ranks a full row over hearing-impaired over a commentary', () => {
+    const sdh = row('en', 'English SDH');
+    const commentary = row('en', 'English Commentary');
+    expect(
+      pickSubtitleTrack([commentary, sdh, english], {
+        language: 'en',
+        viewer: ['en'],
+        audio: 'he',
+        original: 'he',
+      }),
+    ).toBe(english);
+    expect(
+      pickSubtitleTrack([commentary, sdh], {
+        language: 'en',
+        viewer: ['en'],
+        audio: 'he',
+        original: 'he',
+      }),
+    ).toBe(sdh);
   });
 });
 
@@ -175,8 +236,10 @@ describe('subtitle picker policy', () => {
     torboxTrack: 1,
   };
 
-  it('prefers a full built-in track over an earlier forced-only track', () => {
-    expect(preferredSubtitleTrack([forced, full], 'en')).toBe(full);
+  const original = { language: 'en', viewer: ['en'], audio: 'eng', original: 'en' };
+
+  it('prefers a full built-in track over an earlier forced-only track over original audio', () => {
+    expect(pickSubtitleTrack([forced, full], original)).toBe(full);
   });
 
   it('prefers a full OpenSubtitles track when the only built-in match is forced', () => {
@@ -185,8 +248,9 @@ describe('subtitle picker policy', () => {
       language: 'en',
       name: 'The.Morning.Show.S01E01.srt',
       description: 'OpenSubtitles · 2,100 downloads',
+      source: 'opensubtitles' as const,
     };
-    expect(preferredSubtitleTrack([forced, opensubtitles], 'en')).toBe(opensubtitles);
+    expect(pickSubtitleTrack([forced, opensubtitles], original)).toBe(opensubtitles);
   });
 
   it('preserves an exact forced track selected by hand', () => {
