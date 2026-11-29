@@ -109,7 +109,8 @@ test('LG webOS, 6× CPU: Home’s main thread stays within its long-task budget'
         longestMs: median(runs.map((r) => r.longestMs)),
       })}`,
     );
-    // A breach is an annotation, not a failure: the number is tracked, and the lab is not the panel.
+    // Like the other budgets, a soft expectation: the budgets job is advisory. A breach is also annotated, since the
+    // lab is not the panel.
     for (const [what, value, budget] of [
       [
         'long-task ms before the first poster',
@@ -117,12 +118,14 @@ test('LG webOS, 6× CPU: Home’s main thread stays within its long-task budget'
         LONG_TASK_TOTAL_MS,
       ],
       ['longest task ms', median(runs.map((r) => r.longestMs)), LONGEST_TASK_MS],
-    ])
+    ]) {
+      expect.soft(value, what).toBeLessThan(budget);
       if (value >= budget)
         test.info().annotations.push({
           type: 'budget warning',
           description: `${what}: ${value} (budget ${budget})`,
         });
+    }
   } finally {
     await browser.close();
   }
