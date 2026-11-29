@@ -66,6 +66,7 @@
   import { startupMarkOnce, startupRenderPhase } from './lib/startupTiming';
   import { lastPromiseCache } from './lib/lastPromiseCache';
   import { isHidden } from './lib/prefs';
+  import { isDislikedWeight } from './lib/homeLibraryView';
   import { nativeHls, prepareTrailers } from './lib/reel';
   import { navigate } from './lib/navigation';
   import { openProfileSwitcher } from './lib/profileSwitcherControl';
@@ -493,6 +494,8 @@
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const watched = new Set<string>();
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    const disliked = new Set<string>();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const standings = new Map<string, Standing>();
     const weighted: Array<{ ref: TitleRef; weight: number; at: number }> = [];
     if (view) {
@@ -500,10 +503,12 @@
       for (const title of view.watched) watched.add(titleKey(title));
       for (const { title, standing } of view.standings)
         standings.set(titleKey(title), standing === 'in-progress' ? 'inProgress' : standing);
-      for (const { title, weight, updatedAt } of view.weighted)
+      for (const { title, weight, updatedAt } of view.weighted) {
         weighted.push({ ref: title, weight, at: updatedAt });
+        if (isDislikedWeight(weight)) disliked.add(titleKey(title));
+      }
     }
-    return { owned, watched, standings, weighted };
+    return { owned, watched, disliked, standings, weighted };
   });
   const continueView = $derived(model?.continueWatching.value);
   // Visitor reads the Owner's household policy but never receives the Owner's activity/write model.
@@ -2259,19 +2264,27 @@
       interfaceLanguage: i18n.language,
     });
   }
+  /** Titles this profile disliked, which no row under a title offers back. */
+  const disliked = $derived(
+    profileActivity ? new Set(profileActivity.dislikedKeys) : overviewPresentation.disliked,
+  );
   /**
-   * What a title's OWN rows hide — "You might also like", its collection, its cast's other work.
+   * What a title's OWN rows hide — "You might also like", its collection, its cast's other work. The Apple TV and
+   * iPhone follow the same rule (DenKit `TitleRelatedRows.excluded`).
    *
-   * The discovery rules do not apply here. A year floor and Hide Watched shape what to show you NEXT; on a
-   * title's page you are asking what RESEMBLES this, so an old film or one you have already seen is a
-   * legitimate answer, and dropping it leaves a short row with nothing saying why.
+   * A title you disliked is never offered back. One you watched is hidden only while Hide Watched is on. The year
+   * floor does not apply: on a title's page you are asking what RESEMBLES this, so an old film is a legitimate
+   * answer, and dropping it leaves a short row with nothing saying why.
    *
    * The content rules still do: an adult title, a hidden genre or language, and a card with no poster stay
    * hidden, because those say what you do not want to see at all rather than what to show you next.
    * So this does NOT explain a missing neighbour that sits in an excluded genre — Begin Again is absent
    * from Once's row because Once's genres are hidden, and only unhiding them brings it back.
    */
-  const relatedShown = (title: Title) => !isHidden(title, prefs, { ignoringYearFloor: true });
+  const relatedShown = (title: Title) =>
+    !isHidden(title, prefs, { ignoringYearFloor: true }) &&
+    !disliked.has(titleKey(title)) &&
+    !(prefs.hideWatched && watched.has(titleKey(title)));
   /** The billboard's own rule: everything the rows hide, except the missing poster it doesn't draw. */
   const featuredShown = (title: Title) =>
     !isHidden(title, prefs, { requirePoster: false }) &&

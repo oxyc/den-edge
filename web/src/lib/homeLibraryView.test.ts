@@ -1,7 +1,7 @@
 import { beforeAll, expect, it, vi } from 'vitest';
 import { LibraryColumns } from '../vendor/den-core/startup.js';
 import { applyLog, emptyLibrary, ContinueProjector, type Library } from './library';
-import { continueItems, selectHomeLibraryView } from './homeLibraryView';
+import { continueItems, isDislikedWeight, selectHomeLibraryView } from './homeLibraryView';
 import { homeFromColumns } from './libraryColumns';
 import { applyOps, projectDocument } from './libraryV4';
 import { syncPolicy } from './syncCore';
@@ -88,6 +88,19 @@ it('selects the fixed Home view from rows once', () => {
     seeds: { watched: ['movie:1'], watchlisted: ['tv:2'] },
   });
   expect(worker).not.toHaveProperty('continue');
+});
+
+it('marks every disliked title, and only those, with the dislike weight a page reads', () => {
+  const rows: TitleRow[] = [
+    titleRow(1, 'watched', 'dislike', 10),
+    titleRow(2, 'watchlist', 'dislike', 20),
+    titleRow(3, 'watched', null, 30),
+    titleRow(5, 'watchlist', 'seen', 40),
+  ];
+  const disliked = selectHomeLibraryView(foldFor(rows), rows)
+    .weighted.filter(([, weight]) => isDislikedWeight(weight))
+    .map(([key]) => key);
+  expect(disliked).toEqual(['movie:1', 'tv:2']);
 });
 
 it('does not retain raw download rows or release capabilities in the Home view', () => {
