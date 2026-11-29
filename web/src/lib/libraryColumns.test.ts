@@ -443,6 +443,33 @@ describe('library columns', () => {
     }
   });
 
+  test('the Tizen 3 Home read asks den-core for each episode once, not once per read', () => {
+    const documents = varied();
+    const expected = perDocument(documents);
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const marks = () =>
+      stringify.mock.calls.filter(
+        ([value]) =>
+          typeof value === 'object' &&
+          value !== null &&
+          'op' in value &&
+          value.op === 'episode_mark',
+      ).length;
+    const legacy = new Tizen3LibraryColumns();
+    const index = legacy as unknown as LibraryColumns;
+    try {
+      legacy.upsert(JSON.stringify(documents));
+      expect(lists(index)).toEqual(expected);
+      const first = marks();
+      expect(first).toBeGreaterThan(0);
+      expect(lists(index)).toEqual(expected);
+      expect(marks()).toBe(first);
+    } finally {
+      legacy.free();
+      stringify.mockRestore();
+    }
+  });
+
   test('a replaced document moves its answer', () => {
     const documents = varied();
     const index = new LibraryColumns();
