@@ -4,6 +4,7 @@
 
 import { WATCHED } from './actions';
 import { inPolicySlices, syncPolicy, type PolicySliceOptions } from './syncCore';
+import { ensureDeferredSyncPolicy } from './syncLoader';
 import { isDocument, wellFormed, type EpisodeRow, type Row } from './wire';
 
 export type MediaType = 'movie' | 'tv';
@@ -646,15 +647,23 @@ const seasonsInOrder = (shape: Shape) =>
     ([a], [b]) => (a === 0 ? Infinity : a) - (b === 0 ? Infinity : b),
   );
 
-/** The next episode in season order (Specials last), or none past the end — SeriesProgress.episode(after:). */
-export function episodeAfter(at: { season: number; episode: number }, shape: Shape) {
-  const seasons = seasonsInOrder(shape);
-  const index = seasons.findIndex(([season]) => season === at.season);
-  if (index < 0) return undefined;
-  if (at.episode < (seasons[index]?.[1] ?? 0))
-    return { season: at.season, episode: at.episode + 1 };
-  const next = seasons.slice(index + 1).find(([, count]) => count > 0);
-  return next ? { season: next[0], episode: 1 } : undefined;
+/**
+ * The episode after `at` in the layout and whether it has aired, as den-core's `episode_after` decides it for every
+ * client: Specials are never next, so a finale has none, and a listed episode not yet out is `next` with `aired`
+ * false. The rule is in the deferred module, which the page loads here on first use.
+ */
+export async function episodeAfter(
+  at: { season: number; episode: number },
+  shape: Shape,
+  lastAired: Shape['lastAired'],
+): Promise<{ next: { season: number; episode: number } | null; aired: boolean }> {
+  await ensureDeferredSyncPolicy();
+  return syncPolicy({
+    op: 'episode_after',
+    seasons: [...shape.counts].map(([season, episodes]) => ({ season, episodes })),
+    last_aired: lastAired ?? null,
+    at: { season: at.season, episode: at.episode },
+  });
 }
 
 export function isAired(
