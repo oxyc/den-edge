@@ -472,7 +472,7 @@ describe('library columns', () => {
 
   test('the Tizen 3 Home read follows an episode written locally or pulled from a remote device', () => {
     const remote = 'b1b2c3d4e5f60718';
-    const target = { type: 'tv', id: 700 };
+    const target = { type: 'tv', id: 700 } as const;
     const season: DocumentRow = {
       format: 4,
       kind: 'season',
