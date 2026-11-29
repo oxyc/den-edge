@@ -402,13 +402,22 @@ const episodeRef = (row: EpisodeRow) => ({
   episode: row.episode,
 });
 
+// What the policy said of a row held against no mark, by row. A projected row is never changed, and a held document
+// hands the same row objects to every fold, so a repeat Home read asks den-core once per episode, not once per read
+// (a call each through the wasm2js core on the slowest TVs). A row changes by being replaced, which is a new key.
+const unheld = new WeakMap<EpisodeRow, EpisodeAction>();
+
 function episodeAction(row: EpisodeRow, held?: Mark): EpisodeAction {
-  return syncPolicy<EpisodeAction>({
+  const known = held ? undefined : unheld.get(row);
+  if (known) return known;
+  const decided = syncPolicy<EpisodeAction>({
     op: 'episode_mark',
     row,
     mark: held ? { fraction: held.fraction, at: held.updatedAt } : null,
     authoritative: true,
   });
+  if (!held) unheld.set(row, decided);
+  return decided;
 }
 
 function markFromEpisode(
