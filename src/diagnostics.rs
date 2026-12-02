@@ -901,6 +901,8 @@ enum StartupLongTaskPhase {
     TvCss,
     TvSearch,
     ViewportMeasure,
+    ProfileHandover,
+    LibraryMetadata,
     HomeShelves,
     HomeMetadata,
     HomeHero,
@@ -908,6 +910,23 @@ enum StartupLongTaskPhase {
 }
 
 impl StartupLongTaskPhase {
+    #[cfg(test)]
+    const ALL: [Self; 13] = [
+        Self::Bootstrap,
+        Self::AppImport,
+        Self::AppMount,
+        Self::ScreenPreload,
+        Self::TvCss,
+        Self::TvSearch,
+        Self::ViewportMeasure,
+        Self::ProfileHandover,
+        Self::LibraryMetadata,
+        Self::HomeShelves,
+        Self::HomeMetadata,
+        Self::HomeHero,
+        Self::Other,
+    ];
+
     fn as_str(self) -> &'static str {
         match self {
             Self::Bootstrap => "bootstrap",
@@ -917,6 +936,8 @@ impl StartupLongTaskPhase {
             Self::TvCss => "tv_css",
             Self::TvSearch => "tv_search",
             Self::ViewportMeasure => "viewport_measure",
+            Self::ProfileHandover => "profile_handover",
+            Self::LibraryMetadata => "library_metadata",
             Self::HomeShelves => "home_shelves",
             Self::HomeMetadata => "home_metadata",
             Self::HomeHero => "home_hero",
@@ -939,6 +960,18 @@ enum StartupLongTaskStage {
 }
 
 impl StartupLongTaskStage {
+    #[cfg(test)]
+    const ALL: [Self; 8] = [
+        Self::PreApp,
+        Self::AppImport,
+        Self::AppMount,
+        Self::BeforeShelves,
+        Self::ShelvesToBillboard,
+        Self::BillboardToHandover,
+        Self::HandoverToPoster,
+        Self::AfterPoster,
+    ];
+
     fn as_str(self) -> &'static str {
         match self {
             Self::PreApp => "pre_app",
@@ -3203,7 +3236,8 @@ mod tests {
             "longTasks": [12, 3_400, 900],
             "longTaskPhases": {
                 "bootstrap": [2, 900, 700], "app_import": [1, 300, 300],
-                "home_shelves": [2, 480, 300], "other": [7, 1_720, 900]
+                "profile_handover": [1, 220, 220], "library_metadata": [1, 180, 180],
+                "home_shelves": [2, 480, 300], "other": [5, 1_320, 900]
             },
             "longTaskStages": {
                 "pre_app": [1, 100, 100], "app_import": [2, 600, 400],
@@ -3222,9 +3256,38 @@ mod tests {
              w_script_last:2700,w_core_last:3900,worker_last:4000,w_log_last:5200,workers:2,\
              net_atlas:1/86ms,wnet_lib:3/900ms,wnet_meta:5/600ms,tmdb_fresh:3,tmdb_missing:132,\
              tmdb_write_failed:132,long:12/3400ms/max900ms,long_bootstrap:2/900ms/max700ms,\
-             long_app_import:1/300ms/max300ms,long_home_shelves:2/480ms/max300ms,long_other:7/1720ms/max900ms,\
+             long_app_import:1/300ms/max300ms,long_profile_handover:1/220ms/max220ms,\
+             long_library_metadata:1/180ms/max180ms,long_home_shelves:2/480ms/max300ms,long_other:5/1320ms/max900ms,\
              long_stage_pre_app:1/100ms/max100ms,long_stage_app_import:2/600ms/max400ms,\
              long_stage_before_shelves:9/2700ms/max900ms"
+        );
+    }
+
+    #[test]
+    fn startup_long_task_dimensions_match_the_web_client_contract() {
+        const CLIENT: &str = include_str!("../web/src/lib/startupTiming.ts");
+
+        fn string_array<'a>(source: &'a str, declaration: &str) -> Vec<&'a str> {
+            source
+                .split_once(declaration)
+                .unwrap_or_else(|| panic!("missing {declaration}"))
+                .1
+                .split_once("] as const;")
+                .unwrap_or_else(|| panic!("unterminated {declaration}"))
+                .0
+                .lines()
+                .filter_map(|line| line.trim().strip_prefix('\''))
+                .filter_map(|line| line.strip_suffix("',"))
+                .collect()
+        }
+
+        assert_eq!(
+            string_array(CLIENT, "export const STARTUP_LONG_TASK_PHASES = ["),
+            StartupLongTaskPhase::ALL.iter().map(|phase| phase.as_str()).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            string_array(CLIENT, "export const STARTUP_LONG_TASK_STAGES = ["),
+            StartupLongTaskStage::ALL.iter().map(|stage| stage.as_str()).collect::<Vec<_>>()
         );
     }
 
