@@ -255,9 +255,13 @@ test('a series caught up to its last season stays in Continue Watching after the
   // A settings read or the assistant publish promotes the profile's library. The seed of the household's (empty)
   // preferences is decided from the facts however this visit's views were opened, so it never promotes first.
   await expect
-    .poll(() => promoted.some((reason) => ['cache:settings', 'task:assistant.publish'].includes(reason)), {
-      timeout: 60_000,
-    })
+    .poll(
+      () =>
+        promoted.some((reason) => ['cache:settings', 'task:assistant.publish'].includes(reason)),
+      {
+        timeout: 60_000,
+      },
+    )
     .toBe(true);
   expect(promoted).not.toContain('command:preferences.seed');
   // Season 4 is out: the next episode is S4E1, after the whole log has taken over and after Home's airing tick.
