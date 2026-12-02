@@ -1,6 +1,6 @@
 //! Isolated storage bakeoff for issue #140. This target is absent from ordinary production builds.
 
-use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
+use redb::{CompactionMode, Database, ReadableDatabase, ReadableTable, TableDefinition};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};
@@ -97,7 +97,7 @@ impl Store for RedbStore {
     }
 
     fn compact(&self) -> Result<(), AnyError> {
-        self.database.lock().unwrap().compact()?;
+        self.database.lock().unwrap().compact(CompactionMode::Balanced)?;
         Ok(())
     }
 }

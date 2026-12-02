@@ -6,8 +6,8 @@ use super::{
 use axum::body::Bytes;
 use redb::backends::FileBackend;
 use redb::{
-    BackendError, Database, ReadableDatabase, ReadableTable, ReadableTableMetadata, StorageBackend,
-    TableDefinition,
+    BackendError, CompactionMode, Database, ReadableDatabase, ReadableTable, ReadableTableMetadata,
+    StorageBackend, TableDefinition,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -411,45 +411,47 @@ struct QuotaBackend {
 }
 
 impl StorageBackend for QuotaBackend {
-    fn len(&self) -> io::Result<u64> {
+    fn len(&self) -> Result<u64, BackendError> {
         self.inner.len()
     }
 
-    fn read(&self, offset: u64, out: &mut [u8]) -> io::Result<()> {
+    fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), BackendError> {
         self.inner.read(offset, out)
     }
 
-    fn set_len(&self, len: u64) -> io::Result<()> {
+    fn set_len(&self, len: u64) -> Result<(), BackendError> {
         if len > self.file_cap {
-            return Err(io::ErrorKind::StorageFull.into());
+            return Err(io::Error::from(io::ErrorKind::StorageFull).into());
         }
         let old = self.inner.len()?;
         if len > old {
-            self.quota.resize(old, len)?;
+            self.quota.resize(old, len).map_err(BackendError::from)?;
             if let Err(error) = self.inner.set_len(len) {
                 self.quota.resize(len, old).expect("releasing disk reservation cannot fail");
                 return Err(error);
             }
         } else if len < old {
             self.inner.set_len(len)?;
-            self.quota.resize(old, len)?;
+            self.quota.resize(old, len).map_err(BackendError::from)?;
         }
         Ok(())
     }
 
-    fn sync_data(&self) -> io::Result<()> {
+    fn sync_data(&self) -> Result<(), BackendError> {
         self.inner.sync_data()
     }
 
-    fn write(&self, offset: u64, data: &[u8]) -> io::Result<()> {
-        let end = offset.checked_add(data.len() as u64).ok_or(io::ErrorKind::StorageFull)?;
+    fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
+        let end = offset
+            .checked_add(data.len() as u64)
+            .ok_or_else(|| BackendError::from(io::Error::from(io::ErrorKind::StorageFull)))?;
         if end > self.file_cap || end > self.inner.len()? {
-            return Err(io::ErrorKind::StorageFull.into());
+            return Err(io::Error::from(io::ErrorKind::StorageFull).into());
         }
         self.inner.write(offset, data)
     }
 
-    fn close(&self) -> io::Result<()> {
+    fn close(&self) -> Result<(), BackendError> {
         self.inner.close()
     }
 
@@ -645,8 +647,7 @@ impl RedbLibrary {
             .truncate(false)
             .open(path)
             .map_err(StoreError::io)?;
-        let backend =
-            QuotaBackend { inner: FileBackend::new(file).map_err(StoreError::redb)?, quota, file_cap };
+        let backend = QuotaBackend { inner: FileBackend::new(file), quota, file_cap };
         let mut builder = Database::builder();
         builder.set_cache_size(DATABASE_CACHE_BYTES);
         let database = builder.create_with_backend(backend).map_err(StoreError::redb)?;
@@ -825,7 +826,11 @@ impl RedbLibrary {
     fn compact(&self) -> Result<(u64, u64), StoreError> {
         let mut database = self.database.write().unwrap();
         let before = std::fs::metadata(&self.path).map_err(StoreError::io)?.len();
-        database.as_mut().expect("a live library owns its database").compact().map_err(StoreError::redb)?;
+        database
+            .as_mut()
+            .expect("a live library owns its database")
+            .compact(CompactionMode::Balanced)
+            .map_err(StoreError::redb)?;
         let after = std::fs::metadata(&self.path).map_err(StoreError::io)?.len();
         Ok((before, after))
     }
@@ -1266,7 +1271,7 @@ impl LibraryStore for RedbLibrary {
         let database = self.database();
         let transaction = database.begin_read().map_err(StoreError::redb)?;
         let metadata = transaction.open_table(META_BYTES).map_err(StoreError::redb)?;
-        metadata
+        let lock = metadata
             .get(EXCLUSIVE_OPERATION_LOCK)
             .map_err(StoreError::redb)?
             .map(|value| {
@@ -1274,7 +1279,8 @@ impl LibraryStore for RedbLibrary {
                     .map(str::to_owned)
                     .map_err(|_| StoreError::Invalid("invalid exclusive operation lock".into()))
             })
-            .transpose()
+            .transpose()?;
+        Ok(lock)
     }
 
     #[cfg(test)]
@@ -1342,7 +1348,8 @@ impl LibraryStore for RedbLibrary {
         let database = self.database();
         let transaction = database.begin_read().map_err(StoreError::redb)?;
         let metadata = transaction.open_table(META_BYTES).map_err(StoreError::redb)?;
-        Ok(metadata.get(key).map_err(StoreError::redb)?.map(|value| value.value().to_vec()))
+        let record = metadata.get(key).map_err(StoreError::redb)?.map(|value| value.value().to_vec());
+        Ok(record)
     }
 
     fn exclusive_commit(&self, edit: &ExclusiveEdit) -> Result<(), StoreError> {
@@ -1972,7 +1979,7 @@ impl StoreManager {
             let file =
                 std::fs::OpenOptions::new().read(true).write(true).open(&path).map_err(StoreError::io)?;
             let backend = QuotaBackend {
-                inner: FileBackend::new(file).map_err(StoreError::redb)?,
+                inner: FileBackend::new(file),
                 quota: Arc::clone(&self.quota),
                 file_cap: self.file_cap,
             };

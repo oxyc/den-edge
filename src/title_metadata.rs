@@ -208,33 +208,33 @@ struct QuotaBackend<B> {
 }
 
 impl<B: StorageBackend> StorageBackend for QuotaBackend<B> {
-    fn len(&self) -> Result<u64, std::io::Error> {
+    fn len(&self) -> Result<u64, BackendError> {
         self.inner.len()
     }
 
-    fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), std::io::Error> {
+    fn read(&self, offset: u64, out: &mut [u8]) -> Result<(), BackendError> {
         self.inner.read(offset, out)
     }
 
-    fn set_len(&self, len: u64) -> Result<(), std::io::Error> {
+    fn set_len(&self, len: u64) -> Result<(), BackendError> {
         if len > self.max {
-            return Err(std::io::ErrorKind::StorageFull.into());
+            return Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into());
         }
         self.inner.set_len(len)
     }
 
-    fn sync_data(&self) -> Result<(), std::io::Error> {
+    fn sync_data(&self) -> Result<(), BackendError> {
         self.inner.sync_data()
     }
 
-    fn write(&self, offset: u64, data: &[u8]) -> Result<(), std::io::Error> {
+    fn write(&self, offset: u64, data: &[u8]) -> Result<(), BackendError> {
         if offset.checked_add(data.len() as u64).is_none_or(|end| end > self.max) {
-            return Err(std::io::ErrorKind::StorageFull.into());
+            return Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into());
         }
         self.inner.write(offset, data)
     }
 
-    fn close(&self) -> Result<(), std::io::Error> {
+    fn close(&self) -> Result<(), BackendError> {
         self.inner.close()
     }
 
@@ -282,7 +282,7 @@ impl Store {
             .truncate(false)
             .open(&path)
             .map_err(StoreError::io)?;
-        let inner = FileBackend::new(file).map_err(StoreError::redb)?;
+        let inner = FileBackend::new(file);
         let backend = QuotaBackend { inner, max: STORE_MAX_BYTES + STORE_COMMIT_HEADROOM };
         let database = builder.create_with_backend(backend).map_err(StoreError::redb)?;
         let store = Self { database, path };
@@ -438,7 +438,7 @@ impl ProjectionStore for Store {
                 let mut keys = Vec::with_capacity(SWEEP_BATCH);
                 if let Some(after) = after.as_deref() {
                     for item in table
-                        .range::<&str>((Bound::Excluded(after), Bound::Unbounded))
+                        .range((Bound::Excluded(after), Bound::Unbounded))
                         .map_err(StoreError::redb)?
                         .take(SWEEP_BATCH)
                     {
@@ -858,8 +858,10 @@ mod tests {
     fn the_store_backend_cannot_grow_or_write_past_its_hard_quota() {
         let backend = QuotaBackend { inner: InMemoryBackend::new(), max: 64 };
         backend.set_len(64).unwrap();
-        assert_eq!(backend.set_len(65).unwrap_err().kind(), std::io::ErrorKind::StorageFull);
-        assert_eq!(backend.write(63, &[1, 2]).unwrap_err().kind(), std::io::ErrorKind::StorageFull);
+        let error: std::io::Error = backend.set_len(65).unwrap_err().into();
+        assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
+        let error: std::io::Error = backend.write(63, &[1, 2]).unwrap_err().into();
+        assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
         backend.write(62, &[1, 2]).unwrap();
     }
 
