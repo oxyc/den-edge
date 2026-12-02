@@ -17,6 +17,7 @@ export interface ProfileActivity {
   readonly continueWatching: readonly ContinueEntry[];
   readonly history: readonly WatchedEntry[];
   readonly watchedKeys: ReadonlySet<string>;
+  readonly dislikedKeys: ReadonlySet<string>;
   readonly standings: ReadonlyMap<string, 'watchlist' | 'watched' | 'inProgress'>;
   seenEpisodes(): ReadonlyMap<string, readonly SeenEpisode[]>;
   row(title: Title): TitleRow | undefined;
@@ -152,6 +153,16 @@ export class VisitorActivityProjection implements ProfileActivity {
     return new Set(
       Object.entries(this.#state.titles)
         .filter(([, activity]) => activity.watched)
+        .map(([key]) => key),
+    );
+  }
+
+  get dislikedKeys(): ReadonlySet<string> {
+    this.#observe();
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Fresh immutable snapshot; #revision is the reactive source.
+    return new Set(
+      Object.entries(this.#state.titles)
+        .filter(([, activity]) => activity.reaction === 'dislike')
         .map(([key]) => key),
     );
   }

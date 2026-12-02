@@ -11,6 +11,7 @@ import type { PlaybackEvidence } from './playbackStats';
 import { retryAfterMs } from './retryAfter';
 import { relayFetch } from './relayFetch';
 import { serviceOrigin } from './runtimeUrl';
+import { syncPolicy } from './syncCore';
 
 export { nativeHls } from './nativeHls';
 
@@ -208,6 +209,8 @@ export interface Want {
    * serves media, instead of ending it as soon as this is asked for.
    */
   replaces?: string;
+  /** Play anyway on a title with only cinema recordings: Scout's recovery list instead of its ordinary one. */
+  allowCinema?: boolean;
 }
 
 export type Failure =
@@ -781,12 +784,16 @@ export function wantedLanguages(
   prefs: { audio?: string; subtitle?: string; shownSubtitles?: readonly string[] },
   original: string | undefined,
   browser: readonly string[],
+  audible?: string,
 ): Pick<Want, 'audio' | 'subtitleLanguages'> {
   const base = (tag: string) => tag.split('-')[0]!.toLowerCase();
-  const first = prefs.audio ?? original;
+  // The language heard in the session a replacement takes over from leads, so another release keeps it where it has
+  // that track; the preference, original and browser languages stay behind it for a release that lacks it.
+  const first = audible ? canonicalLanguage(audible) : (prefs.audio ?? original);
+  const behind = audible ? [prefs.audio ?? original] : [];
   // The preferred language leads so it is first among what den-remux offers (`subs::plan` guarantees it, and
   // English right behind it, a place) — but no rendition ever comes up unasked: every one of them is
-  // DEFAULT=NO, and it is `autoSubtitleLanguage`, not this list's order, that decides what shows without the
+  // DEFAULT=NO, and it is `pickSubtitleTrack`, not this list's order, that decides what shows without the
   // viewer choosing.
   //
   // Asking for more than one is what gives the player a picker at all: a single rendition would be a choice
@@ -799,7 +806,13 @@ export function wantedLanguages(
     ...browser,
   ];
   return {
-    audio: [...new Set([...(first ? [first] : []), ...browser].map(base).filter(Boolean))],
+    audio: [
+      ...new Set(
+        [...(first ? [first] : []), ...behind.filter((tag): tag is string => !!tag), ...browser]
+          .map(base)
+          .filter(Boolean),
+      ),
+    ],
     subtitleLanguages: [...new Set(wanted.map(base).filter(Boolean))].slice(
       0,
       MAX_SUBTITLE_LANGUAGES,
@@ -881,28 +894,6 @@ export function canonicalLanguage(tag: string): string {
   return ISO_639_2[primary] ?? primary;
 }
 
-/**
- * The subtitle language `Player.svelte` shows without the viewer ever choosing one: their own first language,
- * where the session's audio isn't already in it and a rendition offers it — English failing that, since
- * den-remux always offers it second behind whatever the browser asked for (`subs::plan`) — or Off where the
- * audio already is a language this browser names, or neither is actually offered.
- *
- * Only ever consulted where `subtitleLanguage` (Settings' own setting) was never set: a deliberate choice,
- * explicit or Off, is never overridden. Without this, a guest whose own language has no rendition at all —
- * Fauda S1E3, Hebrew audio, a Swedish browser with no Swedish track — saw nothing, English included, even
- * though English was right there in the picker (den-edge#<pending>).
- */
-export function autoSubtitleLanguage(
-  audioLanguage: string | null | undefined,
-  browserLanguages: readonly string[],
-  offered: readonly { language: string }[],
-): string | null {
-  const own = browserLanguages.map(canonicalLanguage);
-  if (audioLanguage && own.includes(canonicalLanguage(audioLanguage))) return null;
-  const offeredLangs = new Set(offered.map((o) => canonicalLanguage(o.language)));
-  return own.find((l) => offeredLangs.has(l)) ?? (offeredLangs.has('en') ? 'en' : null);
-}
-
 type SubtitleTrack = NonNullable<Session['subtitles']>[number];
 
 const unknownSubtitleLanguage = (tag: string): boolean => {
@@ -946,10 +937,7 @@ export function visibleSubtitleTracks(
   });
 }
 
-const forcedSubtitle = (track: SubtitleTrack): boolean =>
-  /\b(?:forced|foreign[ -]parts?)\b/i.test(track.name);
-
-/** Resolve a language preference to one row, preferring a full track while preserving an exact manual choice. */
+/** The row a choice names: its exact identity, else the first row of the language it names. */
 export function preferredSubtitleTrack(
   tracks: readonly SubtitleTrack[],
   choice: string | null,
@@ -957,8 +945,62 @@ export function preferredSubtitleTrack(
   if (choice === null) return undefined;
   const exact = tracks.find((track) => (track.value ?? track.language) === choice);
   if (exact) return exact;
-  const matching = tracks.filter((track) => subtitleLanguagesMatch(track.language, choice));
-  return matching.find((track) => !forcedSubtitle(track)) ?? matching[0];
+  return tracks.find((track) => subtitleLanguagesMatch(track.language, choice));
+}
+
+/** A row's roles, as far as its name says them: Remux and OpenSubtitles carry no flags to the page. */
+const named = (track: SubtitleTrack, pattern: RegExp): boolean => pattern.test(track.name);
+const FORCED = /\b(?:forced|foreign[ -]parts?)\b/i;
+const HEARING_IMPAIRED = /\b(?:sdh|hearing[ -]impaired)\b/i;
+const COMMENTARY = /\bcommentary\b/i;
+
+interface SubtitlePick {
+  outcome: 'pick' | 'pending' | 'settled';
+  source?: 'embedded' | 'external';
+  index?: number;
+}
+
+/**
+ * The row to turn on by den-core's `subtitle_pick`, the Apple apps' rule: `language` is the one asked for (Settings',
+ * or the one a replacement session keeps), absent for the automatic choice; `viewer` the viewer's languages, the first
+ * deciding; `audio` the language heard, an untagged one being the title's `original`. Over a dub that is the forced
+ * track; over audio in the viewer's own language, none. An OpenSubtitles row is a download, every other row the
+ * stream's own. Needs the deferred policy module (`ensureDeferredSyncPolicy`).
+ */
+export function pickSubtitleTrack(
+  tracks: readonly SubtitleTrack[],
+  want: {
+    language?: string;
+    viewer: readonly string[];
+    audio?: string | null;
+    original?: string;
+  },
+): SubtitleTrack | undefined {
+  const own = tracks.filter((track) => track.source !== 'opensubtitles');
+  const downloaded = tracks.filter((track) => track.source === 'opensubtitles');
+  const answer = syncPolicy<SubtitlePick>({
+    op: 'subtitle_pick',
+    language: want.language ?? null,
+    explicit: want.language !== undefined,
+    viewer: want.viewer,
+    audio: want.audio ?? null,
+    original: want.original ?? null,
+    embedded: own.map((track) => ({
+      language: track.language,
+      forced: named(track, FORCED),
+      hearing_impaired: named(track, HEARING_IMPAIRED),
+      commentary: named(track, COMMENTARY),
+    })),
+    external: downloaded.map((track) => ({
+      language: track.language,
+      partial: named(track, FORCED),
+      hash_match: track.hashMatch === true,
+    })),
+    // Every row arrives with the session: there is no later lookup to wait for.
+    settled: true,
+  });
+  if (answer.outcome !== 'pick' || answer.index === undefined) return undefined;
+  return (answer.source === 'external' ? downloaded : own)[answer.index];
 }
 
 /**

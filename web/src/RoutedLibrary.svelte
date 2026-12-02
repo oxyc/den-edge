@@ -318,7 +318,8 @@
               undefined,
               __DEN_TV__ ? 'tv' : 'browser',
               playKey,
-              __DEN_TV__ ? 1 : undefined,
+              // Household control 2: transport (1), and play results for every play (den-spec play-results-v1 §6).
+              __DEN_TV__ ? 2 : undefined,
             );
           })().catch((error: unknown) => {
             if (current) console.warn('den: this device could not check in', error);
@@ -347,8 +348,8 @@
   onDestroy(() => onhouseholdadmin(true));
 
   // Every retained route owns profile-specific presentation and in-flight work. Before Svelte replaces the keyed
-  // route tree, move the old Router to Home with a replace (not a history entry). This also flushes a debounced
-  // search address before teardown, so a Kid/Visitor never inherits the previous viewer's detail, Settings route,
+  // route tree, replace (not push) the address with the same title, or Home for any other route. This also flushes a
+  // debounced search address before teardown, so a Kid/Visitor never inherits the previous viewer's Settings route,
   // scroll snapshot or request graph. The pre-effect runs for local and cross-tab switches alike.
   $effect.pre(() => {
     const next = profileSessionKey(session.identity, session.policyKey);
@@ -1706,6 +1707,7 @@
                   ...(result.season !== undefined ? { season: result.season } : {}),
                   ...(result.episode !== undefined ? { episode: result.episode } : {}),
                   ...(result.op === 'play_trailer' ? { trailer: true } : {}),
+                  ...(result.id ? { id: result.id } : {}),
                 });
               },
               ...(work.fetchImpl ? { fetch: work.fetchImpl } : {}),

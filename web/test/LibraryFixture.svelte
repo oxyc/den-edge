@@ -47,6 +47,7 @@
 
   const params = new URLSearchParams(location.search);
   const playBoundary = params.has('play-boundary');
+  const playBoundaryOwner = playBoundary && params.has('owner');
   const receiptUnsupported = params.has('receipt-unsupported');
   let profileHandoff = $state('');
   const populated = params.has('populated');
@@ -175,6 +176,10 @@
             page: 'title',
             type: params.get('type') === 'tv' ? 'tv' : 'movie',
             id: Number(params.get('id')),
+            ...(params.has('direct-play') ? { play: true as const } : {}),
+            ...(params.has('episode')
+              ? { season: Number(params.get('season')), episode: Number(params.get('episode')) }
+              : {}),
           }
         : { page: 'library' },
   );
@@ -293,6 +298,17 @@
           ...(params.has('series-continue')
             ? [markEpisode(blankEpisode({ type: 'tv', id: 2002 }, 1, 1), true, [9000, 0, 'test'])]
             : []),
+          // A newer, coordinate-overlapping Continue entry for another series must never supply the open title's
+          // target.
+          ...(params.has('other-series-continue')
+            ? [
+                blankTitle({ type: 'tv', id: 2002 }, 10_000),
+                {
+                  ...blankEpisode({ type: 'tv', id: 2002 }, 1, 1),
+                  progress: { value: 0.4, at: [10_000, 0, 'test'], viewing: 1 },
+                } satisfies EpisodeRow,
+              ]
+            : []),
           ...(withDownload ? [downloadRow] : []),
           ...homeDownloadRows,
         ]
@@ -345,6 +361,10 @@
             [`${hostDevice}.seen`]: { value: { int: 5000 }, at },
             ...(linkHost === 'tv'
               ? { [`${hostDevice}.play`]: { value: { string: 'A'.repeat(43) }, at } }
+              : {}),
+            // `tv-results`: that TV reports how each play went (den-spec play-results-v1 §6).
+            ...(linkHost === 'tv' && params.has('tv-results')
+              ? { [`${hostDevice}.control`]: { value: { int: 2 }, at } }
               : {}),
             ...(params.has('second-tv')
               ? {
@@ -512,7 +532,12 @@
     openGate,
     settingsGate,
     failHistoryDetails: params.has('fail-history-details'),
-    rejectProgressCommands: params.has('reject-final-progress') ? 1 : 0,
+    // A natural finish writes the paused end position before its final receipt: reject both to reach the receipt.
+    rejectProgressCommands: params.has('reject-ended-progress')
+      ? 2
+      : params.has('reject-final-progress')
+        ? 1
+        : 0,
     progressReplyGate,
   });
   if (progressReplyGate)
@@ -585,14 +610,22 @@
             )
           : playBoundary
             ? activeProfileSession(
-                persistentProfileIdentity('22222222222222222222222222222222', 'fixture-kid-a'),
+                persistentProfileIdentity(
+                  '22222222222222222222222222222222',
+                  playBoundaryOwner ? 'fixture-owner' : 'fixture-kid-a',
+                ),
                 library.session.household,
                 library.session.model!,
                 null,
-                { maximumAge: 12, unknownRatings: 'block' },
-                false,
-                true,
-                [{ type: 'movie', id: 1001 }],
+                playBoundaryOwner ? null : { maximumAge: 12, unknownRatings: 'block' },
+                playBoundaryOwner,
+                !playBoundaryOwner,
+                playBoundaryOwner
+                  ? []
+                  : [
+                      { type: 'movie', id: 1001 },
+                      { type: 'tv', id: 2007 },
+                    ],
               )
             : library.session,
   );
@@ -701,7 +734,7 @@
             replace: (profile: 'same' | 'other' | 'owner') => void;
             hold: () => void;
             release: () => void;
-            stats: () => { asked: number; waiting: number; cancelled: number };
+            stats: () => { asked: number; waiting: number; cancelled: number; sources: number };
           };
         }
       ).denTestPlayBoundary = {
@@ -731,6 +764,7 @@
           asked: boundaryContent!.asked,
           waiting: boundaryContent!.waiting.size,
           cancelled: boundaryContent!.cancelled,
+          sources: library.queryKinds.filter((kind) => kind === 'download.sources').length,
         }),
       };
   }
@@ -800,7 +834,7 @@
 <main style="padding:var(--bar-space) var(--gutter)">
   {#if visitorReady}<span data-visitor-ready hidden>ready</span>{/if}
   <output data-testid="profile-handoff" hidden>{profileHandoff}</output>
-  <LibraryStatus toast={session.toast} alert={session.alert} />
+  <LibraryStatus toast={session.toast} alert={session.alert} undo={session.undo} />
   {#key session}
     <Library
       link={shownLink}

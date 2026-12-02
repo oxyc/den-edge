@@ -53,6 +53,53 @@ export const canAutoSkip = (segment: SkipSegment): boolean =>
  */
 export const AUTO_SKIP_GRACE_MS = 8_000;
 
+/**
+ * How close to the runtime a skip may land before it is taken as the end of the title instead: the Apple apps'
+ * `AutoSkipPolicy.toEndSlack`. Credits that run that close to the end finish the title (`skipTarget`).
+ */
+export const SKIP_TO_END_SLACK = 5;
+
+/**
+ * A skip at the very start of an item can be undone by the player's own opening scrub. One still inside its segment
+ * `SKIP_RETRY_DELAY_MS` on is tried again, up to `SKIP_MAX_ATTEMPTS` within `SKIP_RETRY_WINDOW_MS`; after that, being
+ * back in the segment means the viewer scrubbed there. The Apple apps' `AutoSkipPolicy` numbers.
+ */
+export const SKIP_RETRY_DELAY_MS = 2_000;
+export const SKIP_RETRY_WINDOW_MS = 10_000;
+export const SKIP_MAX_ATTEMPTS = 3;
+
+/** The skips made of one kind this playback, on the monotonic clock: when the first and the latest, and how many. */
+export interface SkipTries {
+  readonly first: number;
+  last: number;
+  count: number;
+}
+
+/** Records a skip of `kind` at `now`, from the Skip button or the countdown alike. */
+export function noteSkip(
+  tries: Partial<Record<SkipKind, SkipTries>>,
+  kind: SkipKind,
+  now: number,
+): void {
+  const known = tries[kind];
+  if (known) {
+    known.last = now;
+    known.count += 1;
+  } else tries[kind] = { first: now, last: now, count: 1 };
+}
+
+/**
+ * Where skipping `segment` goes: just past it, or `'finish'` when it runs to the end of the title. A seek to the last
+ * frame is not served everywhere, so credits that reach the end take the natural-end path instead — which marks the
+ * title watched and hands over to the next episode. An unknown runtime seeks to the segment's end.
+ */
+export const skipTarget = (segment: SkipSegment, duration: number): number | 'finish' =>
+  duration <= 0
+    ? segment.end
+    : segment.end >= duration - SKIP_TO_END_SLACK
+      ? 'finish'
+      : Math.min(duration, segment.end);
+
 /** An automatic skip the player has announced and not yet made. `deadline` is on a monotonic clock. */
 export interface PendingAutoSkip {
   readonly segment: SkipSegment;
@@ -63,13 +110,17 @@ const sameSegment = (a: SkipSegment, b: SkipSegment): boolean =>
   a.kind === b.kind && a.start === b.start && a.end === b.end;
 
 /**
- * One progress tick of auto-skip, as the Apple TV's `maybeAutoSkip` decides it: nothing, a countdown, or the skip.
+ * One progress tick of auto-skip, as the Apple apps' `AutoSkipPolicy.update` decides it: nothing, a countdown, or the
+ * skip.
  *
  * `settled` is a kind this playback already skipped, cancelled or tried to auto-skip: scrubbing back into it, or
  * pausing during its countdown, leaves it to the Skip button. A segment below `AUTO_SKIP_CONFIDENCE` only ever
  * offers that button. Entering a segment (or a different one) starts its countdown; leaving it drops the countdown,
  * and coming back starts a new one. `now` is a monotonic clock (`performance.now()`), so a wall-clock change can
  * neither shorten nor extend the warning. The same `pending` is returned while it waits, so a caller can keep it.
+ *
+ * `tries` is what this kind already skipped (`noteSkip`): a skip the player undid is made again (`'skip'`) after
+ * `SKIP_RETRY_DELAY_MS`, within the retry window and `SKIP_MAX_ATTEMPTS`, and is otherwise left alone.
  */
 export function nextAutoSkip(
   enabled: boolean,
@@ -77,8 +128,16 @@ export function nextAutoSkip(
   settled: boolean,
   pending: PendingAutoSkip | null,
   now: number,
+  tries?: SkipTries,
 ): PendingAutoSkip | 'skip' | null {
-  if (!enabled || !active || !canAutoSkip(active) || settled) return null;
+  if (!enabled || !active || !canAutoSkip(active)) return null;
+  if (tries)
+    return tries.count < SKIP_MAX_ATTEMPTS &&
+      now - tries.first < SKIP_RETRY_WINDOW_MS &&
+      now - tries.last >= SKIP_RETRY_DELAY_MS
+      ? 'skip'
+      : null;
+  if (settled) return null;
   if (!pending || !sameSegment(pending.segment, active))
     return { segment: active, deadline: now + AUTO_SKIP_GRACE_MS };
   return now >= pending.deadline ? 'skip' : pending;
@@ -96,9 +155,31 @@ export const autoSkipCountdown = (pending: PendingAutoSkip, now: number): number
 export const cancelsAutoSkip = (pending: PendingAutoSkip | null, at?: number): boolean =>
   !!pending && (at === undefined || (at >= pending.segment.start && at < pending.segment.end));
 
-/** The segment under the playhead, if any — what a Skip button should offer. */
-export function activeAt(segments: readonly SkipSegment[], time: number): SkipSegment | null {
-  return segments.find((one) => time >= one.start && time < one.end) ?? null;
+/**
+ * The segment under the playhead, if any — what a Skip button should offer. An outro cannot be credits in the
+ * front half of a title, so one starting there is ignored (button and auto-skip alike), and an outro is withheld
+ * until the duration is known. An outro that runs to the end is offered only when `allowsEndSkip`, a next episode to
+ * hand over to: skipping a finale's credits would only close the player. As the Apple apps'
+ * `AutoSkipPolicy.active(in:chapters:time:duration:allowsEndSkip:)` does, minus its credits-chapter fallback: a browser
+ * exposes no container chapters to stand in for a missing outro.
+ */
+export function activeAt(
+  segments: readonly SkipSegment[],
+  time: number,
+  duration: number,
+  allowsEndSkip: boolean,
+): SkipSegment | null {
+  const under =
+    segments.find(
+      (one) =>
+        time >= one.start &&
+        time < one.end &&
+        (one.kind !== 'outro' || (duration > 0 && one.start >= duration / 2)),
+    ) ?? null;
+  return under &&
+    (under.kind !== 'outro' || allowsEndSkip || under.end < duration - SKIP_TO_END_SLACK)
+    ? under
+    : null;
 }
 
 interface Answer {

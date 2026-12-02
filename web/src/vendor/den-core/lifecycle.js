@@ -8,6 +8,7 @@ export const STARTUP_OPERATIONS = Object.freeze([
   'issue',
   'episode_mark',
   'continue_entry',
+  'continue_entries',
   'episode_state_v4',
   'season_state_v4',
   'profiles_validate',
@@ -17,7 +18,7 @@ export const STARTUP_OPERATIONS = Object.freeze([
   'profile_policy_allows',
   'kid_title_approvals_validate',
   'title_state',
-  'library_columns',
+  'new_episodes',
   'download_status',
 ]);
 

@@ -23,6 +23,7 @@ export default defineConfig({
     'big-library-retained-pull.spec.mjs',
     'big-library-edit.spec.mjs',
     'big-library-airing.spec.mjs',
+    'big-library-lg-home.spec.mjs',
   ],
   timeout: 300_000,
   // A budget is time on this machine: nothing else runs beside it.

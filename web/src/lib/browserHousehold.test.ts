@@ -15,11 +15,13 @@ import {
 } from './browserHousehold';
 import type { HouseholdJoinPlan } from './browserHousehold';
 import { householdScoped, profileScoped } from './householdScope';
-import { ensureSyncPolicy } from './syncLoader';
+import { ensureDeferredSyncPolicy, ensureSyncPolicy } from './syncLoader';
 import type { Row, SettingsRow, Stamp } from './wire';
 
 beforeAll(async () => {
   await ensureSyncPolicy();
+  // The household split asks den-core's deferred `profile_household_write`.
+  await ensureDeferredSyncPolicy();
 });
 
 function memoryStorage(): Storage {
@@ -204,4 +206,8 @@ it('splits a browser’s own rows between the household and its Owner', () => {
     values: { parentalPIN: keys.values.parentalPIN },
   });
   expect(profileScoped({ kind: 'set', schema: 2, name: 'plugins', values: {} })).toBeNull();
+  // den-core's rule: a household never takes a pre-v4 row; no v4 write sends one.
+  const legacy: SettingsRow = { kind: 'set', schema: 2, name: 'tracker-event:1', values: {} };
+  expect(householdScoped(legacy)).toBeNull();
+  expect(profileScoped(legacy)).toBe(legacy);
 });

@@ -66,6 +66,8 @@ export const PARAMETER_FALLBACKS = {
   'player.upNext': 'Up next · {title}',
   'player.playsIn': 'Plays in {seconds} s',
   'player.nextIn': 'Next episode in {seconds} seconds',
+  'player.stillWatching.one': 'The last episode started on its own. Next: {title}',
+  'player.stillWatching.other': 'The last {count} episodes started on their own. Next: {title}',
   'player.autoSkipIn': 'Auto-skip in {seconds}s',
   'player.autoSkipNotice':
     'Skips automatically in {seconds} seconds. Pause or seek to keep watching.',
@@ -124,6 +126,15 @@ export const PARAMETER_FALLBACKS = {
   'playback.playingOn': 'Playing on {device}',
   'playback.sentTo': 'Sent to {device}…',
   'playback.sentNeedsOpen': 'Sent to {device}… Den needs to be open on {device}.',
+  'playback.wakingTv': 'Waking {device}…',
+  'playback.preparingOn': 'Preparing source on {device}…',
+  'playback.notAllowedOn': '{device} didn’t play it: a content limit or profile there blocks it.',
+  'playback.noSourceOn': 'No playable source on {device}.',
+  'playback.noTrailerOn': 'No trailer to play on {device}.',
+  'playback.supersededOn': '{device} is playing something newer.',
+  'playback.expiredOn': '{device} got it too late to play it.',
+  'playback.failedOn': 'Couldn’t start it on {device}.',
+  'playback.unconfirmedOn': '{device} didn’t confirm it started.',
   'actions.childAccess': '{action} for {name}',
   'actions.childAccessQuestion': '{action} for {name}?',
   'actions.resumeEpisode': 'Resume S{season} · E{episode}',
@@ -147,6 +158,10 @@ export const PARAMETER_FALLBACKS = {
   'category.serviceSort': '{value} {type}',
   'notice.allowedForChild': 'Allowed “{title}” for {name}',
   'notice.removedFromChild': 'Removed “{title}” from {name}',
+  'updates.episodeAired': 'S{season}E{episode} · aired {day}',
+  'updates.premieres': 'Premieres {day}',
+  'updates.returns': 'Season {season} returns {day}',
+  'updates.released': 'Released {day}',
 } as const;
 
 export type ParameterMessageId = keyof typeof PARAMETER_FALLBACKS;

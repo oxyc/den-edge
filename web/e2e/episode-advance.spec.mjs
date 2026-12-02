@@ -435,6 +435,43 @@ test('replaying a finished episode cancels its advance, and a later finish advan
   }
 });
 
+test('two unattended advances play and the third waits for Still watching', async () => {
+  test.setTimeout(90_000);
+  const { browser, page, asked } = await open(chromium);
+  try {
+    await playFirstEpisode(page);
+    const finishEpisode = async () => {
+      await playingPast(page, 1);
+      await pageVideo(page).evaluate((video) => (video.currentTime = video.duration - 1.5));
+      await expect(pageVideo(page)).toHaveJSProperty('ended', true);
+    };
+
+    await finishEpisode();
+    await expect.poll(() => asked.playback.map(itemOf), { timeout: 20_000 }).toEqual(['e1', 'e2']);
+    await finishEpisode();
+    await expect
+      .poll(() => asked.playback.map(itemOf), { timeout: 20_000 })
+      .toEqual(['e1', 'e2', 'e3']);
+    await finishEpisode();
+
+    const prompt = page.getByRole('alertdialog', { name: 'Still watching?' });
+    // The ten-second up-next countdown runs before the prompt takes its place.
+    await expect(prompt).toContainText('The last 2 episodes started on their own. Next: S1 · E4', {
+      timeout: 20_000,
+    });
+    const continueButton = prompt.getByRole('button', { name: 'Continue', exact: true });
+    await expect(continueButton).toBeFocused();
+    expect(asked.playback.map(itemOf)).toEqual(['e1', 'e2', 'e3']);
+
+    await continueButton.click();
+    await expect.poll(() => asked.playback.map(itemOf)).toEqual(['e1', 'e2', 'e3', 'e4']);
+    await page.waitForTimeout(1_100);
+    expect(asked.playback.map(itemOf)).toEqual(['e1', 'e2', 'e3', 'e4']);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('a failed next-episode lookup is distinct from a finale and Retry advances exactly once', async () => {
   test.setTimeout(60_000);
   const { browser, page, asked } = await open(chromium, {
@@ -630,6 +667,101 @@ test('closing the player and playing another title opens a fresh player', async 
     expect(
       await page.evaluate(() => document.querySelector('.player video') === window.__seriesVideo),
     ).toBe(false);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('automatic continuation waits for the exact final progress acknowledgement', async () => {
+  const { browser, page, asked } = await open(chromium, {
+    libraryQuery: ['hold-final-progress-reply'],
+  });
+  try {
+    await playFirstEpisode(page);
+    await playingPast(page, 1);
+    await pageVideo(page).evaluate((video) => (video.currentTime = video.duration - 1.5));
+    await expect(pageVideo(page)).toHaveJSProperty('ended', true);
+
+    // The player's countdown may finish, but episode 2 cannot replace episode 1 until episode 1's exact durable
+    // receipt has answered. Decoder/session teardown remains wholly inside Player and does not await this reply.
+    await page.waitForTimeout(10_500);
+    expect(asked.playback.map(itemOf)).toEqual(['e1']);
+    await expect(player(page)).toHaveAttribute('aria-label', `Series ${SERIES} · S1 · E1`);
+
+    await page.evaluate(() => window.denTestReleaseProgressReply());
+    await expect.poll(() => asked.playback.map(itemOf)).toEqual(['e1', 'e2']);
+    await page.waitForTimeout(1_100);
+    expect(asked.playback.map(itemOf)).toEqual(['e1', 'e2']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('retry must durably acknowledge rejected final progress before continuing', async () => {
+  const { browser, page, asked } = await open(chromium, {
+    libraryQuery: ['reject-ended-progress', 'hold-final-progress-reply'],
+  });
+  try {
+    await playFirstEpisode(page);
+    await playingPast(page, 1);
+    await pageVideo(page).evaluate((video) => (video.currentTime = video.duration - 1.5));
+    await expect(pageVideo(page)).toHaveJSProperty('ended', true);
+    const recovery = page.getByRole('alertdialog');
+    await expect(recovery).toContainText('Couldn’t save where you stopped');
+
+    await page.waitForTimeout(10_500);
+    expect(asked.playback.map(itemOf)).toEqual(['e1']);
+    await recovery.getByRole('button', { name: 'Try again' }).click();
+    await expect(recovery).toContainText('Saving…');
+    expect(asked.playback.map(itemOf)).toEqual(['e1']);
+
+    await page.evaluate(() => window.denTestReleaseProgressReply());
+    await expect.poll(() => asked.playback.map(itemOf)).toEqual(['e1', 'e2']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Leave unsaved explicitly releases a rejected automatic continuation', async () => {
+  const { browser, page, asked } = await open(chromium, {
+    libraryQuery: ['reject-ended-progress'],
+  });
+  try {
+    await playFirstEpisode(page);
+    await playingPast(page, 1);
+    await pageVideo(page).evaluate((video) => (video.currentTime = video.duration - 1.5));
+    await expect(pageVideo(page)).toHaveJSProperty('ended', true);
+    const recovery = page.getByRole('alertdialog');
+    await expect(recovery).toContainText('Couldn’t save where you stopped');
+
+    await page.waitForTimeout(10_500);
+    expect(asked.playback.map(itemOf)).toEqual(['e1']);
+    await recovery.getByRole('button', { name: 'Leave unsaved' }).click();
+    await expect.poll(() => asked.playback.map(itemOf)).toEqual(['e1', 'e2']);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('a replacement player retires a held automatic continuation', async () => {
+  const { browser, page, asked } = await open(chromium, {
+    libraryQuery: ['hold-final-progress-reply'],
+  });
+  try {
+    await playFirstEpisode(page);
+    await playingPast(page, 1);
+    await pageVideo(page).evaluate((video) => (video.currentTime = video.duration - 1.5));
+    await expect(pageVideo(page)).toHaveJSProperty('ended', true);
+    await page.waitForTimeout(10_500);
+    expect(asked.playback.map(itemOf)).toEqual(['e1']);
+
+    await page.evaluate(() => window.denTestReplacePlayingTitle());
+    await expect(player(page)).toHaveAttribute('aria-label', `Film ${FILM}`);
+    await expect.poll(() => asked.playback.map(itemOf)).toEqual(['e1', 'film']);
+    await page.evaluate(() => window.denTestReleaseProgressReply());
+    await page.waitForTimeout(1_100);
+    expect(asked.playback.map(itemOf)).toEqual(['e1', 'film']);
+    await expect(player(page)).toHaveAttribute('aria-label', `Film ${FILM}`);
   } finally {
     await browser.close();
   }

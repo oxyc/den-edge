@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { LibraryColumns } from '../vendor/den-core/startup.js';
 import { watchedHistory } from './history';
 import { selectHomeLibraryView } from './homeLibraryView';
@@ -6,7 +6,7 @@ import { applyLog, emptyLibrary, type Title } from './library';
 import { LibraryColumns as Tizen3LibraryColumns } from './libraryColumns-tizen3';
 import { historyItemsFromColumns, homeFromColumns, newestFromColumns } from './libraryColumns';
 import { household } from './libraryColumns.fixture';
-import { projectDocument } from './libraryV4';
+import { applyOps, projectDocument } from './libraryV4';
 import { syncPolicy } from './syncCore';
 import { ensureSyncPolicy } from './syncLoader';
 import {
@@ -405,6 +405,128 @@ describe('library columns', () => {
       legacy.free();
     }
   }, 120_000);
+
+  test('the Tizen 3 projection asks den-core once per document until it changes or a held stamp comes due', () => {
+    const documents = varied();
+    const projected = documents.filter(({ kind }) => kind === 'title' || kind === 'season').length;
+    const later = NOW + 2 * DAY;
+    const expected = [perDocument(documents), perDocument(documents, later)];
+    // Each policy request is stringified once on its way to den-core.
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const projections = () =>
+      stringify.mock.calls.filter(
+        ([value]) =>
+          typeof value === 'object' &&
+          value !== null &&
+          'op' in value &&
+          (value.op === 'title_state' || value.op === 'season_state_v4'),
+      ).length;
+    const legacy = new Tizen3LibraryColumns();
+    const index = legacy as unknown as LibraryColumns;
+    try {
+      legacy.upsert(JSON.stringify(documents));
+      expect(lists(index)).toEqual(expected[0]);
+      expect(lists(index)).toEqual(expected[0]);
+      expect(projections()).toBe(projected);
+      const changed = { ...documents[0]!, status: { value: 'watchlist', at: at(NOW - 1) } };
+      legacy.upsert(JSON.stringify([changed]));
+      lists(index);
+      expect(projections()).toBe(projected + 1);
+      legacy.upsert(JSON.stringify([documents[0]]));
+      // The held future stamp is believed from `later` on: only the documents holding one are read again.
+      expect(lists(index, later)).toEqual(expected[1]);
+      expect(projections()).toBeGreaterThan(projected + 2);
+      expect(projections()).toBeLessThan(2 * projected);
+    } finally {
+      legacy.free();
+      stringify.mockRestore();
+    }
+  });
+
+  test('the Tizen 3 Home read asks den-core for each episode once, not once per read', () => {
+    const documents = varied();
+    const expected = perDocument(documents);
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const marks = () =>
+      stringify.mock.calls.filter(
+        ([value]) =>
+          typeof value === 'object' &&
+          value !== null &&
+          'op' in value &&
+          value.op === 'episode_mark',
+      ).length;
+    const legacy = new Tizen3LibraryColumns();
+    const index = legacy as unknown as LibraryColumns;
+    try {
+      legacy.upsert(JSON.stringify(documents));
+      expect(lists(index)).toEqual(expected);
+      const first = marks();
+      expect(first).toBeGreaterThan(0);
+      expect(lists(index)).toEqual(expected);
+      expect(marks()).toBe(first);
+    } finally {
+      legacy.free();
+      stringify.mockRestore();
+    }
+  });
+
+  test('the Tizen 3 Home read follows an episode written locally or pulled from a remote device', () => {
+    const remote = 'b1b2c3d4e5f60718';
+    const target = { type: 'tv', id: 700 } as const;
+    const season: DocumentRow = {
+      format: 4,
+      kind: 'season',
+      title: target,
+      season: 1,
+      seasonReset: null,
+      episodes: {
+        1: episode({ value: 1, at: at(NOW - 3000), viewing: 0 }, { plays: { 0: NOW - 3000 } }),
+        2: episode({ value: 0.3, at: at(NOW - 2000), viewing: 0, seconds: 100 }),
+        3: episode(null),
+      },
+    };
+    const heldDocuments = new Map<string, DocumentRow>([[rowName(season), season]]);
+    const legacy = new Tizen3LibraryColumns();
+    const index = legacy as unknown as LibraryColumns;
+    // The Tizen 3 read after each edit must match a read of the same documents with nothing cached before it.
+    let previous = JSON.stringify(lists(index));
+    const read = (documents: DocumentRow[]) => {
+      for (const document of documents) heldDocuments.set(rowName(document), document);
+      legacy.upsert(JSON.stringify(documents));
+      const fresh = held([...heldDocuments.values()]);
+      expect(lists(index)).toEqual(fresh);
+      // Repeat reads stay on the cached rows and still agree.
+      expect(lists(index)).toEqual(fresh);
+      expect(JSON.stringify(fresh)).not.toBe(previous);
+      previous = JSON.stringify(fresh);
+    };
+    const local = (write: Record<string, unknown>) =>
+      read(applyOps([{ target, write }], (name) => heldDocuments.get(name), NOW));
+    const pulled = (episodeNumber: number, progress: Record<string, unknown>) => {
+      const current = heldDocuments.get(rowName(season))!;
+      const incoming = {
+        ...current,
+        episodes: {
+          [episodeNumber]: episode(progress, { plays: { 0: (progress.at as number[])[0] } }),
+        },
+      };
+      const merged = syncPolicy<DocumentRow>({ op: 'doc_merge', a: current, b: incoming });
+      read([merged]);
+    };
+    try {
+      legacy.upsert(JSON.stringify([season]));
+      lists(index);
+      local({ kind: 'unwatch', episodes: [[1, 1]], at: at(NOW - 1000) });
+      local({ kind: 'mark_watched', episodes: [[1, 2]], at: at(NOW - 900) });
+      local({ kind: 'progress', episode: [1, 3], value: 0.6, seconds: 500, at: at(NOW - 800) });
+      // The local unwatch began viewing 1, so a remote watch of that episode is a rewatch.
+      pulled(1, { value: 1, at: at(NOW - 500, remote), viewing: 1 });
+      pulled(3, { value: 0.8, at: at(NOW - 400, remote), viewing: 0, seconds: 900 });
+      pulled(2, { value: 1, at: at(NOW - 300, remote), viewing: 0 });
+    } finally {
+      legacy.free();
+    }
+  });
 
   test('a replaced document moves its answer', () => {
     const documents = varied();

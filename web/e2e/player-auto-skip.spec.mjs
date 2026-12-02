@@ -19,7 +19,7 @@ const session = {
 /** The fixture video is 60 s; the intro is its first 40. */
 const INTRO_END = 40;
 
-async function mockPlayer(page, { confidence = 0.9 } = {}) {
+async function mockPlayer(page, { confidence = 0.9, segments } = {}) {
   await guardNetwork(page);
   await routeTmdb(page, (route) =>
     route.fulfill({
@@ -31,7 +31,9 @@ async function mockPlayer(page, { confidence = 0.9 } = {}) {
   await page.route(`${ORIGIN}/skipdb/**`, (route) =>
     route.fulfill({
       json: {
-        segments: { intro: { start_ms: 0, end_ms: INTRO_END * 1000, match: 'exact', confidence } },
+        segments: segments ?? {
+          intro: { start_ms: 0, end_ms: INTRO_END * 1000, match: 'exact', confidence },
+        },
       },
     }),
   );
@@ -169,6 +171,80 @@ test('a low-confidence segment offers Skip but never counts down', async ({ page
   await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThan(10);
   await expect(page.locator('.auto-skip-in')).toHaveCount(0);
   expect(await position(page)).toBeLessThan(INTRO_END);
+});
+
+test('an outro in the front half of the title is never offered or counted down', async ({
+  page,
+}) => {
+  // Credits at 5-30 s of a 60 s episode are implausible; the intro that follows is still offered.
+  await mockPlayer(page, {
+    segments: {
+      outro: { start_ms: 5_000, end_ms: 30_000, match: 'exact', confidence: 0.9 },
+      intro: { start_ms: 31_000, end_ms: 45_000, match: 'exact', confidence: 0.9 },
+    },
+  });
+  await page.goto(`${ORIGIN}/test/player.html?autoSkip`);
+
+  await expect.poll(() => position(page), { timeout: 30_000 }).toBeGreaterThan(8);
+  await expect(page.getByRole('button', { name: 'Skip Credits', exact: true })).toHaveCount(0);
+  await expect(page.locator('.auto-skip-in')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Skip Intro', exact: true })).toHaveCount(0);
+  await seek(page, 32);
+  await expect(page.getByRole('button', { name: 'Skip Intro', exact: true })).toBeVisible();
+});
+
+/** An episode's credits as SkipDB shapes them: the last half minute of the 60 s fixture, running to its end. */
+const CREDITS_TO_END = {
+  outro: { start_ms: 30_000, end_ms: 60_000, match: 'exact', confidence: 0.9 },
+};
+
+test('credits that run to the end are not offered without a next episode to hand over to', async ({
+  page,
+}) => {
+  await mockPlayer(page, { segments: CREDITS_TO_END });
+  await page.goto(`${ORIGIN}/test/player.html?autoSkip&series`);
+
+  await expect.poll(() => position(page), { timeout: 30_000 }).toBeGreaterThan(2);
+  await seek(page, 35);
+  await expect.poll(() => position(page)).toBeGreaterThan(36);
+  await expect(page.getByRole('button', { name: 'Skip Credits', exact: true })).toHaveCount(0);
+  await expect(page.locator('.auto-skip-in')).toHaveCount(0);
+});
+
+test('credits that run to the end finish the title at the countdown, as a natural end does', async ({
+  page,
+}) => {
+  await mockPlayer(page, { segments: CREDITS_TO_END });
+  // The player warms the next episode as the credits start; it has no release to find here.
+  await page.route(`${ORIGIN}/scout/**`, (route) => route.fulfill({ json: { streams: [] } }));
+  await page.goto(`${ORIGIN}/test/player.html?autoSkip&series&next&nextEpisode`);
+
+  await expect.poll(() => position(page), { timeout: 30_000 }).toBeGreaterThan(2);
+  await seek(page, 31);
+  const countdown = page.locator('.auto-skip-in');
+  await expect(page.getByRole('button', { name: 'Skip Credits', exact: true })).toBeVisible();
+  await expect(countdown).toHaveText(/^Auto-skip in [1-8]s$/);
+
+  // The deadline completes the title (progress 1, the next episode's card) and stops the picture, instead of
+  // seeking to the last frame and playing on through the credits.
+  await expect(page.getByTestId('player-progress')).toHaveText(/"fraction":1/, { timeout: 20_000 });
+  await expect(countdown).toHaveCount(0);
+  await expect(page.locator('.web-up-next')).toBeVisible();
+  expect(await page.locator('.player video').evaluate((video) => video.paused)).toBe(true);
+});
+
+test('credits that stop short of the end are still skipped with no next episode', async ({
+  page,
+}) => {
+  await mockPlayer(page, {
+    segments: { outro: { start_ms: 30_000, end_ms: 45_000, match: 'exact', confidence: 0.9 } },
+  });
+  await page.goto(`${ORIGIN}/test/player.html?autoSkip&series`);
+
+  await expect.poll(() => position(page), { timeout: 30_000 }).toBeGreaterThan(2);
+  await seek(page, 31);
+  await expect(page.getByRole('button', { name: 'Skip Credits', exact: true })).toBeVisible();
+  await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(44.5);
 });
 
 test('Skip and its countdown speak the interface language, after a live change too', async ({

@@ -19,6 +19,7 @@
   import PosterRow from './PosterRow.svelte';
   import TitleActions from './TitleActions.svelte';
   import Button from './Button.svelte';
+  import Confirm from '../settings/Confirm.svelte';
   import TitleMetadata from './TitleMetadata.svelte';
   import ProductionMetadata from './ProductionMetadata.svelte';
   import DetailTabs from './DetailTabs.svelte';
@@ -57,6 +58,7 @@
   import { i18n } from '../lib/i18n.svelte';
   import { airedThrough, seriesStatusBadge, withAiring } from '../lib/airing';
   import { airingStore } from '../lib/airing.svelte';
+  import { availability } from '../lib/availability.svelte';
 
   type Reaction = TitleRow['reaction']['value'];
   let {
@@ -79,6 +81,8 @@
     failure,
     notice,
     onwatchlist,
+    following = false,
+    onfollow,
     onseen,
     onreact,
     onplay,
@@ -99,7 +103,10 @@
     playRequest,
     trailerRequested = false,
     kidTitleAccessHandoff,
+    onaskowner,
   }: {
+    /** A Kid's way to ask the Owner (by PIN) to allow a title its policy withholds; absent for anyone else. */
+    onaskowner?: (title: Pick<Title, 'type' | 'id' | 'title'>) => void;
     ref: { type: MediaType; id: number };
     /**
      * The season the address names (`?season=2`), with the title it is for. Only the page of that title, while it is
@@ -146,13 +153,22 @@
     failure: string | null;
     notice: string | null;
     onwatchlist: (title: Title, on: boolean) => void;
+    /** Whether the profile follows this title (den-spec follows-v1); no Follow without `onfollow`. */
+    following?: boolean;
+    onfollow?: (on: boolean) => void | Promise<unknown>;
     onseen: (title: Title, on: boolean) => void;
     onreact: (title: Title, reaction: Reaction) => void;
     /** Absent for a guest, who has no TV to send to — `TitleActions` already omits the button without it. */
     onplay?: (tv: string, title: Title, season?: number, episode?: number) => void;
     /** The household's TVs, the one used last first: one Play on TV each. */
     tvs?: readonly HouseholdTv[];
-    onplayhere?: (title: Title, season?: number, episode?: number, filename?: string) => void;
+    onplayhere?: (
+      title: Title,
+      season?: number,
+      episode?: number,
+      filename?: string,
+      allowCinema?: boolean,
+    ) => void;
     /** Controls the command-capable household TV that authored `live`; absent for another or older device. */
     ontransport?: (action: 'play' | 'pause' | 'skip', offsetSeconds?: number) => Promise<boolean>;
     /** Where den-remux answers (`findRemux`) for playback and link premeasurement. */
@@ -267,11 +283,18 @@
       return;
     }
     const d = detail;
-    if (!active || !d || !onplayhere) return;
-    const requestKey = `${playRequest.season ?? ''}:${playRequest.episode ?? ''}:${playRequest.filename ?? ''}`;
+    // A title-only series request must use the same authoritative target as the mounted Play and Sources
+    // controls. In particular, do not turn seriesPresentation's premiere-gated absence back into Library's
+    // compatibility S1E1 fallback. Hand that target through too; an explicitly addressed episode remains
+    // independently playable even when the title has not premiered.
+    const coordinate = playRequest.episode == null ? playbackTarget : playRequest;
+    if (!active || !d || !onplayhere || !coordinate) return;
+    // Keyed by the resolved coordinate and filename, not the request's object: the Router replaces that object on
+    // every address rewrite without making a new request.
+    const requestKey = `${coordinate.season ?? ''}:${coordinate.episode ?? ''}:${playRequest.filename ?? ''}`;
     if (handledPlayRequest === requestKey) return;
     handledPlayRequest = requestKey;
-    onplayhere(d.title, playRequest.season, playRequest.episode, playRequest.filename);
+    onplayhere(d.title, coordinate.season, coordinate.episode, playRequest.filename);
   });
 
   $effect(() => {
@@ -302,7 +325,7 @@
   // first play's request carry it, rather than start a session only to measure and start another. Given up on when
   // the page stops being the active one — which pressing Play does.
   $effect(() => {
-    if (!active || !onplayhere || !remux) return;
+    if (!active || !onplayhere || !remux || !playbackTarget) return;
     return premeasureLink(remux);
   });
   let sourcesPanel = $state<TitleSources>();
@@ -342,6 +365,17 @@
    * spent 24 ms in this flush.
    */
   let detail = $state.raw<TitleDetail | null | undefined>();
+  let cinemaPlayTarget = $state<{ title: Title; season?: number; episode?: number }>();
+  let cinemaAsking = $state(false);
+  let cinemaReturnFocus: HTMLElement | undefined;
+  const cinemaOnly = $derived(
+    detail?.title && availability.reason(detail.title) === 'only_cinema_recordings',
+  );
+  $effect(() => {
+    const current = detail;
+    if (active && current)
+      availability.want({ ...current.title, imdbId: current.imdbId ?? undefined });
+  });
   let detailFailure = $state.raw<OptionalContent<TitleDetail>>();
   /** The active profile's content policy does not allow this title: nothing about it is shown or offered. */
   let withheld = $state(false);
@@ -785,12 +819,18 @@
   const series = $derived(
     airedDetail ? seriesPresentation(airedDetail, episodes, row, continued) : null,
   );
-  const seenOverride = $derived(ref.type === 'tv' ? seriesSeenOverride(series) : undefined);
-  const target = $derived(ref.type === 'tv' ? series?.target : undefined);
+  // seriesPresentation has no episode coordinates for movies, and seriesSeenOverride returns undefined when its
+  // episode total is zero. Reuse those contracts instead of carrying duplicate media-type branches in Detail.
+  const seenOverride = $derived(seriesSeenOverride(series));
+  const target = $derived(series?.target);
   // A fresh position from another device is more specific than Continue Watching's projected target. The latter
   // may already name the next episode while the device is still writing the episode on screen; every Resume and
   // Sources action must agree with the live status row until that session stops.
-  const playbackTarget = $derived(live?.episode ?? target);
+  // Movies need no episode coordinate, so an empty target keeps their actions on the same truthy gate as a series'
+  // authoritative coordinate without another reactive value or repeated type branches in every action.
+  const playbackTarget = $derived<{ season?: number; episode?: number } | undefined>(
+    ref.type === 'tv' ? (live?.episode ?? target) : {},
+  );
   const sourceCoord = $derived(sourceTarget ?? target);
   /**
    * The episodes of the season Sources is for, to switch between there: named where that season is the one on screen,
@@ -938,6 +978,13 @@
 
   /** Start it here when this browser can play, else on the TV a play last went to. */
   function start(title: Title, season?: number, episode?: number) {
+    if (onplayhere && availability.reason(title) === 'only_cinema_recordings') {
+      cinemaReturnFocus =
+        document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+      cinemaPlayTarget = { title, season, episode };
+      cinemaAsking = true;
+      return;
+    }
     if (onplayhere) onplayhere(title, season, episode);
     else if (onplay && tvs[0]) onplay(tvs[0].id, title, season, episode);
   }
@@ -1083,6 +1130,17 @@
 
 {#if withheld}
   <p class="note">This title isn’t available on this profile.</p>
+  {#if onaskowner}
+    <Button
+      label="Ask Owner"
+      onclick={() =>
+        onaskowner({
+          type: ref.type,
+          id: ref.id,
+          title: seed?.title ?? i18n.phrase('this title'),
+        })}
+    />
+  {/if}
 {:else if detail === null}
   <p class="note" role="alert">
     {detailFailure?.state === 'unavailable' &&
@@ -1257,12 +1315,14 @@
             detailPage
             playLabel={i18n.text(continuing ? 'common.resume' : 'common.play')}
             onwatchlist={(on) => onwatchlist(d.title, on)}
+            {following}
+            {onfollow}
             onseen={(on) => onseen(d.title, on)}
             {seenOverride}
             seenItems={seriesSeenItems}
             onreact={(reaction) => onreact(d.title, reaction)}
-            onplay={!__DEN_TV__ && onplay
-              ? (tv) => onplay(tv, d.title, playbackTarget?.season, playbackTarget?.episode)
+            onplay={!__DEN_TV__ && onplay && playbackTarget
+              ? (tv) => onplay(tv, d.title, playbackTarget.season, playbackTarget.episode)
               : undefined}
             {tvs}
             primaryPlay={live && !transportPlaying && ontransport
@@ -1274,18 +1334,20 @@
                   tv: live.deviceId,
                 }
               : undefined}
-            onplayhere={onplayhere
-              ? () => onplayhere(d.title, playbackTarget?.season, playbackTarget?.episode)
+            onplayhere={onplayhere && playbackTarget
+              ? () => start(d.title, playbackTarget.season, playbackTarget.episode)
               : undefined}
-            playHref={titleHref({
-              ...d.title,
-              season: playbackTarget?.season,
-              episode: playbackTarget?.episode,
-              play: true,
-            })}
-            onsources={!guestScout && !restricted
+            playHref={playbackTarget
+              ? titleHref({
+                  ...d.title,
+                  season: playbackTarget.season,
+                  episode: playbackTarget.episode,
+                  play: true,
+                })
+              : undefined}
+            onsources={!guestScout && !restricted && playbackTarget
               ? () => {
-                  sourceTarget = playbackTarget;
+                  sourceTarget = live?.episode ?? target;
                   void sourcesPanel?.show();
                 }
               : undefined}
@@ -1316,6 +1378,30 @@
                   // describe. Built from the route rather than from wherever this page happens to be open.
                   url: `${__DEN_TV_WEB_ORIGIN__ || location.origin}${titleHref({ ...d.title, season: requestedSeason })}`,
                 }}
+          />
+          {#if cinemaOnly}<p class="cinema-notice" role="status">
+              {i18n.phrase(
+                'Camera and telesync copies have poor picture and sound. You can wait for a proper release or play the best one now.',
+              )}
+            </p>{/if}
+          <Confirm
+            label="Play anyway"
+            question="Only cinema recordings so far"
+            detail="Camera and telesync copies have poor picture and sound. You can wait for a proper release or play the best one now."
+            tone="primary"
+            hideTrigger
+            bind:asking={cinemaAsking}
+            onclose={() => {
+              if (active && cinemaReturnFocus?.isConnected) cinemaReturnFocus.focus();
+              cinemaReturnFocus = undefined;
+            }}
+            onconfirm={() => {
+              const target = cinemaPlayTarget;
+              cinemaPlayTarget = undefined;
+              cinemaReturnFocus = undefined;
+              if (target)
+                onplayhere?.(target.title, target.season, target.episode, undefined, true);
+            }}
           />
           {#if kidTitleAccessHandoff}
             <div class="kid-access-handoff">
@@ -1377,7 +1463,7 @@
         {i18n.phrase('Title details loaded.')}
       </p>
     {/if}
-    {#if !guestScout}
+    {#if !guestScout && playbackTarget}
       <div class="title-sources" hidden={restricted}>
         <TitleSources
           model={model ?? undefined}
@@ -1585,6 +1671,12 @@
 {/if}
 
 <style>
+  .cinema-notice {
+    max-width: 42rem;
+    margin: 10px 0 0;
+    color: var(--muted);
+  }
+
   .title-sources {
     margin-bottom: 24px;
   }

@@ -8,10 +8,10 @@ import { checkSeasonProjection } from './season-projection-parity.mjs';
 
 verifyTvCore();
 for (const [name, maximum] of [
-  ['den_core_bg.wasm', 1_000_000],
-  ['den_core_startup_bg.wasm', 555_000],
-  ['den_core_deferred_bg.wasm', 900_000],
-  ['den_core_assistant_bg.wasm', 550_000],
+  ['den_core_bg.wasm', 880_000],
+  ['den_core_startup_bg.wasm', 550_000],
+  ['den_core_deferred_bg.wasm', 790_000],
+  ['den_core_assistant_bg.wasm', 542_000],
   ['den_core_recovery_bg.wasm', 140_000],
 ]) {
   const bytes = statSync(join(tvCore, 'generated', name)).size;
@@ -43,11 +43,6 @@ const cores = await Promise.all(
       if (request.op.startsWith('assistant_'))
         return JSON.parse(assistant.evaluateAssistant(input));
       if (request.op === 'recovery_derive') return JSON.parse(recovery.evaluateRecovery(input));
-      // The column index is the startup module's alone: the full core refuses it.
-      if (request.op === 'library_columns') {
-        assert.equal(JSON.parse(main.evaluate(input)).error, 'invalid_request', request.op);
-        return JSON.parse(startup.evaluateStartup(input));
-      }
       const full = JSON.parse(main.evaluate(input));
       const split = JSON.parse(
         lifecycle.isStartupOperation(request.op)
@@ -59,10 +54,25 @@ const cores = await Promise.all(
     };
   }),
 );
+// Native (and Hearth) only: a browser's Remux picks audio, and the rest only the Apple apps call. Every browser module
+// refuses them.
+const nativeOnly = new Set([
+  'audio_pick',
+  'aired_episodes',
+  'series_state',
+  'commands',
+  'retry',
+  'profile_household_audit',
+  'profile_policy_normalize_legacy',
+]);
 let count = 0;
-for (const file of ['policy-v1.json', 'profiles-v1.json']) {
+for (const file of ['policy-v1.json', 'policy-v4.json', 'profiles-v1.json']) {
   const fixture = JSON.parse(readFileSync(join(browserCore, file)));
   for (const vector of fixture.cases) {
+    if (nativeOnly.has(vector.request.op)) {
+      for (const core of cores) assert.equal(core(vector.request).error, 'invalid_request');
+      continue;
+    }
     const actual = cores[1](vector.request);
     assert.deepEqual(
       actual,

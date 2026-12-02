@@ -19,6 +19,7 @@ import {
   policedAtlasFetch,
   policyKey,
 } from './contentPolicy';
+import { newEpisodes } from './newEpisodePolicy';
 import type {
   ContentPolicy,
   ContentProvider,
@@ -74,7 +75,7 @@ import {
 } from './airing';
 import { atlasHeadingOf } from './atlasHeading';
 import { discoverParams } from './catalog';
-import { awaitingPicture, searchStream, type Hit } from './search';
+import { awaitingPicture, searchStream, withApprovedMatches, type Hit } from './search';
 import { searchSources } from './searchSources';
 import { parseKidsHomeCatalogue } from './kidsHome';
 import { ContentImportAuthority } from './contentImportAuthority';
@@ -606,8 +607,19 @@ export class ContentAuthority implements ContentReader, ContentServiceAuthority 
       case 'search': {
         const atlas = this.credentials.atlas?.() ?? null;
         const restricted = failsClosed(policy);
-        // Without atlas a fail-closed search has no eligibility evidence, so it finds nothing rather than TMDB's.
-        if (restricted && !atlas) return { kind: 'search', hits: [] };
+        // A Kid's own approved titles need no atlas: they follow atlas' answer, and are the whole answer when atlas
+        // is missing or fails. Without atlas a fail-closed search has no other eligibility evidence, so nothing of
+        // TMDB's.
+        const approved = restricted
+          ? this.#approvedTitles(policy, language, signal)
+          : Promise.resolve([]);
+        if (restricted && !atlas) {
+          console.warn('den: no atlas for a restricted search; only the profile’s approved titles');
+          return {
+            kind: 'search',
+            hits: withApprovedMatches([], await approved, request.query),
+          };
+        }
         // People are not titles, and their pages list a TMDB filmography; a fail-closed search finds titles only.
         // A title still waiting for its poster says so on the wire: the page shows its name meanwhile.
         const wire = (batch: Hit[]): ContentSearchHit[] =>
@@ -634,12 +646,25 @@ export class ContentAuthority implements ContentReader, ContentServiceAuthority 
         );
         // Every batch goes to the page as it is made — the grid named at once, then each poster as it lands — and the
         // last is the finished answer.
+        approved.catch(() => {}); // awaited below; this only keeps an early abort from being reported unhandled
         let hits: Hit[] = [];
-        for await (const batch of searchStream(request.query, sources, signal)) {
-          hits = batch;
-          if (!signal.aborted) progress?.({ kind: 'search', hits: wire(batch) });
+        try {
+          for await (const batch of searchStream(request.query, sources, signal)) {
+            hits = restricted ? withApprovedMatches(batch, await approved, request.query) : batch;
+            if (!signal.aborted) progress?.({ kind: 'search', hits: wire(hits) });
+          }
+        } catch (error) {
+          if (!restricted || signal.aborted) throw error;
+          console.warn('den: atlas search failed; only the profile’s approved titles', error);
+          const own = withApprovedMatches([], await approved, request.query);
+          if (!own.length) throw error;
+          // Not kept: atlas' answer replaces it once atlas is back.
+          return { kind: 'search', hits: wire(own) };
         }
-        const answer = wire(hits);
+        // Also when atlas answered with no batch at all.
+        const answer = wire(
+          restricted ? withApprovedMatches(hits, await approved, request.query) : hits,
+        );
         // Kept only when finished — one typed past has its pictures cut short — and found: an empty answer may be an
         // outage, which must not outlast itself.
         if (!signal.aborted && answer.length) {
@@ -767,6 +792,8 @@ export class ContentAuthority implements ContentReader, ContentServiceAuthority 
         return { kind: request.kind, slides: await this.#atlasRecommend(request, signal, policy) };
       case 'atlas.airing':
         return { kind: 'atlas.airing', airing: await this.#atlasAiring(request.series, signal) };
+      case 'new.episodes':
+        return { kind: 'new.episodes', answer: await newEpisodes(request) };
       case 'import.resolve':
         return {
           kind: 'import.resolve',
@@ -870,6 +897,25 @@ export class ContentAuthority implements ContentReader, ContentServiceAuthority 
       retryable: true,
       provider: 'atlas',
     });
+  }
+
+  /** The titles this policy approves outright (a Kid's per-title approvals), named; one TMDB can't name is left out. */
+  async #approvedTitles(
+    policy: ContentPolicy | undefined,
+    language: InterfaceLanguage,
+    signal: AbortSignal,
+  ): Promise<Details['title'][]> {
+    const refs = policy?.approvals ?? [];
+    const named: (Details['title'] | null)[] = [];
+    let next = 0;
+    const read = async () => {
+      for (let at = next++; at < refs.length; at = next++) {
+        const result = await this.#wait(this.title(refs[at]!, language), signal);
+        named[at] = result.kind === 'found' ? result.value.title : null;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, refs.length) }, read));
+    return named.filter((title): title is Details['title'] => !!title);
   }
 
   title(ref: ContentRef, language: InterfaceLanguage = 'en'): Promise<ProviderResult<Details>> {
