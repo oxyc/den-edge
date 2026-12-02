@@ -494,8 +494,8 @@
             class:home={tab.page === 'library'}
             aria-current={route.page === tab.page ? 'page' : undefined}
           >
-            {#if tab.icon}<DetailIcon name={tab.icon} /><span class="label">{tab.label}</span>
-            {:else}{tab.label}{/if}
+            {#if tab.icon}<DetailIcon name={tab.icon} /><span class="label">{tab.label}</span
+              >{:else}{tab.label}{/if}
           </a>
         {/each}
       </nav>

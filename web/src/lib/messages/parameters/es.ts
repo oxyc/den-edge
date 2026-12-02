@@ -69,6 +69,9 @@ export const parameters = {
   'player.upNext': 'A continuación · {title}',
   'player.playsIn': 'Empieza en {seconds} s',
   'player.nextIn': 'Siguiente episodio en {seconds} segundos',
+  'player.stillWatching.one': 'El último episodio empezó automáticamente. Siguiente: {title}',
+  'player.stillWatching.other':
+    'Los últimos {count} episodios empezaron automáticamente. Siguiente: {title}',
   'player.autoSkipIn': 'Se omite en {seconds} s',
   'player.autoSkipNotice':
     'Se omite automáticamente en {seconds} segundos. Pausa o busca para seguir viendo.',
@@ -127,6 +130,16 @@ export const parameters = {
   'playback.playingOn': 'Reproduciendo en {device}',
   'playback.sentTo': 'Enviado a {device}…',
   'playback.sentNeedsOpen': 'Enviado a {device}… Den debe estar abierto en {device}.',
+  'playback.wakingTv': 'Despertando {device}…',
+  'playback.preparingOn': 'Preparando la fuente en {device}…',
+  'playback.notAllowedOn':
+    '{device} no lo reprodujo: lo bloquea un límite de contenido o un perfil de allí.',
+  'playback.noSourceOn': 'No hay ninguna fuente reproducible en {device}.',
+  'playback.noTrailerOn': 'No hay tráiler para reproducir en {device}.',
+  'playback.supersededOn': '{device} está reproduciendo algo más reciente.',
+  'playback.expiredOn': '{device} lo recibió demasiado tarde para reproducirlo.',
+  'playback.failedOn': 'No se pudo iniciar en {device}.',
+  'playback.unconfirmedOn': '{device} no confirmó que empezara.',
   'actions.childAccess': '{action} para {name}',
   'actions.childAccessQuestion': '¿{action} para {name}?',
   'actions.resumeEpisode': 'Reanudar T{season} · E{episode}',
@@ -150,4 +163,8 @@ export const parameters = {
   'category.serviceSort': '{type}: {value}',
   'notice.allowedForChild': 'Se permitió “{title}” para {name}',
   'notice.removedFromChild': 'Se quitó “{title}” de {name}',
+  'updates.episodeAired': 'T{season}E{episode} · se emitió el {day}',
+  'updates.premieres': 'Se estrena el {day}',
+  'updates.returns': 'La temporada {season} vuelve el {day}',
+  'updates.released': 'Estrenada el {day}',
 } as const satisfies ParameterCatalog;

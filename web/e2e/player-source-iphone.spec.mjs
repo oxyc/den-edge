@@ -441,6 +441,64 @@ test.describe('the delivery stamp on an iPhone, through the real app', () => {
     }
   });
 
+  // The reported release once Scout has probed it: Italian tagged first, English untagged second. The page asks for the
+  // title's language first and Hearth picks with den-core's `audio_pick`, the Apple players' rule, which takes the
+  // untagged track over the unwanted Italian. The player starts on Hearth's pick, lists both tracks, and another one is
+  // a TorBox session of that track: no detour through Den Remux.
+  test('a multi-audio TorBox stream starts on Hearth’s pick and switches audio on TorBox', async () => {
+    const browser = await webkit.launch();
+    try {
+      const page = await (await iphone(browser, 'en-US')).newPage();
+      const audioTracks = [
+        { language: 'ita', name: null, channels: 6, commentary: false },
+        { language: null, name: null, channels: 6, commentary: false },
+      ];
+      const playback = await guestPlayer(page, {
+        originalLanguage: 'en',
+        hearth: (body) => ({
+          json: { ...torboxAnswer, audioTracks, audioTrack: body.audioTrack ?? 1 },
+        }),
+      });
+      expect(playback[0]).toMatchObject({ originalLanguage: 'en' });
+      expect(playback[0].audio[0]).toBe('en');
+      expect(playback[0]).not.toHaveProperty('audioTrack');
+      const stamp = page.getByTestId('playback-source');
+      await expect(stamp).toHaveText('TorBox');
+
+      const button = subtitlesButton(page);
+      await tapPhoneControl(page, button);
+      const audio = page.getByRole('group', { name: 'Audio' });
+      await expect(audio.getByRole('menuitemradio')).toHaveCount(2);
+      await expect(audio.getByRole('menuitemradio', { name: 'Track 2 5.1' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(audio.getByRole('menuitem', { name: /^Switch to Den Remux/ })).toHaveCount(0);
+
+      await audio.getByRole('menuitemradio', { name: 'Italian 5.1' }).tap();
+      await expect.poll(() => playback.length, { timeout: 30_000 }).toBe(2);
+      expect(playback[1]).toMatchObject({
+        audioTrack: 0,
+        filename: 'fixture.mkv',
+        directOnly: true,
+      });
+      expect(playback[1]).not.toHaveProperty('directFailed');
+      await expect(stamp).toHaveText('TorBox');
+      await tapPhoneControl(page, button);
+      await expect(audio.getByRole('menuitemradio', { name: 'Italian 5.1' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+        { timeout: 30_000 },
+      );
+    } catch (error) {
+      await savePageTraces();
+      throw error;
+    } finally {
+      contexts.length = 0;
+      await browser.close();
+    }
+  });
+
   test('AirPlay leaves Apple the picture, keeps a way out, restores Den, and reports flapping', async () => {
     const browser = await webkit.launch();
     try {

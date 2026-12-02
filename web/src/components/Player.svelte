@@ -42,8 +42,9 @@
     resumeSeekSeconds,
   } from '../lib/playbackProgress';
   import { playable, withoutRefused, type Playable } from '../lib/playable';
+  import { ensureDeferredSyncPolicy } from '../lib/syncLoader';
   import {
-    autoSubtitleLanguage,
+    pickSubtitleTrack,
     preferredSubtitleTrack,
     subtitleLanguagesMatch,
     visibleSubtitleTracks,
@@ -143,11 +144,14 @@
     cancelsAutoSkip,
     fetchSkipSegments,
     nextAutoSkip,
+    noteSkip,
     recheckDue,
     SKIP_LABEL,
+    skipTarget,
     type PendingAutoSkip,
     type SkipKind,
     type SkipSegment,
+    type SkipTries,
   } from '../lib/skipdb';
   import {
     bingeGroupFor,
@@ -192,6 +196,7 @@
     season,
     episode,
     filename,
+    allowCinema = false,
     content,
     region,
     scout,
@@ -202,6 +207,7 @@
     subtitles,
     audioLanguage,
     interfaceLanguage = 'en',
+    viewerLanguages,
     subtitleLanguage,
     shownSubtitleLanguages,
     maxSubtitlesPerLanguage = 3,
@@ -224,11 +230,15 @@
     onepisode,
     onclose,
     oncontrols,
+    onstarted,
+    onfailed,
   }: {
     title: Title;
     season?: number;
     episode?: number;
     filename?: string;
+    /** Explicit one-shot recovery after the viewer accepted poor camera-recording quality. */
+    allowCinema?: boolean;
     content: ContentServiceClientPort;
     /** Active profile region, for the title-detail cache key used by the expected-runtime fallback. */
     region: string;
@@ -247,6 +257,8 @@
     audioLanguage?: string;
     /** Active profile presentation language, used by Automatic subtitles and forwarded to Cast. */
     interfaceLanguage?: InterfaceLanguage;
+    /** The languages automatic subtitles are shown in, the first deciding: a guest's browser list; else the interface's. */
+    viewerLanguages?: readonly string[];
     /** Its subtitle language; undefined is Automatic, null is explicit Off. */
     subtitleLanguage?: string | null;
     /** Settings › Content's visible subtitle languages, offered in the picker beside the chosen one. */
@@ -289,6 +301,10 @@
     oncontrols?: (
       controls: { play: () => void; pause: () => void; seekBy: (seconds: number) => void } | null,
     ) => void;
+    /** The media reported playing: a Play on TV request's evidence that it started (den-spec play-results-v1 §3). */
+    onstarted?: () => void;
+    /** The player shows a failure, by its kind: a Play on TV request's evidence that it did not start. */
+    onfailed?: (failure: string) => void;
   } = $props();
   const nextHref = $derived(
     typeof nextEpisode === 'object' &&
@@ -336,7 +352,7 @@
     if (!onnext) return;
     // Every explicit Next surface can coexist with the countdown. Retire it before changing episodes so a tick at
     // the same boundary cannot invoke `onnext` a second time.
-    activateLinkInPlace(event, () => (stay(), onnext()));
+    activateLinkInPlace(event, () => (viewerPresent(), stay(), onnext()));
   }
 
   type Episode = { season?: number; episode?: number };
@@ -676,6 +692,10 @@
   let failure = $state<
     Failure | 'imdb' | 'unsupported' | 'playback' | 'source' | 'lost' | 'engine' | null
   >(null);
+  $effect(() => {
+    const shown = failure;
+    if (shown) untrack(() => onfailed?.(shown));
+  });
   /** The cast page plays the session itself (away from home): its frame is the picture, its button in the corner. */
   const castStage = $derived(
     (!!session?.castOrigin || !!heldFrame) && !failure && !castView && !castActive,
@@ -729,6 +749,16 @@
   let timer: ReturnType<typeof setInterval> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let countdown: ReturnType<typeof setInterval> | undefined;
+  let stillWatchingTimer: ReturnType<typeof setTimeout> | undefined;
+  let stillWatching = $state(false);
+  let stillWatchingTitle = $state('');
+  let stillWatchingAdvance: (() => void) | undefined;
+  let stillWatchingContinue = $state<HTMLButtonElement>();
+  let consecutiveAutoAdvances = $state(0);
+  let automaticAdvanceTarget: Episode | undefined;
+  let unattendedStopped = false;
+  const AUTO_ADVANCE_LIMIT = 2;
+  const STILL_WATCHING_MS = 60_000;
   let retry: ReturnType<typeof setTimeout> | undefined;
   const RECEIPT_PREPARE_MS = 3_000;
   /** A retained choice may add a short exact-group lookup before the ordinary session; it may never hold recovery. */
@@ -822,7 +852,21 @@
   const sourceCoordinate = (at: Episode): string => `${at.season ?? ''}:${at.episode ?? ''}`;
   function sourceListFor(at: Episode): Promise<SourceListResult> {
     const key = sourceCoordinate(at);
-    return sourceLists.get(key, () => fetchSourceList(scout, imdb!, routes, at.season, at.episode));
+    const recovery = allowCinema && at.season === season && at.episode === episode;
+    return sourceLists.get(key, () =>
+      fetchSourceList(
+        scout,
+        imdb!,
+        routes,
+        at.season,
+        at.episode,
+        undefined,
+        undefined,
+        false,
+        false,
+        recovery,
+      ),
+    );
   }
 
   function forgetContinuity() {
@@ -1494,6 +1538,12 @@
     const replacingSubtitleLanguage = replacing
       ? selectedSubtitle(replacing, subtitleChoice)?.language
       : undefined;
+    // Another release has its own track indices, so only the language heard is carried over; a pick that names a
+    // track of the same release already carries its own.
+    const replacingAudioLanguage =
+      replacing && pick?.audioTrack === undefined
+        ? (replacing.audioTracks[replacing.audioTrack]?.language ?? undefined)
+        : undefined;
     clearTimeout(retry);
     retry = undefined;
     // The startup notice's own clock, for this attempt (den-edge#234): reset here rather than on a notice first
@@ -1554,6 +1604,11 @@
       },
       title.originalLanguage,
       [interfaceLanguage],
+      replacingAudioLanguage,
+    );
+    // The subtitle pick below asks den-core's deferred module, inside a commit that must not wait on anything.
+    await ensureDeferredSyncPolicy().catch((error: unknown) =>
+      console.warn('den: subtitle policy failed to load', error),
     );
     const claimed = (decodes ??= await playable());
     if (attempt.signal.aborted || ended) return false;
@@ -1609,6 +1664,10 @@
       // No address is looked up here: `startSession` does that only when den-edge asks for it.
       ...(noHint ? { noHint } : {}),
       ...(wideListener ? { wideListener } : {}),
+      // Play anyway reaches the cinema-recording copies for the episode it was pressed on, not the ones after it.
+      ...(allowCinema && requestedEpisode.season === season && requestedEpisode.episode === episode
+        ? { allowCinema }
+        : {}),
       // Hearth sends a request that leaves releases out, or replaces a Remux session, to Remux: a TorBox one has neither.
       ...(excluded.length && delivery !== 'direct' ? { exclude: [...excluded] } : {}),
       ...extra,
@@ -1992,38 +2051,44 @@
     // Hearth would have tried TorBox first, and answered Remux without a word of one that failed: it has none.
     else if (torboxTried && torbox !== 'offered') torbox = { unavailable: NO_TORBOX };
     sessionRoute = on;
-    // A viewer who never set Settings' subtitle language still gets one where it earns its place: their own
-    // first, or English, never overriding a choice already made. Only on the title's first session — a later
-    // switch (`replacing`) keeps whatever is already showing, auto-picked or turned off by hand. Not on a TorBox
-    // stream whose subtitles the system player could not show (`subtitlesNeedPlaylist`): the menu says Off rather
-    // than name one that never appears, and choosing one there offers Den Remux (`subtitleNeedsRemux`).
-    if (
+    // A viewer who never set Settings' subtitle language gets one only where it earns its place, never overriding a
+    // choice already made. Only on the title's first session — a later switch (`replacing`) keeps whatever is already
+    // showing, auto-picked or turned off by hand. Not on a TorBox stream whose subtitles the system player could not
+    // show (`subtitlesNeedPlaylist`): the menu says Off rather than name one that never appears, and choosing one
+    // there offers Den Remux (`subtitleNeedsRemux`).
+    const automatic =
       !replacing &&
       compatibleSubtitles &&
       subtitleLanguage === undefined &&
       subtitleChoice === null &&
-      !(result.external && subtitlesNeedPlaylist())
-    ) {
-      // A TorBox stream names no audio track: what it plays is the release's default, the title's original language
-      // as far as can be told. Without it, a title in the viewer's own language came up with subtitles on.
-      subtitleChoice = autoSubtitleLanguage(
-        result.audioTracks[result.audioTrack]?.language ?? title.originalLanguage,
-        [interfaceLanguage],
-        result.subtitles ?? [],
-      );
-    }
-    // Settings and auto-pick name a language; the picker names a concrete candidate. Prefer the first offered
-    // full candidate (TorBox embeds precede OpenSubtitles), never a forced-only track merely because it came first,
-    // and keep an exact manual identity across same-language alternatives. Only among those this stream shows as it
-    // is: a TorBox embed it was not created with, or a page-side track the system player can't show, would take
-    // another stream, and a subtitle is never a reason to replace one the viewer didn't ask to replace.
-    if (subtitleChoice) {
+      !(result.external && subtitlesNeedPlaylist());
+    // Settings, a replacement and the automatic choice name a language; the picker names a concrete row, which is
+    // kept as it is. A language becomes a row by den-core's `subtitle_pick`, the Apple apps' rule. Only among the rows
+    // this stream shows as it is: a TorBox embed it was not created with, or a page-side track the system player
+    // can't show, would take another stream, and a subtitle is never a reason to replace one the viewer didn't ask
+    // to replace.
+    if (automatic || subtitleChoice) {
       const shown = (result.subtitles ?? []).filter((track) => showsOnStream(result, track));
-      const picked =
-        preferredSubtitleTrack(shown, subtitleChoice) ??
-        (replacingSubtitleLanguage
-          ? preferredSubtitleTrack(shown, replacingSubtitleLanguage)
-          : undefined);
+      let picked = subtitleChoice
+        ? shown.find((track) => subtitleValue(track) === subtitleChoice)
+        : undefined;
+      // A TorBox stream names no audio track: den-core hears an untagged one as the title's original language.
+      const heard = {
+        viewer: viewerLanguages ?? [interfaceLanguage],
+        audio: result.audioTracks[result.audioTrack]?.language,
+        original: title.originalLanguage,
+      };
+      const languages = automatic
+        ? [undefined]
+        : [subtitleChoice, replacingSubtitleLanguage].filter((language) => !!language);
+      try {
+        for (const language of languages) {
+          if (picked) break;
+          picked = pickSubtitleTrack(shown, { ...heard, language: language ?? undefined });
+        }
+      } catch (error) {
+        console.warn('den: automatic subtitle pick failed', error);
+      }
       subtitleChoice = picked ? subtitleValue(picked) : null;
     }
     // `session`, the player's own reactive copy of `result`: what `loadExternalSubtitle` checks it is still playing,
@@ -4317,6 +4382,7 @@
     if (tv) setTvPlaybackActive(true);
     scheduleWebControls();
     progress.playing();
+    onstarted?.();
     clearInterval(timer);
     timer = setInterval(() => report(), REPORT_MS);
     // The segment requests playback itself makes already say this viewer is here.
@@ -4370,13 +4436,73 @@
     // A second end (the last seconds replayed, or the cast page's `den-ended` again) starts the count over; left
     // running, the first would advance again every second after it.
     clearInterval(countdown);
+    if (unattendedStopped) {
+      upNext = null;
+      return;
+    }
     upNext = UP_NEXT_SECS;
     countdown = setInterval(() => {
       upNext = (upNext ?? 1) - 1;
       if (upNext > 0) return;
+      if (consecutiveAutoAdvances >= AUTO_ADVANCE_LIMIT) {
+        holdStillWatching();
+        return;
+      }
       stay();
+      consecutiveAutoAdvances += 1;
+      automaticAdvanceTarget = typeof nextEpisode === 'object' ? { ...nextEpisode } : undefined;
       onnext?.();
     }, 1000);
+  }
+
+  function holdStillWatching() {
+    clearInterval(countdown);
+    upNext = null;
+    unattendedStopped = false;
+    stillWatchingTitle = next ?? '';
+    stillWatchingAdvance = onnext;
+    stillWatching = true;
+    clearTimeout(stillWatchingTimer);
+    stillWatchingTimer = setTimeout(() => {
+      unattendedStopped = true;
+      clearStillWatching();
+      void renderTick().then(() => playerRoot?.focus({ preventScroll: true }));
+    }, STILL_WATCHING_MS);
+    void renderTick().then(() => stillWatchingContinue?.focus({ preventScroll: true }));
+  }
+
+  function clearStillWatching() {
+    stillWatching = false;
+    stillWatchingTitle = '';
+    stillWatchingAdvance = undefined;
+    clearTimeout(stillWatchingTimer);
+    stillWatchingTimer = undefined;
+  }
+
+  function continueWatching() {
+    if (!stillWatching || !stillWatchingAdvance) return;
+    const advance = stillWatchingAdvance;
+    clearStillWatching();
+    consecutiveAutoAdvances = 0;
+    automaticAdvanceTarget = undefined;
+    advance();
+  }
+
+  function stayAfterPrompt() {
+    if (!stillWatching) return;
+    clearStillWatching();
+    consecutiveAutoAdvances = 0;
+    automaticAdvanceTarget = undefined;
+    unattendedStopped = true;
+    stay();
+    playerRoot?.focus({ preventScroll: true });
+  }
+
+  function viewerPresent() {
+    if (stillWatching) return;
+    consecutiveAutoAdvances = 0;
+    automaticAdvanceTarget = undefined;
+    unattendedStopped = false;
   }
 
   // Metadata can settle after the media's one `ended` event. Adopt a ready result only while that exact natural end
@@ -4396,6 +4522,7 @@
   function stay() {
     clearInterval(countdown);
     upNext = null;
+    clearStillWatching();
   }
 
   /**
@@ -4956,6 +5083,8 @@
    * so it cannot loop. Plain, like `skipped`.
    */
   const autoSkipSettled: Partial<Record<SkipKind, true>> = {};
+  /** The skips made of each kind (`noteSkip`), so one the player undid is made again. Plain, like `skipped`. */
+  const skipTries: Partial<Record<SkipKind, SkipTries>> = {};
   /** The announced automatic skip, if one is counting down. Plain: `autoSkipIn` is what renders. */
   let autoSkipPending: PendingAutoSkip | null = null;
   /** The countdown's whole seconds, changing once a second rather than at every tick. */
@@ -5046,13 +5175,15 @@
       void loadSegments();
     }
     if (!segments.length) return;
-    active = activeAt(segments, at);
+    // Credits to the end are offered only where there is a next episode to hand over to.
+    active = activeAt(segments, at, length(), !!onnext && typeof nextEpisode === 'object');
     const next = nextAutoSkip(
       autoSkip,
       active,
       !!active && !!(skipped[active.kind] || autoSkipSettled[active.kind]),
       autoSkipPending,
       now,
+      active ? skipTries[active.kind] : undefined,
     );
     if (next === 'skip') {
       autoSkipSettled[active!.kind] = true;
@@ -5165,10 +5296,18 @@
     const segment = active;
     if (!segment) return;
     retireAutoSkip();
-    const total = length();
-    const to = total > 0 ? Math.min(total, segment.end) : segment.end;
-    if (video) video.currentTime = to;
-    else if (!seekCastFrame(to)) return;
+    const to = skipTarget(segment, length());
+    if (to === 'finish' && video) {
+      // Credits that run to the last frame end the title as a natural end does — watched, then the next episode —
+      // rather than seeking to a frame a player may not serve and playing on through them.
+      video.pause();
+      finished();
+    } else {
+      const target = to === 'finish' ? length() : to;
+      if (video) video.currentTime = target;
+      else if (!seekCastFrame(target)) return;
+    }
+    noteSkip(skipTries, segment.kind, performance.now());
     skipped[segment.kind] = true;
     active = null;
   }
@@ -5341,6 +5480,7 @@
    * do; on the picture, its click decides (`pictureClick`). A mouse reveals them by moving (`onpointermove`).
    */
   function playerPointerDown(event: PointerEvent) {
+    if (!stillWatching) viewerPresent();
     if (webTransport && airPlayActive) return;
     lastPointer = event.pointerType;
     shownAtPress = webControlsVisible;
@@ -5672,6 +5812,7 @@
     clearInterval(timer);
     clearInterval(heartbeat);
     clearInterval(countdown);
+    clearStillWatching();
     clearInterval(noticeTimer);
     clearTimeout(retry);
     startingSession?.abort(new DOMException('player closed', 'AbortError'));
@@ -5792,6 +5933,12 @@
    */
   function playEpisode(at: Episode) {
     const previous = playingEpisode;
+    const automatic =
+      automaticAdvanceTarget?.season === at.season &&
+      automaticAdvanceTarget?.episode === at.episode;
+    automaticAdvanceTarget = undefined;
+    unattendedStopped = false;
+    if (!automatic) consecutiveAutoAdvances = 0;
     episodeGeneration += 1;
     manualChoiceGeneration += 1;
     sessionStartGeneration += 1;
@@ -5873,6 +6020,7 @@
     rechecks = recheckFrom = 0;
     for (const kind of Object.keys(skipped) as SkipKind[]) delete skipped[kind];
     for (const kind of Object.keys(autoSkipSettled) as SkipKind[]) delete autoSkipSettled[kind];
+    for (const kind of Object.keys(skipTries) as SkipKind[]) delete skipTries[kind];
     retireAutoSkip();
     warmedNext = false;
     nextDetailRequest?.abort();
@@ -6513,17 +6661,31 @@
   }
 
   /** C: subtitles off, or back on — the last one shown, else the preferred language's. */
-  function toggleSubtitles() {
-    const tracks = session?.subtitles ?? [];
-    if (!tracks.length) return;
+  async function toggleSubtitles() {
+    const current = session;
+    const tracks = current?.subtitles ?? [];
+    if (!current || !tracks.length) return;
     if (subtitleChoice !== null) {
       lastSubtitle = subtitleChoice;
       void chooseSubtitle(null);
       return;
     }
-    const track =
-      preferredSubtitleTrack(tracks, lastSubtitle ?? subtitleLanguage ?? interfaceLanguage) ??
-      tracks[0];
+    let track = lastSubtitle ? preferredSubtitleTrack(tracks, lastSubtitle) : undefined;
+    if (!track) {
+      try {
+        await ensureDeferredSyncPolicy();
+        track = pickSubtitleTrack(tracks, {
+          language: subtitleLanguage ?? interfaceLanguage,
+          viewer: viewerLanguages ?? [interfaceLanguage],
+          audio: current.audioTracks[current.audioTrack]?.language,
+          original: title.originalLanguage,
+        });
+      } catch (error) {
+        console.warn('den: subtitle pick failed', error);
+      }
+      if (session !== current || subtitleChoice !== null) return;
+    }
+    track ??= tracks[0];
     if (track) void chooseSubtitle(subtitleValue(track));
   }
 
@@ -6603,8 +6765,11 @@
   /** Tabbable controls in the modal player, in DOM order. Hidden and unavailable controls do not hold the loop. */
   function playerTabStops(): HTMLElement[] {
     if (!playerRoot) return [];
+    const scope = stillWatching
+      ? (playerRoot.querySelector<HTMLElement>('.still-watching') ?? playerRoot)
+      : playerRoot;
     return Array.from(
-      playerRoot.querySelectorAll<HTMLElement>(
+      scope.querySelectorAll<HTMLElement>(
         'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), video[controls], [tabindex]:not([tabindex="-1"])',
       ),
     ).filter(
@@ -6667,10 +6832,23 @@
     else if (event.key === 'ArrowDown') nudgeVolume(-0.05);
     else if (key === 'm') toggleMuted();
     else if (key === 'f') void toggleFullscreen();
-    else if (key === 'c') toggleSubtitles();
+    else if (key === 'c') void toggleSubtitles();
     else return;
     revealWebControls();
     event.preventDefault();
+  }
+
+  function playerWindowKey(event: KeyboardEvent) {
+    if (
+      !event.repeat &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)
+    ) {
+      if (!stillWatching) viewerPresent();
+    }
+    playerKey(event);
   }
 
   // What the lock screen, the system's media controls and a headset's buttons show and do: the title and its poster —
@@ -6693,18 +6871,21 @@
         : [],
     });
     const seek = (to: number) => {
+      viewerPresent();
       const total = length();
       element.currentTime = Math.max(0, total ? Math.min(to, total) : to);
     };
     const handlers: Parameters<typeof media.setActionHandler>[] = [
       [
         'play',
-        () =>
+        () => {
+          viewerPresent();
           void element
             .play()
-            .catch((error: unknown) => console.warn('den: system play refused', error)),
+            .catch((error: unknown) => console.warn('den: system play refused', error));
+        },
       ],
-      ['pause', () => element.pause()],
+      ['pause', () => (viewerPresent(), element.pause())],
       ['seekbackward', (d) => seek(element.currentTime - (d.seekOffset ?? SKIP_SECS))],
       ['seekforward', (d) => seek(element.currentTime + (d.seekOffset ?? SKIP_SECS))],
       ['seekto', (d) => d.seekTime !== undefined && seek(d.seekTime)],
@@ -6758,9 +6939,21 @@
       if (ended) return;
       uninstall = installTvRemote({
         close,
-        next: onnext,
-        pause: () => video?.pause(),
-        play: () => video?.play(),
+        next: onnext
+          ? () => {
+              viewerPresent();
+              stay();
+              onnext();
+            }
+          : undefined,
+        pause: () => {
+          viewerPresent();
+          video?.pause();
+        },
+        play: () => {
+          viewerPresent();
+          void video?.play();
+        },
         paused: () => video?.paused ?? true,
         adjustSubtitleTiming: (seconds) => {
           if (!tvSubtitleTimingOpen) return false;
@@ -6773,6 +6966,7 @@
           return true;
         },
         seekBy: (seconds) => {
+          viewerPresent();
           if (!video) return;
           const total = length();
           video.currentTime = Math.max(
@@ -6800,7 +6994,7 @@
 
 <!-- Escape with one of the player's menus open closes that menu, not the player: the menu has taken the key
      (`defaultPrevented`), or — focus still on its trigger — it is open as the key arrives. -->
-<svelte:window onkeydown={playerKey} />
+<svelte:window onkeydown={playerWindowKey} />
 <!-- A phone locked or a tab switched away may never come back: where it got to is written as it goes. -->
 <svelte:document
   onfullscreenchange={() => (playerFullscreen = !!document.fullscreenElement)}
@@ -6834,6 +7028,36 @@
   onfocusin={() => revealWebControls(false)}
   onfocusout={scheduleWebControls}
 >
+  {#if stillWatching && stillWatchingTitle}
+    <div
+      class="still-watching"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="still-watching-title"
+    >
+      <div class="still-watching-card">
+        <h2 id="still-watching-title">{i18n.phrase('Still watching?')}</h2>
+        <p>
+          {i18n.format(
+            consecutiveAutoAdvances === 1
+              ? 'player.stillWatching.one'
+              : 'player.stillWatching.other',
+            'The last {count} episodes started on their own. Next: {title}',
+            { count: consecutiveAutoAdvances, title: stillWatchingTitle },
+          )}
+        </p>
+        <div class="still-watching-actions">
+          <Button
+            bind:element={stillWatchingContinue}
+            variant="primary"
+            label="Continue"
+            onclick={continueWatching}
+          />
+          <Button label="Stay" onclick={stayAfterPrompt} />
+        </div>
+      </div>
+    </div>
+  {/if}
   {#if webTransport}
     {#if airPlayActive}
       <!-- AirPlay owns playback: Apple's controls are on the picture, which starts below this bar so none is covered.
@@ -8227,6 +8451,43 @@
     -webkit-user-select: none;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .still-watching {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+    background: rgb(0 0 0 / 0.78);
+  }
+
+  .still-watching-card {
+    width: min(520px, 100%);
+    padding: 28px;
+    border: 1px solid var(--accent-outline-45);
+    border-radius: 18px;
+    background: var(--surface-raised, #181818);
+    text-align: center;
+  }
+
+  .still-watching-card h2 {
+    margin: 0 0 12px;
+  }
+
+  .still-watching-card p {
+    margin: 0;
+    color: var(--fg-muted);
+  }
+
+  .still-watching-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+    margin-top: 24px;
   }
 
   header {

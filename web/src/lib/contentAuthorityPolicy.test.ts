@@ -704,3 +704,58 @@ describe('repeat searches', () => {
     expect(queried(w)).toBe(3);
   });
 });
+
+describe('a Kid’s approved titles in search', () => {
+  /** TMDB names every title `Title <id>`; the Kid's approvals are movie:1 and movie:2, movie:3's was revoked. */
+  const APPROVED: ContentPolicy = { ...KID, approvals: refs('movie:1', 'movie:2') };
+  const found = (answer: unknown) =>
+    (answer as { hits: { title: { type: string; id: number } }[] }).hits.map(
+      ({ title }) => `${title.type}:${title.id}`,
+    );
+
+  it('finds the approved titles that match when there is no atlas, and logs it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const w = world(undefined, { atlas: false });
+    expect(found(await w.ask({ kind: 'search', query: 'title 1' }, APPROVED))).toEqual(['movie:1']);
+    expect(found(await w.ask({ kind: 'search', query: 'title' }, APPROVED))).toEqual([
+      'movie:1',
+      'movie:2',
+    ]);
+    // A revoked approval is no longer among the policy's approvals, so its title is not found.
+    expect(found(await w.ask({ kind: 'search', query: 'title 3' }, APPROVED))).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no atlas for a restricted search'));
+    warn.mockRestore();
+  });
+
+  it('finds them when atlas’ search fails, logs the failure, and does not keep that answer', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let down = true;
+    const w = world(
+      (url) =>
+        url.startsWith('/atlas/index/query.json')
+          ? json({
+              people: [],
+              hits: [{ type: 'movie', id: 5, title: 'Title 5', posterPath: '/p.jpg' }],
+            })
+          : undefined,
+      { atlasDown: () => down },
+    );
+    expect(found(await w.ask({ kind: 'search', query: 'title 2' }, APPROVED))).toEqual(['movie:2']);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('atlas search failed'),
+      expect.anything(),
+    );
+    down = false;
+    // Atlas back: its answer leads, and the approved titles it did not name follow.
+    expect(found(await w.ask({ kind: 'search', query: 'title 2' }, APPROVED))).toEqual([
+      'movie:5',
+      'movie:2',
+    ]);
+    expect(found(await w.ask({ kind: 'search', query: 'title' }, APPROVED))).toEqual([
+      'movie:5',
+      'movie:1',
+      'movie:2',
+    ]);
+    warn.mockRestore();
+  });
+});

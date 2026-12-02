@@ -1,7 +1,7 @@
 import { beforeAll, expect, it, vi } from 'vitest';
 import { LibraryColumns } from '../vendor/den-core/startup.js';
 import { applyLog, emptyLibrary, ContinueProjector, type Library } from './library';
-import { continueItems, selectHomeLibraryView } from './homeLibraryView';
+import { continueItems, isDislikedWeight, selectHomeLibraryView } from './homeLibraryView';
 import { homeFromColumns } from './libraryColumns';
 import { applyOps, projectDocument } from './libraryV4';
 import { syncPolicy } from './syncCore';
@@ -88,6 +88,19 @@ it('selects the fixed Home view from rows once', () => {
     seeds: { watched: ['movie:1'], watchlisted: ['tv:2'] },
   });
   expect(worker).not.toHaveProperty('continue');
+});
+
+it('marks every disliked title, and only those, with the dislike weight a page reads', () => {
+  const rows: TitleRow[] = [
+    titleRow(1, 'watched', 'dislike', 10),
+    titleRow(2, 'watchlist', 'dislike', 20),
+    titleRow(3, 'watched', null, 30),
+    titleRow(5, 'watchlist', 'seen', 40),
+  ];
+  const disliked = selectHomeLibraryView(foldFor(rows), rows)
+    .weighted.filter(([, weight]) => isDislikedWeight(weight))
+    .map(([key]) => key);
+  expect(disliked).toEqual(['movie:1', 'tv:2']);
 });
 
 it('does not retain raw download rows or release capabilities in the Home view', () => {
@@ -320,18 +333,19 @@ it('scopes production Continue work to changed layouts and reuses policy for pre
     values: { 'one.name': { value: { string: name }, at: [1, 0, 'test'] } },
   });
   let decisions = 0;
-  const projector = new ContinueProjector((request) => {
-    decisions++;
-    return syncPolicy(request);
+  const projector = new ContinueProjector((series) => {
+    decisions += series.length;
+    return syncPolicy({ op: 'continue_entries', series });
   });
   const stringify = vi.spyOn(JSON, 'stringify');
+  // A series' projector cache key (its `continue_entry` input), and one `continue_entries` request per decision call.
   const requestStrings = () =>
     stringify.mock.calls.filter(
       ([value]) =>
         typeof value === 'object' &&
         value !== null &&
-        'op' in value &&
-        value.op === 'continue_entry',
+        (('op' in value && value.op === 'continue_entries') ||
+          (!('op' in value) && 'title_watched' in value)),
     ).length;
 
   try {
@@ -340,7 +354,8 @@ it('scopes production Continue work to changed layouts and reuses policy for pre
     expect(initial[0]).toMatchObject({ seconds: 100, device: 'Living Room' });
     expect({ decisions, requestStrings: requestStrings() }).toEqual({
       decisions: 3,
-      requestStrings: 6,
+      // Three cache keys and one request, rather than a request per series.
+      requestStrings: 4,
     });
 
     decisions = 0;

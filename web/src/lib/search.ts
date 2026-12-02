@@ -141,6 +141,20 @@ export function foldedTitle(text: string): string {
 }
 
 /**
+ * `hits` followed by each `approved` title whose folded name contains the query's and is not already among them: a
+ * Kid's own approved titles, which need no atlas to be found. The Apple apps' `TitleSearchEngine.withApprovedMatches`.
+ * A query shorter than two characters adds none.
+ */
+export function withApprovedMatches(hits: Hit[], approved: readonly Title[], query: string): Hit[] {
+  const needle = foldedTitle(normalizeQuery(query).text);
+  if (needle.length < 2) return hits;
+  return dedupe([
+    ...hits,
+    ...approved.filter((title) => foldedTitle(title.title).includes(needle)).map(titleHit),
+  ]);
+}
+
+/**
  * Whether typing `query` is an explicit request for this title — not a theme or a browse — so it must be found
  * even past the household's hidden-language, hidden-genre and anime filters (`prefs.isHidden`'s `query` option).
  * It never reaches past the adult flag, the poster/year floors, or the parental ceiling, which live outside this

@@ -69,8 +69,16 @@ function selectedSeeds(rows: TitleRow[]) {
   return { watched, watchlisted };
 }
 
+/**
+ * The weight every disliked title carries, whatever its status. It is the only negative weight, so a page can tell a
+ * dislike from the overview's `weighted` list alone (`isDislikedWeight`).
+ */
+export const DISLIKED_WEIGHT = -1.5;
+
+export const isDislikedWeight = (weight: number): boolean => weight === DISLIKED_WEIGHT;
+
 function weightOf(status: string, reaction: TitleRow['reaction']['value'] | undefined): number {
-  if (reaction === 'dislike') return -1.5;
+  if (reaction === 'dislike') return DISLIKED_WEIGHT;
   const seen =
     status === 'watched' || status === 'inProgress' ? 1 : status === 'watchlist' ? 0.6 : 0;
   return seen + (reaction === 'love' ? 1 : reaction === 'like' ? 0.5 : 0);

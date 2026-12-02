@@ -10,6 +10,7 @@ import {
   continueWatching,
   contentWatched,
   emptyLibrary,
+  episodeAfter,
   nameContinueCandidates,
   standings,
   titleCaption,
@@ -396,13 +397,16 @@ describe("the TV's rows", () => {
       dismissed: new Map(),
     };
     let decisions = 0;
-    const projector = new ContinueProjector((request) => {
-      decisions++;
-      return syncPolicy(request);
+    let calls = 0;
+    const projector = new ContinueProjector((series) => {
+      decisions += series.length;
+      calls++;
+      return syncPolicy({ op: 'continue_entries', series });
     });
 
     const candidates = projector.project(base);
     expect(decisions).toBe(2);
+    expect(calls, 'every series is decided in one call').toBe(1);
     expect(nameContinueCandidates(candidates, withDisplay(base, []))).toEqual([]);
     expect(
       nameContinueCandidates(
@@ -440,9 +444,9 @@ describe("the TV's rows", () => {
 
   it('bounds projected decisions to the series that remain in the library', () => {
     let decisions = 0;
-    const projector = new ContinueProjector((request) => {
-      decisions++;
-      return syncPolicy(request);
+    const projector = new ContinueProjector((series) => {
+      decisions += series.length;
+      return syncPolicy({ op: 'continue_entries', series });
     });
     const two: Library = {
       records: [],
@@ -744,9 +748,9 @@ describe('a caught-up series waiting for its next episode', () => {
 
   it('decides the series again when its dates or the day change, and only then', () => {
     let decisions = 0;
-    const projector = new ContinueProjector((request) => {
-      decisions++;
-      return syncPolicy(request);
+    const projector = new ContinueProjector((series) => {
+      decisions += series.length;
+      return syncPolicy({ op: 'continue_entries', series });
     });
     projector.setAiring(airing('2026-11-20'));
     expect(row(projector).map(({ id }) => id)).toEqual([8]);
@@ -805,6 +809,45 @@ describe('a caught-up series waiting for its next episode', () => {
     const projector = new ContinueProjector();
     projector.project(compact);
     expect(projector.dismissed()).toEqual([{ type: 'tv', id: 9 }]);
+  });
+});
+
+describe('episodeAfter (den-core episode_after)', () => {
+  const shape = {
+    counts: new Map([
+      [0, 3],
+      [1, 6],
+      [2, 8],
+    ]),
+  };
+
+  it('has no next episode after the last season’s finale, never rolling into a Special', async () => {
+    expect(await episodeAfter({ season: 2, episode: 8 }, shape, undefined)).toEqual({
+      next: null,
+      aired: false,
+    });
+  });
+
+  it('goes from a season finale to the next regular season, not to Specials', async () => {
+    expect(await episodeAfter({ season: 1, episode: 6 }, shape, undefined)).toEqual({
+      next: { season: 2, episode: 1 },
+      aired: true,
+    });
+  });
+
+  it('goes to the next regular episode mid-season', async () => {
+    expect(await episodeAfter({ season: 1, episode: 2 }, shape, undefined)).toEqual({
+      next: { season: 1, episode: 3 },
+      aired: true,
+    });
+  });
+
+  it('reports a listed episode that is not out yet as next but unaired', async () => {
+    const lastAired = { season: 1, episode: 6 };
+    expect(await episodeAfter({ season: 1, episode: 6 }, shape, lastAired)).toEqual({
+      next: { season: 2, episode: 1 },
+      aired: false,
+    });
   });
 });
 

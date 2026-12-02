@@ -1939,110 +1939,6 @@
    }
   },
   {
-   "name": "an unfinished episode resumes where it was left",
-   "request": {
-    "op": "continue_target",
-    "seasons": [
-     {
-      "season": 1,
-      "episodes": 6
-     }
-    ],
-    "last_aired": null,
-    "last_played": {
-     "season": 1,
-     "episode": 3,
-     "fraction": 0.4
-    }
-   },
-   "ok": {
-    "episode": {
-     "season": 1,
-     "episode": 3
-    },
-    "fraction": 0.4,
-    "kind": "resume"
-   }
-  },
-  {
-   "name": "a finished episode offers the next one",
-   "request": {
-    "op": "continue_target",
-    "seasons": [
-     {
-      "season": 1,
-      "episodes": 6
-     }
-    ],
-    "last_aired": null,
-    "last_played": {
-     "season": 1,
-     "episode": 3,
-     "fraction": 1.0
-    }
-   },
-   "ok": {
-    "episode": {
-     "season": 1,
-     "episode": 4
-    },
-    "fraction": 0.0,
-    "kind": "next"
-   }
-  },
-  {
-   "name": "a finished finale starts the series again rather than dead-ending",
-   "request": {
-    "op": "continue_target",
-    "seasons": [
-     {
-      "season": 1,
-      "episodes": 6
-     }
-    ],
-    "last_aired": null,
-    "last_played": {
-     "season": 1,
-     "episode": 6,
-     "fraction": 1.0
-    }
-   },
-   "ok": {
-    "episode": {
-     "season": 1,
-     "episode": 1
-    },
-    "fraction": 0.0,
-    "kind": "start"
-   }
-  },
-  {
-   "name": "nothing played yet starts at the first aired episode",
-   "request": {
-    "op": "continue_target",
-    "seasons": [
-     {
-      "season": 0,
-      "episodes": 2
-     },
-     {
-      "season": 1,
-      "episodes": 6
-     }
-    ],
-    "last_aired": null,
-    "last_played": null
-   },
-   "ok": {
-    "episode": {
-     "season": 1,
-     "episode": 1
-    },
-    "fraction": 0.0,
-    "kind": "start"
-   }
-  },
-  {
    "name": "a two-second look at a later episode does not hide a series finished to E4",
    "request": {
     "op": "continue_entry",
@@ -2545,6 +2441,225 @@
     "fraction": 0.4,
     "reason": "resuming where it was left"
    }
+  },
+  {
+   "name": "continue_entries: each series' continue_entry answer, in the order asked",
+   "request": {
+    "op": "continue_entries",
+    "series": [
+     {
+      "mark": {"season": 1, "episode": 2, "fraction": 0.4, "at": 5000},
+      "finished": null,
+      "flag": null,
+      "seasons": [{"season": 1, "episodes": 10}],
+      "last_aired": null,
+      "dismissed_at": null
+     },
+     {
+      "mark": null,
+      "finished": null,
+      "flag": {"season": 1, "episode": 2},
+      "seasons": [{"season": 1, "episodes": 10}],
+      "last_aired": null,
+      "dismissed_at": null
+     },
+     {
+      "mark": {"season": 1, "episode": 3, "fraction": 0.5, "at": 5000},
+      "finished": null,
+      "flag": null,
+      "seasons": [{"season": 1, "episodes": 10}],
+      "last_aired": null,
+      "dismissed_at": 6000
+     },
+     {
+      "mark": {"season": 1, "episode": 2, "fraction": 1.0, "at": 4000},
+      "finished": {"season": 1, "episode": 2, "at": 4000},
+      "flag": null,
+      "seasons": [],
+      "last_aired": null,
+      "dismissed_at": null
+     }
+    ]
+   },
+   "ok": [
+    {"action": "resume", "code": "resume", "episode": {"season": 1, "episode": 2}, "fraction": 0.4,
+     "reason": "resuming where it was left"},
+    {"action": "next", "code": "next", "episode": {"season": 1, "episode": 3}, "fraction": 0.0,
+     "reason": "the next episode after the one finished last"},
+    {"action": "none", "code": "dismissed", "episode": null, "fraction": 0.0, "reason": "dismissed"},
+    {"action": "none", "code": "no_layout", "episode": null, "fraction": 0.0, "reason": "no season layout known"}
+   ]
+  },
+  {
+   "name": "continue_entries: no series, no answers",
+   "request": {"op": "continue_entries", "series": []},
+   "ok": []
+  },
+  {
+   "name": "continue_entries: a series that is no continue_entry input refuses the call",
+   "request": {"op": "continue_entries", "series": [{"mark": 1}]},
+   "error": "invalid_request"
+  },
+  {
+   "name": "new_episodes: an episode is new for 7 days, the day it came out included",
+   "request": {
+    "op": "new_episodes",
+    "today": "2026-11-06",
+    "continuing": [{"series": 1, "season": 2, "episode": 1, "upcoming": false, "fraction": 0, "watched": false}],
+    "airing": [{"series": 1, "previous": {"season": 2, "episode": 1, "date": "2026-10-30"},
+                "premiere": {"season": 2, "date": "2026-10-30"}}]
+   },
+   "ok": {
+    "candidates": [1],
+    "followed": [1],
+    "released": [{"series": 1, "season": 2, "episode": 1}],
+    "new": [{"series": 1, "season": 2, "episode": 1, "released": {"season": 2, "episode": 1}, "name": null}],
+    "coming_up": []
+   }
+  },
+  {
+   "name": "new_episodes: on the eighth day it is an episode not watched, not a new one",
+   "request": {
+    "op": "new_episodes",
+    "today": "2026-11-07",
+    "continuing": [{"series": 1, "season": 2, "episode": 1, "upcoming": false, "fraction": 0, "watched": false}],
+    "airing": [{"series": 1, "previous": {"season": 2, "episode": 1, "date": "2026-10-30"},
+                "premiere": {"season": 2, "date": "2026-10-30"}}]
+   },
+   "ok": {"candidates": [1], "followed": [1], "released": [], "new": [], "coming_up": []}
+  },
+  {
+   "name": "new_episodes: followed are the Watchlist and the series caught up on, never one sampled once or seasons behind",
+   "request": {
+    "op": "new_episodes",
+    "today": "2026-10-31",
+    "watchlist": [5, 7],
+    "continuing": [
+     {"series": 259909, "season": 2, "episode": 1, "upcoming": false},
+     {"series": 1416, "season": 10, "episode": 3, "upcoming": false},
+     {"series": 2, "season": 4, "episode": 2, "upcoming": false},
+     {"series": 3, "season": 2, "episode": 1, "upcoming": false},
+     {"series": 6, "season": 2, "episode": 2, "upcoming": true}
+    ],
+    "caught_up": [4],
+    "seen": [1416, 8],
+    "dismissed": [7],
+    "airing": [
+     {"series": 259909, "previous": {"season": 2, "episode": 1, "date": "2026-10-30"},
+      "next": {"season": 2, "episode": 2, "date": "2026-11-06"}, "upcoming": [],
+      "premiere": {"season": 2, "date": "2026-10-30"}},
+     {"series": 1416, "previous": {"season": 22, "episode": 5, "date": "2026-10-30"},
+      "premiere": {"season": 22, "date": "2026-10-02"}},
+     {"series": 2, "previous": {"season": 4, "episode": 5, "date": "2026-10-30"},
+      "premiere": {"season": 4, "date": "2026-10-02"}},
+     {"series": 3, "previous": {"season": 2, "episode": 10, "name": "Finale", "date": "2026-10-30"},
+      "premiere": {"season": 2, "date": "2026-10-30"}}
+    ]
+   },
+   "ok": {
+    "candidates": [5, 259909, 1416, 2, 3, 6, 4, 8],
+    "followed": [5, 259909, 3, 6, 4, 8],
+    "released": [{"series": 259909, "season": 2, "episode": 1}, {"series": 3, "season": 2, "episode": 10}],
+    "new": [
+     {"series": 259909, "season": 2, "episode": 1, "released": {"season": 2, "episode": 1}, "name": null},
+     {"series": 3, "season": 2, "episode": 1, "released": {"season": 2, "episode": 10}, "name": null}
+    ],
+    "coming_up": [{"series": 259909, "season": 2, "episode": 2, "date": "2026-11-06", "premiere": false}]
+   }
+  },
+  {
+   "name": "new_episodes: a series on the Watchlist and on the row is new at its row episode",
+   "request": {
+    "op": "new_episodes",
+    "today": "2026-10-31",
+    "watchlist": [20],
+    "continuing": [{"series": 20, "season": 1, "episode": 4, "upcoming": false}],
+    "airing": [{"series": 20, "previous": {"season": 1, "episode": 4, "date": "2026-10-30"}}]
+   },
+   "ok": {
+    "candidates": [20],
+    "followed": [20],
+    "released": [{"series": 20, "season": 1, "episode": 4}],
+    "new": [{"series": 20, "season": 1, "episode": 4, "released": {"season": 1, "episode": 4}, "name": null}],
+    "coming_up": []
+   }
+  },
+  {
+   "name": "new_episodes: an episode watched or played past the resume floor is started, and not new",
+   "request": {
+    "op": "new_episodes",
+    "today": "2026-11-06",
+    "continuing": [
+     {"series": 10, "season": 1, "episode": 3, "upcoming": false, "fraction": 0.02, "watched": false},
+     {"series": 11, "season": 1, "episode": 3, "upcoming": false, "fraction": 0.03, "watched": false},
+     {"series": 12, "season": 1, "episode": 3, "upcoming": false, "fraction": 0, "watched": true}
+    ],
+    "airing": [
+     {"series": 10, "previous": {"season": 1, "episode": 3, "name": "Three", "date": "2026-11-05"}},
+     {"series": 11, "previous": {"season": 1, "episode": 3, "name": "Three", "date": "2026-11-05"}},
+     {"series": 12, "previous": {"season": 1, "episode": 3, "name": "Three", "date": "2026-11-05"}}
+    ]
+   },
+   "ok": {
+    "candidates": [10, 11, 12],
+    "followed": [10, 11, 12],
+    "released": [{"series": 10, "season": 1, "episode": 3}, {"series": 11, "season": 1, "episode": 3},
+                 {"series": 12, "season": 1, "episode": 3}],
+    "new": [{"series": 10, "season": 1, "episode": 3, "released": {"season": 1, "episode": 3}, "name": "Three"}],
+    "coming_up": []
+   }
+  },
+  {
+   "name": "new_episodes: Coming up is each followed series' soonest release within 30 days, today included, by date then series",
+   "request": {
+    "op": "new_episodes",
+    "today": "2026-10-31",
+    "watchlist": [13, 9, 8, 11, 12, 14],
+    "airing": [
+     {"series": 9, "premiere": {"season": 3, "date": "2026-11-20"}},
+     {"series": 8, "premiere": {"season": 2, "date": "2026-11-20"}},
+     {"series": 11, "premiere": {"season": 5, "date": "2026-11-30"}},
+     {"series": 12, "premiere": {"season": 5, "date": "2026-12-01"}},
+     {"series": 13, "premiere": {"season": 4, "date": "2026-10-31"}},
+     {"series": 14, "previous": {"season": 1, "episode": 1, "date": "2026-10-26"},
+      "next": {"season": 0, "episode": 3, "date": "2026-11-02"},
+      "upcoming": [{"season": 1, "episode": 2, "date": "2026-11-09"}, {"season": 1, "episode": 3, "date": "2026-11-16"}]}
+    ]
+   },
+   "ok": {
+    "candidates": [13, 9, 8, 11, 12, 14],
+    "followed": [13, 9, 8, 11, 12, 14],
+    "released": [{"series": 14, "season": 1, "episode": 1}],
+    "new": [],
+    "coming_up": [
+     {"series": 13, "season": 4, "episode": 1, "date": "2026-10-31", "premiere": true},
+     {"series": 14, "season": 1, "episode": 2, "date": "2026-11-09", "premiere": false},
+     {"series": 8, "season": 2, "episode": 1, "date": "2026-11-20", "premiere": true},
+     {"series": 9, "season": 3, "episode": 1, "date": "2026-11-20", "premiere": true},
+     {"series": 11, "season": 5, "episode": 1, "date": "2026-11-30", "premiere": true}
+    ]
+   }
+  },
+  {
+   "name": "new_episodes: without the viewer's day the answer is who is followed, and nothing is new or coming up",
+   "request": {
+    "op": "new_episodes",
+    "watchlist": [1, 0],
+    "continuing": [{"series": 2, "season": 1, "episode": 1, "upcoming": true}],
+    "airing": [{"series": 1, "previous": {"season": 1, "episode": 1, "date": "2026-10-30"},
+                "next": {"season": 1, "episode": 2, "date": "2026-11-06"}}]
+   },
+   "ok": {"candidates": [1, 2], "followed": [1, 2], "released": [], "new": [], "coming_up": []}
+  },
+  {
+   "name": "new_episodes: a day that is no calendar date is refused",
+   "request": {"op": "new_episodes", "today": "31.10.2026", "watchlist": [1]},
+   "error": "invalid_request"
+  },
+  {
+   "name": "new_episodes: a row entry without its episode is refused",
+   "request": {"op": "new_episodes", "today": "2026-10-31", "continuing": [{"series": 1, "upcoming": false}]},
+   "error": "invalid_request"
   },
   {
    "name": "recovery_code: 22 random bytes make den-spec recovery-v1's first code",
@@ -10340,7 +10455,6 @@
     "sealed": "3nxUZN4D-iY3SPzWG5IhyQVjAZQeG-DSvsEh8Dc6lZXp0NQwvnpP9tYxBgSVQK9n6_6YQcuFTE02VzjyVFtYltFMCGLc6l_E-YTrV_t04EgnmHqkgYuyE0Od-m_r3PTzv9L7HHZo70gG-7jQUpHYitaAEdixf_FfDi4Xb0dwLaEQGI56u6LCtExTogh0096I8SLwGPIGa5x6EN8KiRufHWi9e2Gs10OjfD-hcPpDVT0wT7lOasRCx4ib3vYKq7MA69XU42007MXeB2Z-UlIgoNnP6z1jajOK9RQG4xURQd5584BPwfXwFavucisUsw3hxClNl22Q1Hoqcl6FAtIdUa-sMYfEy6PA8CmijNyx53UuzooTb2jPAtSzHdSFmW3aPIXzzs2L-XPk9TXsH5niVkN4E7efn2_70kiKeQHqpuv70M1F-qsp4CI1UrqPEkF8xwY9OU0hjj3Q_c5S06u-C5K1Klx4gZsGS4RB5p7L6oAQdoI3rccQgKp8dWJk5z5bgLvXtcJmADu1hIJ09vMBX0go50pZ-OTfnPaQjd-mEbYjF0dWo3S5TA9I0phGLbxHr3CUxojX42eyVvQ3mJqgRbHzpLCv0iNcHaVZ6WidIVcOPXVpgDZy-It5nzbGdtMuuOWwayJ9ggfYfu2YakaKbfH2l1MAdgE7x5N8zGRlTTwCXThup399HVFWnVZ_8UgqRugWm_1vEN6ngF41-EVnfqb7gQOUgtUVk72qsB9c5T414zmZxiDzrGZGnqXWatVh7ij3YobBd-ysV3lZSERnYRB6VfFXDxyrsW6kHkFXaKPZe7h3Q83uj8qjPKvl_X7wwnODDtWJ7193yZLxmzZWDllDTn1YmJAcTSLGMrHo3seglhbn6Cli-UxnsAYhZ8D5BRvAozQvneLMULBnI7VdzWlQiDduVaOpQ45bG2RigCOE1VjQhtfXMRmf49nFqEs6AgLqlo8wpxJMOK4YZMwQtWfM4b0gPmn4OuENv-yjlt3OxJdAMFHn-KRZ8OSzb7lI1qzieekmRV8Ifd75v6rS_meFLHc4ZedAzvD8zXMIMSAwIlNN6SHJCu_yZ_FCn77J5ghHvUulOLKvcEY3KFgFxnD62iUtRSrCGzLjBGS4hm7_v0rKWU2FUqHLGgg0TLQfqe_DYejn8Ew5sxPWbBgVa6lAiJLqxwf4rjQeLRw6G_jvGqGlF7jsNKFSdcNcjOf9APfd1VUk8PHums9PU262pQp2lYFnpi-fRxLIVn24Kw5KYDguku67lNdcsXXJ8elXXXFLJXT5BeCKOf8Ju3RQUmVtE2Br2UrxA0hZ3uFuEpEgICTGabHYV7b5g_qBQCfaLaYdBvMoB_wQkdJ7lb383MhgrtRf_IvrEU4zA7UcFsKyhI-Ioco_u8_4_F1pWDVWWqEb9YcrZnXFWq1cqgHb9O75Leb3guQEuNMf-Ig8dNfca4lkd7A3OU6fpGQWqH_6RGuvfcNgEqr_pyxsWe4kQHbu12uRqJ_fdwj0l_B-835A61C0fmxR-ah8xegFKErcTuBrn1pWVavk21cOmavyf8qIj1udAOkhjyFRI7xXfxEknqPM7RGb5s6XwvuwRrdXATpntE6_JsFFQwruQJgowcqyXyVch9hjuw1yNiT4BiI7Nu0hXvlP8JLY5V2HRSXKNgPLqcCqMcEFtEESQrfM211xK7LQlJYJhP2TTA7nGd2yKDkab7qFb8vlylo9ARX1zabhn8NobijHi2vF15NPTY0jJHuTHIjxZiiTW4zHAuvE6qYho31e_zCRmGu2pNkSzT7f7-Kb-TB51QRvXzFTNjETviCYA4bSN4i_sJQrL88IjzM4fB0S_auUnWuSNLc3ZV0pIpxSxj9djd1IWBuxAPs"
    }
   },
-  {"name":"library_columns answers every list from the documents read once: a reset drops the episodes before it, a series known only by an imported bit is flagged and dated at zero, a resume beats the next episode","ok":{"continue":{"continue.action":["","resume"],"continue.at":[9000.0,4000.0],"continue.by":["a1b2c3d4e5f60718","a1b2c3d4e5f60718"],"continue.display":[1.0,0.0],"continue.episode":[null,3.0],"continue.fraction":[0.4,0.5],"continue.id":[550.0,1399.0],"continue.live_episode":[null,3.0],"continue.live_fraction":[null,0.5],"continue.live_season":[null,1.0],"continue.media":[0.0,1.0],"continue.playing":[null,null],"continue.season":[null,1.0],"continue.seconds":[1200.0,600.0],"continue.upcoming":["",""]},"history":{"history.at":[5000.0,0.0],"history.episode":[2.0,1.0],"history.episodes":[1.0,1.0],"history.id":[1399.0,82856.0],"history.media":[1.0,1.0],"history.season":[1.0,2.0]},"home":{"dismissed.at":[],"dismissed.id":[],"dismissed.media":[],"flags.episode":[1.0],"flags.id":[82856.0],"flags.media":[1.0],"flags.season":[2.0],"marks.at":[4000.0,3000.0],"marks.by":["a1b2c3d4e5f60718",""],"marks.episode":[3.0,2.0],"marks.fraction":[0.5,1.0],"marks.id":[1399.0,1399.0],"marks.media":[1.0,1.0],"marks.playing":[null,null],"marks.season":[1.0,1.0],"marks.seconds":[600.0,null],"owned.id":[550.0,551.0,1399.0],"owned.media":[0.0,0.0,1.0],"records.added_at":[8000.0,1000.0],"records.by":["a1b2c3d4e5f60718",""],"records.id":[550.0,1399.0],"records.media":[0.0,1.0],"records.playing":[null,null],"records.progress":[0.4,0.0],"records.progress_at":[9000.0,0.0],"records.seconds":[1200.0,null],"records.status":["inProgress","watched"],"required.id":[1399.0],"required.media":[1.0],"seeds.watched.id":[551.0,1399.0],"seeds.watched.media":[0.0,1.0],"seeds.watchlisted.id":[551.0],"seeds.watchlisted.media":[0.0],"shelf.id":[551.0,1399.0,550.0],"shelf.media":[0.0,1.0,0.0],"standings.id":[550.0,551.0,1399.0],"standings.media":[0.0,0.0,1.0],"standings.standing":["inProgress","watchlist","watched"],"watched.id":[1399.0],"watched.media":[1.0],"watchlist.id":[551.0],"watchlist.media":[0.0],"weighted.at":[9000.0,7000.0,1000.0],"weighted.id":[550.0,551.0,1399.0],"weighted.media":[0.0,0.0,1.0],"weighted.weight":[1.0,1.6,1.0]},"newest":{"newest.c":[0.0],"newest.d":["a1b2c3d4e5f60718"],"newest.t":[9000.0],"reconsider.at":[null]},"watchlist":{"watchlist.added_at":[7000.0],"watchlist.id":[551.0],"watchlist.media":[0.0]}},"request":{"op":"library_columns","now":10000,"queries":["home","history","watchlist","continue","newest"],"layouts":{"1399":{"seasons":[{"season":1,"episodes":3}],"last_aired":{"season":1,"episode":3}}},"documents":[{"format":4,"kind":"title","title":{"type":"movie","id":550},"status":{"value":"inProgress","at":[9000,0,"a1b2c3d4e5f60718"]},"resume":{"value":0.4,"at":[9000,0,"a1b2c3d4e5f60718"],"viewing":1,"seconds":1200},"addedAt":8000},{"format":4,"kind":"title","title":{"type":"movie","id":551},"status":{"value":"watchlist","at":[7000,0,"a1b2c3d4e5f60718"]},"reaction":{"value":"love","at":[7100,0,"a1b2c3d4e5f60718"]},"addedAt":7000},{"format":4,"kind":"title","title":{"type":"tv","id":1399},"status":{"value":"watched","at":[5000,0,"a1b2c3d4e5f60718"]},"episodesReset":[2000,0,"a1b2c3d4e5f60718"],"addedAt":1000},{"format":4,"kind":"season","title":{"type":"tv","id":1399},"season":1,"seasonReset":null,"episodes":{"1":{"progress":{"value":1,"at":[1500,0,"a1b2c3d4e5f60718"],"viewing":0},"imported":false,"plays":{"0":1500},"cleared":null},"2":{"progress":{"value":1,"at":[3000,0,"a1b2c3d4e5f60718"],"viewing":0},"imported":false,"plays":{"0":3000},"cleared":null},"3":{"progress":{"value":0.5,"at":[4000,0,"a1b2c3d4e5f60718"],"viewing":0,"seconds":600},"imported":false,"plays":{},"cleared":null}}},{"format":4,"kind":"season","title":{"type":"tv","id":82856},"season":2,"seasonReset":null,"episodes":{"1":{"imported":true,"plays":{},"cleared":null}}}]}},
   {"name":"source_outcome: every source answered with releases — live, nothing to caveat","request":{"op":"source_outcome","imdb":"resolved","replies":[{"reply":"answered","streams":12,"answer":{"kind":"live"}}]},"ok":{"result":"live","category":null,"list":"new","caveat":null,"may_mark_unavailable":false,"retryable":false}},
   {"name":"source_outcome: every source answered with nothing — the only result that may fade the title","request":{"op":"source_outcome","imdb":"resolved","replies":[{"reply":"answered","streams":0,"answer":{"kind":"empty"}}]},"ok":{"result":"confirmed_empty","category":null,"list":"none","caveat":null,"may_mark_unavailable":true,"retryable":false}},
   {"name":"source_outcome: an older addon's bare empty list beside an empty answer is still a confirmed empty","request":{"op":"source_outcome","imdb":"resolved","replies":[{"reply":"answered","streams":0},{"reply":"answered","streams":0,"answer":{"kind":"empty"}}]},"ok":{"result":"confirmed_empty","category":null,"list":"none","caveat":null,"may_mark_unavailable":true,"retryable":false}},
@@ -10375,6 +10489,76 @@
   {"name":"source_wait: a Retry-After sets the earliest retry, spread by the jitter","request":{"op":"source_wait","elapsed_ms":800,"attempt":0,"retry_after_ms":3000,"jitter":0.5},"ok":{"phase":"loading","next_ms":4200,"retry_in_ms":4000}},
   {"name":"source_wait: a Retry-After of zero still waits the base delay","request":{"op":"source_wait","elapsed_ms":800,"attempt":0,"retry_after_ms":0,"jitter":0},"ok":{"phase":"loading","next_ms":4200,"retry_in_ms":500}},
   {"name":"source_wait: a Retry-After after the automatic retry runs nothing","request":{"op":"source_wait","elapsed_ms":800,"attempt":1,"retry_after_ms":3000,"jitter":0.5},"ok":{"phase":"loading","next_ms":4200,"retry_in_ms":null}},
-  {"name":"source_wait: a jitter sample outside [0, 1) is refused","request":{"op":"source_wait","elapsed_ms":0,"attempt":0,"jitter":1},"error":"invalid_request"}
+  {"name":"source_wait: a jitter sample outside [0, 1) is refused","request":{"op":"source_wait","elapsed_ms":0,"attempt":0,"jitter":1},"error":"invalid_request"},
+  {"name":"audio_pick: the language already being heard comes before the wanted ones","request":{"op":"audio_pick","tracks":[{"language":"ita","default":true,"channels":6},{"language":"eng","channels":6}],"kept":"en","wanted":["it"]},"ok":{"index":1,"reason":"kept"}},
+  {"name":"audio_pick: the first wanted language a track is in wins","request":{"op":"audio_pick","tracks":[{"language":"rus","default":true},{"language":"eng"},{"language":"fin"}],"wanted":["sv","fi","en"]},"ok":{"index":2,"reason":"wanted"}},
+  {"name":"audio_pick: every spelling of a language compares equal","request":{"op":"audio_pick","tracks":[{"language":"en-US"},{"language":"ces"},{"language":"ger"}],"wanted":["deu"]},"ok":{"index":2,"reason":"wanted"}},
+  {"name":"audio_pick: ISO 639-2 and 639-1 Czech match","request":{"op":"audio_pick","tracks":[{"language":"en"},{"language":"cze"}],"wanted":["cs"]},"ok":{"index":1,"reason":"wanted"}},
+  {"name":"audio_pick: Bokmal, Nynorsk and Norwegian are one language","request":{"op":"audio_pick","tracks":[{"language":"eng","default":true},{"language":"nno"}],"wanted":["no"]},"ok":{"index":1,"reason":"wanted"}},
+  {"name":"audio_pick: a commentary is never picked for its language","request":{"op":"audio_pick","tracks":[{"language":"eng","commentary":true,"channels":6},{"language":"fre","default":true,"channels":6},{"language":"eng","channels":2}],"wanted":["en"]},"ok":{"index":2,"reason":"wanted"}},
+  {"name":"audio_pick: the surround main mix over its default stereo downmix","request":{"op":"audio_pick","tracks":[{"language":"eng","default":true,"channels":2},{"language":"eng","channels":6},{"language":"eng","commentary":true,"channels":8}],"wanted":["en"]},"ok":{"index":1,"reason":"wanted"}},
+  {"name":"audio_pick: Atmos over more channels","request":{"op":"audio_pick","tracks":[{"language":"eng","channels":8},{"language":"eng","channels":6,"atmos":true}],"wanted":["en"]},"ok":{"index":1,"reason":"wanted"}},
+  {"name":"audio_pick: between equal mixes the default-flagged one","request":{"op":"audio_pick","tracks":[{"language":"eng","channels":6},{"language":"eng","channels":6,"default":true}],"wanted":["en"]},"ok":{"index":1,"reason":"wanted"}},
+  {"name":"audio_pick: between equal mixes with no default the first","request":{"op":"audio_pick","tracks":[{"language":"fre"},{"language":"eng","channels":6},{"language":"eng","channels":6}],"wanted":["en"]},"ok":{"index":1,"reason":"wanted"}},
+  {"name":"audio_pick: with no track in a wanted language an unlabelled track beats one labelled with another language","request":{"op":"audio_pick","tracks":[{"language":"ita","default":true,"channels":6},{"language":"und","channels":6}],"wanted":["en"]},"ok":{"index":1,"reason":"unlabelled"}},
+  {"name":"audio_pick: an absent or empty tag is unlabelled too, and among unlabelled tracks the default-flagged one","request":{"op":"audio_pick","tracks":[{"language":"ita","default":true},{"language":""},{"default":true}],"kept":"en","wanted":["fi"]},"ok":{"index":2,"reason":"unlabelled"}},
+  {"name":"audio_pick: an unlabelled commentary never beats a labelled main track","request":{"op":"audio_pick","tracks":[{"language":"ita","default":true},{"commentary":true}],"wanted":["en"]},"ok":{"index":0,"reason":"default"}},
+  {"name":"audio_pick: with nothing unlabelled the default-flagged track of another language","request":{"op":"audio_pick","tracks":[{"language":"rus"},{"language":"fre","default":true}],"wanted":["en"]},"ok":{"index":1,"reason":"default"}},
+  {"name":"audio_pick: with nothing unlabelled or flagged default the first track","request":{"op":"audio_pick","tracks":[{"language":"rus"},{"language":"fre"}],"wanted":["en"]},"ok":{"index":0,"reason":"first"}},
+  {"name":"audio_pick: a language that has only a commentary is not a match","request":{"op":"audio_pick","tracks":[{"language":"eng","commentary":true},{"language":"ita","default":true}],"wanted":["en"]},"ok":{"index":1,"reason":"default"}},
+  {"name":"audio_pick: with no language wanted none is unwanted, so the default-flagged track","request":{"op":"audio_pick","tracks":[{"language":"und"},{"language":"ita","default":true}]},"ok":{"index":1,"reason":"default"}},
+  {"name":"audio_pick: with no language wanted and nothing flagged default the first track","request":{"op":"audio_pick","tracks":[{"language":"ita"},{}],"kept":null,"wanted":[]},"ok":{"index":0,"reason":"first"}},
+  {"name":"audio_pick: an unlabelled kept or wanted language asks for nothing","request":{"op":"audio_pick","tracks":[{"language":"und","default":true},{"language":"eng"}],"kept":"und","wanted":["","en"]},"ok":{"index":1,"reason":"wanted"}},
+  {"name":"audio_pick: only commentaries: the first track","request":{"op":"audio_pick","tracks":[{"commentary":true,"default":true},{"language":"eng","commentary":true}],"wanted":["en"]},"ok":{"index":0,"reason":"first"}},
+  {"name":"audio_pick: no tracks pick nothing","request":{"op":"audio_pick","tracks":[],"wanted":["en"]},"ok":null},
+  {"name":"audio_pick: a request without its tracks is refused","request":{"op":"audio_pick","wanted":["en"]},"error":"invalid_request"},
+  {"name":"subtitle_pick: the file's own track wins an equal-quality tie with a download","request":{"op":"subtitle_pick","language":"en","explicit":true,"viewer":["sv"],"audio":"he","original":"he","embedded":[{"language":"eng"}],"external":[{"language":"en","hash_match":true}]},"ok":{"outcome":"pick","source":"embedded","index":0}},
+  {"name":"subtitle_pick: automatic shows the viewer's language","request":{"op":"subtitle_pick","viewer":["sv-SE"],"audio":"he","original":"he","embedded":[{"language":"en"},{"language":"swe"}]},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: automatic falls back to English without a track in the viewer's language","request":{"op":"subtitle_pick","viewer":["sv-SE"],"audio":"he","original":"he","embedded":[{"language":"en"}]},"ok":{"outcome":"pick","source":"embedded","index":0}},
+  {"name":"subtitle_pick: automatic with neither the viewer's language nor English waits","request":{"op":"subtitle_pick","viewer":["sv"],"audio":"he","original":"he","embedded":[{"language":"fr"}]},"ok":{"outcome":"pending"}},
+  {"name":"subtitle_pick: the first viewer language decides, and none is English","request":{"op":"subtitle_pick","viewer":[],"audio":"he","original":"he","embedded":[{"language":"sv"},{"language":"en"}]},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: an empty viewer language is skipped","request":{"op":"subtitle_pick","viewer":["","sv"],"audio":"he","original":"he","embedded":[{"language":"en"},{"language":"sv"}]},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: over original audio the full track, never a partial download","request":{"op":"subtitle_pick","language":"en","explicit":true,"viewer":["en"],"audio":"he","original":"he","embedded":[{"language":"en"}],"external":[{"language":"en","partial":true}]},"ok":{"outcome":"pick","source":"embedded","index":0}},
+  {"name":"subtitle_pick: over a dub the partial download beats a full own track","request":{"op":"subtitle_pick","language":"en","explicit":true,"viewer":["en"],"audio":"en","original":"he","embedded":[{"language":"en"}],"external":[{"language":"en","partial":true}]},"ok":{"outcome":"pick","source":"external","index":0}},
+  {"name":"subtitle_pick: audio in the viewer's own language on a title made in it gets nothing","request":{"op":"subtitle_pick","viewer":["en-US"],"audio":"en","original":"en","embedded":[{"language":"en","forced":true}]},"ok":{"outcome":"pending"}},
+  {"name":"subtitle_pick: a dub in the viewer's language gets its forced track","request":{"op":"subtitle_pick","viewer":["en-US"],"audio":"en","original":"he","embedded":[{"language":"en","forced":true}]},"ok":{"outcome":"pick","source":"embedded","index":0}},
+  {"name":"subtitle_pick: a dub in the viewer's language with only a full track gets nothing","request":{"op":"subtitle_pick","viewer":["sv"],"audio":"sv","original":"he","embedded":[{"language":"sv"},{"language":"en"}]},"ok":{"outcome":"pending"}},
+  {"name":"subtitle_pick: untagged audio is heard as the title's original language","request":{"op":"subtitle_pick","viewer":["sv"],"original":"he","embedded":[{"language":"eng"},{"language":"swe"}],"settled":true},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: an empty audio tag is untagged","request":{"op":"subtitle_pick","viewer":["sv"],"audio":"","original":"he","embedded":[{"language":"eng"},{"language":"swe"}],"settled":true},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: und audio is untagged","request":{"op":"subtitle_pick","viewer":["sv"],"audio":"und","original":"he","embedded":[{"language":"eng"},{"language":"swe"}],"settled":true},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: untagged audio of the title's own language, the viewer's, gets nothing","request":{"op":"subtitle_pick","viewer":["sv"],"original":"sv","embedded":[{"language":"sv"},{"language":"en"}],"settled":true},"ok":{"outcome":"pending"}},
+  {"name":"subtitle_pick: untagged audio and no original language gives automatic nothing to judge by","request":{"op":"subtitle_pick","viewer":["sv"],"audio":"und","embedded":[{"language":"en"}]},"ok":{"outcome":"pending"}},
+  {"name":"subtitle_pick: audio in the viewer's own language needs no subtitles","request":{"op":"subtitle_pick","viewer":["sv"],"audio":"swe","original":"he","embedded":[{"language":"eng"},{"language":"swe"}],"settled":true},"ok":{"outcome":"pending"}},
+  {"name":"subtitle_pick: untagged audio is no dub, so the full track over the forced one","request":{"op":"subtitle_pick","language":"en","explicit":true,"viewer":["en"],"original":"he","embedded":[{"language":"en","forced":true},{"language":"en"}],"settled":true},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: English audio on a Hebrew title is a dub, so the forced track","request":{"op":"subtitle_pick","language":"en","explicit":true,"viewer":["en"],"audio":"eng","original":"he","embedded":[{"language":"en","forced":true},{"language":"en"}],"settled":true},"ok":{"outcome":"pick","source":"embedded","index":0}},
+  {"name":"subtitle_pick: full over hearing-impaired over commentary","request":{"op":"subtitle_pick","language":"en","explicit":true,"audio":"he","original":"he","embedded":[{"language":"en","commentary":true},{"language":"en","hearing_impaired":true},{"language":"en"}]},"ok":{"outcome":"pick","source":"embedded","index":2}},
+  {"name":"subtitle_pick: a hearing-impaired track over a commentary","request":{"op":"subtitle_pick","language":"en","explicit":true,"audio":"he","original":"he","embedded":[{"language":"en","commentary":true},{"language":"en","hearing_impaired":true}]},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: text over a bitmap track, even one flagged default","request":{"op":"subtitle_pick","language":"en","explicit":true,"audio":"he","original":"he","embedded":[{"language":"en","bitmap":true,"default":true},{"language":"en"}]},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: between equal tracks the default-flagged one, else the first","request":{"op":"subtitle_pick","language":"en","explicit":true,"audio":"he","original":"he","embedded":[{"language":"en"},{"language":"en","default":true},{"language":"en"}]},"ok":{"outcome":"pick","source":"embedded","index":1}},
+  {"name":"subtitle_pick: a full download over an own hearing-impaired track","request":{"op":"subtitle_pick","language":"en","explicit":true,"audio":"he","original":"he","embedded":[{"language":"en","hearing_impaired":true}],"external":[{"language":"en"}]},"ok":{"outcome":"pick","source":"external","index":0}},
+  {"name":"subtitle_pick: among downloads a hash match, else the first","request":{"op":"subtitle_pick","language":"en","explicit":true,"audio":"he","original":"he","external":[{"language":"en"},{"language":"en","hash_match":true},{"language":"en","hash_match":true}]},"ok":{"outcome":"pick","source":"external","index":1}},
+  {"name":"subtitle_pick: an explicit language with no match waits for the add-on lookup","request":{"op":"subtitle_pick","language":"fi","explicit":true,"viewer":["en"],"audio":"en","original":"en","embedded":[{"language":"en"}],"settled":false},"ok":{"outcome":"pending"}},
+  {"name":"subtitle_pick: an explicit language is picked from the lookup once it lands","request":{"op":"subtitle_pick","language":"fi","explicit":true,"viewer":["en"],"audio":"en","original":"en","embedded":[{"language":"en"}],"external":[{"language":"fi"}],"settled":true},"ok":{"outcome":"pick","source":"external","index":0}},
+  {"name":"subtitle_pick: a match before the lookup is marked settled is still picked","request":{"op":"subtitle_pick","language":"fi","explicit":true,"viewer":["en"],"audio":"en","original":"en","external":[{"language":"fi"}]},"ok":{"outcome":"pick","source":"external","index":0}},
+  {"name":"subtitle_pick: an explicit language settles once the lookup is final and nothing matches","request":{"op":"subtitle_pick","language":"fi","explicit":true,"viewer":["en"],"audio":"en","original":"en","embedded":[{"language":"en"}],"external":[{"language":"sv"}],"settled":true},"ok":{"outcome":"settled"}},
+  {"name":"subtitle_pick: an explicit Off settles before any track arrives","request":{"op":"subtitle_pick","language":null,"explicit":true,"viewer":["en"],"audio":"he","original":"he","embedded":[{"language":"en"}]},"ok":{"outcome":"settled"}},
+  {"name":"subtitle_pick: automatic never settles","request":{"op":"subtitle_pick","viewer":["sv"],"audio":"he","original":"he","settled":true},"ok":{"outcome":"pending"}},
+  {"name":"subtitle_pick: a download without its language is refused","request":{"op":"subtitle_pick","language":"en","explicit":true,"external":[{"partial":true}]},"error":"invalid_request"},
+  {"name":"subtitle_pick: tracks that are not a list are refused","request":{"op":"subtitle_pick","embedded":{"language":"en"}},"error":"invalid_request"},
+  {"name":"title_state: a watched film reads its status, finished resume and reaction","request":{"op":"title_state","now":10000,"title":{"format":4,"kind":"title","title":{"type":"movie","id":550},"status":{"value":"watched","at":[5000,0,"a1b2c3d4e5f60718"]},"resume":{"value":1,"at":[5000,0,"a1b2c3d4e5f60718"],"viewing":0},"reaction":{"value":"love","at":[6000,0,"a1b2c3d4e5f60718"]},"watch":{"plays":{"0":5000},"cleared":null},"addedAt":1000}},"ok":{"addedAt":1000,"deleted":null,"dismissed":null,"episodesReset":null,"reaction":{"at":[6000,0,"a1b2c3d4e5f60718"],"value":"love"},"resume":{"at":[5000,0,"a1b2c3d4e5f60718"],"value":1,"viewing":0},"status":{"at":[5000,0,"a1b2c3d4e5f60718"],"value":"watched"},"watchedAt":null}},
+  {"name":"title_state: a film in progress keeps its resume point; a dismissal and a deletion read with their times","request":{"op":"title_state","now":10000,"title":{"format":4,"kind":"title","title":{"type":"movie","id":680},"status":{"value":"inProgress","at":[4000,0,"a1b2c3d4e5f60718"]},"resume":{"value":0.4,"at":[4000,0,"a1b2c3d4e5f60718"],"viewing":0,"seconds":2000},"dismissed":{"value":true,"at":[4500,0,"a1b2c3d4e5f60718"]},"deleted":{"value":true,"at":[4600,0,"a1b2c3d4e5f60718"]},"addedAt":3000}},"ok":{"addedAt":3000,"deleted":{"at":[4600,0,"a1b2c3d4e5f60718"],"value":true},"dismissed":{"at":[4500,0,"a1b2c3d4e5f60718"],"value":true},"episodesReset":null,"reaction":null,"resume":{"at":[4000,0,"a1b2c3d4e5f60718"],"seconds":2000,"value":0.4,"viewing":0},"status":{"at":[4000,0,"a1b2c3d4e5f60718"],"value":"inProgress"},"watchedAt":null}},
+  {"name":"title_state: a series reset reads as its stamp","request":{"op":"title_state","now":10000,"title":{"format":4,"kind":"title","title":{"type":"tv","id":1399},"status":{"value":"watched","at":[2000,0,"a1b2c3d4e5f60718"]},"episodesReset":[3000,0,"a1b2c3d4e5f60718"],"addedAt":1000}},"ok":{"addedAt":1000,"deleted":null,"dismissed":null,"episodesReset":[3000,0,"a1b2c3d4e5f60718"],"reaction":null,"resume":null,"status":{"at":[2000,0,"a1b2c3d4e5f60718"],"value":"watched"},"watchedAt":null}},
+  {"name":"title_state: a stamp more than a day ahead is read as timeless","request":{"op":"title_state","now":10000,"title":{"format":4,"kind":"title","title":{"type":"movie","id":551},"status":{"value":"watchlist","at":[172810000,0,"a1b2c3d4e5f60718"]},"addedAt":1000}},"ok":{"addedAt":1000,"deleted":null,"dismissed":null,"episodesReset":null,"reaction":null,"resume":null,"status":{"at":[0,0,""],"value":"watchlist"},"watchedAt":null}},
+  {"name":"title_state: a document that is no title is refused","request":{"op":"title_state","now":10000,"title":{"format":4,"kind":"title"}},"error":"identity"},
+  {"name":"lease: the holder within a minute sends under its epoch","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"a1b2c3d4e5f60718","epoch":3,"elapsed":30000}},"ok":{"action":"send","epoch":3}},
+  {"name":"lease: the holder past a minute renews","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"a1b2c3d4e5f60718","epoch":3,"elapsed":70000}},"ok":{"action":"renew","epoch":3}},
+  {"name":"lease: the holder at two minutes has lost it","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"a1b2c3d4e5f60718","epoch":3,"elapsed":120000}},"ok":{"action":"stop","reason":"expired"}},
+  {"name":"lease: the holder whose clock went backwards has lost it","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"a1b2c3d4e5f60718","epoch":3,"elapsed":1000,"clock_backwards":true}},"ok":{"action":"stop","reason":"expired"}},
+  {"name":"lease: another holder is watched before it is taken","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"b1b2c3d4e5f60718","epoch":3,"observed":599999}},"ok":{"action":"wait","reason":"observation"}},
+  {"name":"lease: another holder silent for ten minutes is taken past the greatest epoch seen","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"b1b2c3d4e5f60718","epoch":3,"observed":600000,"greatest_epoch":7}},"ok":{"action":"take","epoch":8}},
+  {"name":"lease: no holder in an old generation is taken at once","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"","epoch":3}},"ok":{"action":"take","epoch":4}},
+  {"name":"lease: no holder in a fresh generation is watched first","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"","epoch":0,"fresh_generation":true}},"ok":{"action":"wait","reason":"observation"}},
+  {"name":"lease: a generation change stops the holder","request":{"op":"lease","input":{"device":"a1b2c3d4e5f60718","holder":"a1b2c3d4e5f60718","epoch":3,"elapsed":1000,"generation_changed":true}},"ok":{"action":"stop","reason":"generation_changed"}},
+  {"name":"lease: the local placeholder device never holds it","request":{"op":"lease","input":{"device":"local","holder":"","epoch":0}},"error":"invalid_device"}
  ]
 }

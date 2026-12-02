@@ -110,11 +110,16 @@ test('managed sidecars survive cached re-selection and visibly replan to the fal
       });
     });
 
+    // A French title: TorBox names no audio track, so the automatic pick hears the original language.
     await page.goto(
-      `${ORIGIN}/test/player.html?playback=${encodeURIComponent('/den/config/playback')}`,
+      `${ORIGIN}/test/player.html?originalLanguage=fr&playback=${encodeURIComponent('/den/config/playback')}`,
     );
-    // The fixture's English preference exercises the production auto-pick before expiry.
-    await expect.poll(() => sidecarRequests).toEqual([`/den/_sidecar/${token}/1.vtt`]);
+    // The fixture's English preference exercises the production auto-pick before expiry. First play in a fresh
+    // browser waits on the dev server's unbundled modules and den-core's deferred module, which a loaded CI runner
+    // takes seconds to serve (`PRODUCTION_BUILD_SPECS`), so this waits as long as a navigation may, not the 5 s default.
+    await expect
+      .poll(() => sidecarRequests, { timeout: 30_000 })
+      .toEqual([`/den/_sidecar/${token}/1.vtt`]);
     await showsSubtitles(page, 'English');
     await expect(page.locator('video track')).toHaveAttribute('src', /^blob:/);
 

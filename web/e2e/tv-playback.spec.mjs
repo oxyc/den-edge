@@ -455,7 +455,7 @@ test('TV remote plays HLS, pauses, seeks, flushes progress and closes through Ba
 test('TV Skip Intro remains actionable after the ordinary transport hides', async ({ page }) => {
   await routePlayback(page, {
     skipSegments: {
-      intro: { start_ms: 0, end_ms: 55_000, confidence: 0.9 },
+      intro: { start_ms: 0, end_ms: 40_000, confidence: 0.9 },
     },
   });
   await page.goto(`${ORIGIN}/test/player.html?resume=12`);
@@ -468,13 +468,13 @@ test('TV Skip Intro remains actionable after the ordinary transport hides', asyn
   await skip.click();
   await expect
     .poll(() => video.evaluate((element) => element.currentTime))
-    .toBeGreaterThanOrEqual(54.5);
+    .toBeGreaterThanOrEqual(39.5);
   await expect(skip).toHaveCount(0);
 });
 
 test('TV auto-skip counts down on the Skip overlay and skips at its deadline', async ({ page }) => {
   await routePlayback(page, {
-    skipSegments: { intro: { start_ms: 0, end_ms: 55_000, confidence: 0.9 } },
+    skipSegments: { intro: { start_ms: 0, end_ms: 40_000, confidence: 0.9 } },
   });
   await page.goto(`${ORIGIN}/test/player.html?autoSkip`);
 
@@ -482,16 +482,16 @@ test('TV auto-skip counts down on the Skip overlay and skips at its deadline', a
   const countdown = page.locator('.tv-skip-overlay .auto-skip-in');
   await expect(countdown).toHaveText(/^Auto-skip in [1-8]s$/, { timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Skip Intro', exact: true })).toBeVisible();
-  expect(await video.evaluate((element) => element.currentTime)).toBeLessThan(55);
+  expect(await video.evaluate((element) => element.currentTime)).toBeLessThan(40);
   await expect
     .poll(() => video.evaluate((element) => element.currentTime), { timeout: 20_000 })
-    .toBeGreaterThanOrEqual(54.5);
+    .toBeGreaterThanOrEqual(39.5);
   await expect(countdown).toHaveCount(0);
 });
 
 test('TV remote Play/Pause cancels a pending auto-skip and leaves Skip Intro', async ({ page }) => {
   await routePlayback(page, {
-    skipSegments: { intro: { start_ms: 0, end_ms: 55_000, confidence: 0.9 } },
+    skipSegments: { intro: { start_ms: 0, end_ms: 40_000, confidence: 0.9 } },
   });
   await page.goto(`${ORIGIN}/test/player.html?autoSkip`);
 
@@ -509,12 +509,12 @@ test('TV remote Play/Pause cancels a pending auto-skip and leaves Skip Intro', a
   await expect
     .poll(() => video.evaluate((element) => element.currentTime), { timeout: 20_000 })
     .toBeGreaterThan(10);
-  expect(await video.evaluate((element) => element.currentTime)).toBeLessThan(55);
+  expect(await video.evaluate((element) => element.currentTime)).toBeLessThan(40);
   await expect(countdown).toHaveCount(0);
   await skip.click();
   await expect
     .poll(() => video.evaluate((element) => element.currentTime))
-    .toBeGreaterThanOrEqual(54.5);
+    .toBeGreaterThanOrEqual(39.5);
 });
 
 test('TV Back closes cleanly while a playback session is still loading', async ({ page }) => {

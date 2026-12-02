@@ -128,6 +128,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Atlas couldn’t check this title for this profile.':
     'Atlas kunde inte kontrollera den här titeln för den här profilen.',
   'Art House': 'Konsthus',
+  'Ask Owner': 'Fråga ägaren',
+  'this title': 'den här titeln',
   'Assassin & Hitman': 'Lönnmördare',
   Assault: 'Överfall',
   Assistants: 'Assistenter',
@@ -727,6 +729,10 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'One source': 'En källa',
   'Only Owner can change this profile’s age limit and unrated-title policy.':
     'Endast ägaren kan ändra den här profilens åldersgräns och policy för oklassificerad titel.',
+  'Only cinema recordings so far': 'Än så länge finns bara biografinspelningar',
+  'Camera and telesync copies have poor picture and sound. You can wait for a proper release or play the best one now.':
+    'Kamera- och telesynkkopior har dålig bild och dåligt ljud. Du kan vänta på en riktig utgåva eller spela den bästa nu.',
+  'Play anyway': 'Spela ändå',
   'Open Den': 'Öppna Den',
   'Open a recovery code in Den on a phone or computer, then link this TV with the QR or code above.':
     'Öppna en återställningskod i Den på en telefon eller dator och länka sedan den här TV:n med QR-koden eller koden ovan.',
@@ -1034,6 +1040,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Start empty': 'Börja tom',
   'Start with an empty library…': 'Börja med ett tomt bibliotek...',
   Stay: 'Stanna',
+  'Still watching?': 'Tittar du fortfarande?',
   'Stays on this browser · activity erased when you switch profiles':
     'Blir kvar i den här webbläsaren · aktivitet raderas när du byter profil',
   Stop: 'Sluta',
@@ -1458,4 +1465,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'TorBox stopped—refreshing…': 'TorBox stannade – uppdaterar…',
   'Trying TorBox without Den subtitles…': 'Provar TorBox utan Den undertexter…',
   'Trying Den Remux…': 'Provar Den Remux…',
+  Follow: 'Följ',
+  Unfollow: 'Sluta följa',
+  'From titles you follow': 'Från titlar du följer',
 };
