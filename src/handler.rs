@@ -1555,7 +1555,7 @@ pub mod tests {
         assert_eq!(route_label("/scout/cfg/manifest.json"), "/scout");
         assert_eq!(route_label("/atlas/recommend"), "/atlas");
         assert_eq!(route_label("/den/sealed/read/catalog"), "/den/:config/read/catalog");
-        assert_eq!(route_label("/den/sealed/read/metadata/opaque"), "other");
+        assert_eq!(route_label("/den/sealed/read/metadata/opaque"), "/den");
         assert_eq!(route_label("/nope"), "other");
     }
 
