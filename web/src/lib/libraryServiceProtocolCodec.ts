@@ -33,6 +33,7 @@ import {
   type RatingSource,
   type RetainedBillboard,
   type RetainedBillboardScope,
+  type SettingsView,
   type RetainedBillboardTitle,
   type RetainedServices,
   type ServiceRef,
@@ -131,7 +132,7 @@ const updatesView = (value: unknown): value is Record<string, 'read' | 'dismisse
     ([id, mark]) => updateId(id) && (mark === 'read' || mark === 'dismissed'),
   );
 
-const addonStateView = (value: unknown): boolean => {
+const addonStateView = (value: unknown): value is NonNullable<SettingsView['addonState']> => {
   if (
     !record(value) ||
     !exact(value, ',saved,progress,') ||
