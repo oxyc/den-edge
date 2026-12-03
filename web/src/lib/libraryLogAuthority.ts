@@ -159,6 +159,8 @@ import {
   type TitleRow,
   type Stamped,
 } from './wire';
+import { contentIdentityKey, videoIdentityKey } from './addonContent';
+import { ADDON_STATE_ROW } from './addonState';
 
 type Delivery = 'synced' | 'queued' | 'local';
 
@@ -695,6 +697,10 @@ export class LibraryLogAuthority {
         return this.#markUpdates(command.ids, command.mark);
       case 'progress.record':
         return this.#progress(command);
+      case 'addon-state.saved.set':
+        return this.#setAddonSaved(command);
+      case 'addon-state.progress.record':
+        return this.#recordAddonProgress(command);
       case 'preferences.patch':
         return this.#patchPreferences(command.patch);
       case 'preferences.seed':
@@ -1675,7 +1681,7 @@ export class LibraryLogAuthority {
     // A profile-aware household holds no preferences (profiles-v1 §6): any `set:prefs` an older one still carries is a
     // stale seed, never drawn, so no frame is painted from it while the profile's own library opens.
     const profileAware = this.#log.wireMinimum >= 5 || this.#log.profileDirectory() !== null;
-    const rows = ['prefs', FOLLOWS_ROW, UPDATES_ROW].flatMap(
+    const rows = ['prefs', FOLLOWS_ROW, UPDATES_ROW, ADDON_STATE_ROW].flatMap(
       (name) => this.#log.settings(name) ?? [],
     );
     const selected = selectedSettingsView(rows, profileAware)!;
@@ -2696,6 +2702,45 @@ export class LibraryLogAuthority {
     for (const id of changed) values[id] = { value: { string: mark }, at };
     return this.#writeRow(
       { ...(base ?? { kind: 'set' as const, schema: 2, name: UPDATES_ROW }), values },
+      [{ kind: 'settings' }],
+    );
+  }
+
+  #setAddonSaved(
+    command: Extract<LibraryCommand, { kind: 'addon-state.saved.set' }>,
+  ): Promise<LibraryAuthorityCommandResult> {
+    return this.#patchSettings(
+      ADDON_STATE_ROW,
+      {
+        [contentIdentityKey(command.content)]: {
+          string: JSON.stringify({
+            kind: 'saved',
+            content: command.content,
+            saved: command.saved,
+            updatedAt: command.observedAt,
+          }),
+        },
+      },
+      [{ kind: 'settings' }],
+    );
+  }
+
+  #recordAddonProgress(
+    command: Extract<LibraryCommand, { kind: 'addon-state.progress.record' }>,
+  ): Promise<LibraryAuthorityCommandResult> {
+    return this.#patchSettings(
+      ADDON_STATE_ROW,
+      {
+        [videoIdentityKey(command.video)]: {
+          string: JSON.stringify({
+            kind: 'progress',
+            video: command.video,
+            fraction: command.fraction,
+            seconds: command.seconds,
+            updatedAt: command.observedAt,
+          }),
+        },
+      },
       [{ kind: 'settings' }],
     );
   }

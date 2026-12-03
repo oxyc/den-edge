@@ -108,6 +108,7 @@ describe('findScout', () => {
       install: install.replace('/manifest.json', ''),
       base: '/den/sealed-cfg',
       playback: '/den/sealed-cfg/playback',
+      read: '/den/sealed-cfg/read',
     });
     expect(asked.map(([url]) => url)).toEqual([
       '/den/sealed-cfg/manifest.json',
@@ -132,6 +133,7 @@ describe('findScout', () => {
       expect(await findScout([install], ROUTES, fetchImpl)).toEqual({
         install: install.replace('/manifest.json', ''),
         base: '/den/sealed-cfg',
+        read: '/den/sealed-cfg/read',
       });
     }
   });
@@ -169,6 +171,7 @@ describe('findScout', () => {
     expect(await findScout([install], ROUTES, fetchImpl)).toEqual({
       install: install.replace('/manifest.json', ''),
       base: '/den/sealed-cfg',
+      read: '/den/sealed-cfg/read',
     });
   });
 

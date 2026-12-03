@@ -69,6 +69,12 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'La reproducción usa el TorBox compartido. Añade el tuyo para una transmisión directa y más rápida.',
   'Add-ons can see what you browse and choose what plays. An Apple TV may ask you to approve a new one.':
     'Los complementos pueden ver lo que navegas y elegir lo que se reproduce. Un Apple TV puede pedirle que apruebe uno nuevo.',
+  'Addon catalogs': 'Catálogos de complementos',
+  Apply: 'Aplicar',
+  'No titles in this catalog.': 'No hay títulos en este catálogo.',
+  Videos: 'Videos',
+  Live: 'En vivo',
+  'This HLS stream could not be played.': 'No se pudo reproducir esta transmisión HLS.',
   Addiction: 'adicción',
   Advanced: 'Avanzado',
   Adventure: 'Aventura',

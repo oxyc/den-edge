@@ -554,5 +554,9 @@ if (process.argv.includes('--capture')) {
   // the coordinator's Kid branch of the existing approval write) measured 138,501 with den#477 (+282). The PIN dialog
   // and writer are already in this graph; the write must stay with the coordinator that owns the session. Allow the
   // next 128-byte boundary.
-  if (coreTotalDelta > 138624) throw new Error('Browser total JS/CSS budget exceeded');
+  // Generic addon browsing and playback (#1506) measured 147,866 on main at db3e56a3 (+9,242 over the preceding
+  // ceiling): the configured catalog shelves and filters, generic metadata/detail route, source/subtitle selection,
+  // progress and saved-state identity, and the browser/TV player transport. The screens and HLS decoder stay lazy;
+  // the shared route and client protocol remain provider-neutral. Allow the next 128-byte boundary, retaining 102.
+  if (coreTotalDelta > 147968) throw new Error('Browser total JS/CSS budget exceeded');
 }

@@ -9,6 +9,7 @@
 // `/connect` is the assistant connector's consent page (`ConnectDialog`), shown over Home.
 
 import type { MediaType } from './library';
+import { addonContentHref, validAddonIdentity, type ContentIdentity } from './addonContent';
 
 export type Route =
   | { page: 'library' }
@@ -19,6 +20,7 @@ export type Route =
   /** What the household has asked the debrid to fetch, from any device (den-spec library-v4 §17). */
   | { page: 'downloads' }
   | { page: 'settings' }
+  | { page: 'addon'; identity: ContentIdentity; videoId?: string }
   | ({ page: 'search'; query: string } & Explore)
   | ({ page: 'people' } & PeopleView)
   /**
@@ -160,7 +162,25 @@ export function parseRoute(url: string): Route {
   } catch {
     return { page: 'library' };
   }
-  const [, first, second] = path.split('/');
+  const segments = path.split('/');
+  const [, first, second, third, fourth] = segments;
+  if (segments.length === 5 && first === 'addon' && second && third && fourth) {
+    try {
+      const identity = {
+        namespace: decodeURIComponent(second),
+        type: decodeURIComponent(third),
+        id: decodeURIComponent(fourth),
+      };
+      const videoId = params.get('video') ?? '';
+      if (
+        validAddonIdentity(identity) &&
+        (!videoId || new TextEncoder().encode(videoId).length <= 512)
+      )
+        return { page: 'addon', identity, ...(videoId ? { videoId } : {}) };
+    } catch {
+      return { page: 'library' };
+    }
+  }
   if (first === 'search') {
     const type = params.get('type');
     const chips = [...new Set((params.get('c') ?? '').split(',').filter((id) => FACET.test(id)))];
@@ -235,6 +255,11 @@ export function routePath(route: Route): string {
       return peopleHref(route);
     case 'title':
       return titleHref(route);
+    case 'addon':
+      return addonContentHref(
+        route.identity,
+        route.videoId ? { content: route.identity, id: route.videoId } : undefined,
+      );
     case 'person':
       return `/person/${route.id}`;
     case 'service':

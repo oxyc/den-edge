@@ -13,8 +13,9 @@
  * the deferred policy module out of the page realm. Version 15 binds an Owner PIN mutation to the exact current
  * PIN observed by the authority and exposes whether that PIN may be removed from the current profile topology.
  * Version 16 adds the `refused-start` session status: den-edge holds no log for this library and won't start one.
+ * Version 17 carries namespaced addon saved/progress state through the profile library authority.
  */
-export const LIBRARY_SERVICE_PROTOCOL = 16 as const;
+export const LIBRARY_SERVICE_PROTOCOL = 17 as const;
 
 /** Memory-safety limits for one decoded wire message, not limits on what a library may contain. */
 export const LIBRARY_SERVICE_WIRE_LIMITS = {
@@ -37,6 +38,7 @@ export const LIBRARY_SERVICE_WIRE_LIMITS = {
   /** follows-v1 §1: the follows a view carries, and the marks (the row's own cap). */
   follows: 2_000,
   updates: 2_000,
+  addonState: 10_000,
 } as const;
 
 export type LibraryServiceProtocol = typeof LIBRARY_SERVICE_PROTOCOL;
@@ -52,6 +54,17 @@ export type MediaServerKind = 'jellyfin' | 'plex';
 export interface TitleRef {
   type: MediaType;
   id: number;
+}
+
+export interface AddonContentRef {
+  namespace: string;
+  type: string;
+  id: string;
+}
+
+export interface AddonVideoRef {
+  content: AddonContentRef;
+  id: string;
 }
 
 /** TMDB display fields returned only for the library's bounded naming pass. */
@@ -281,6 +294,14 @@ export type LibraryCommand =
       fraction: number;
       seconds: number;
       playing?: boolean;
+      observedAt: number;
+    }
+  | { kind: 'addon-state.saved.set'; content: AddonContentRef; saved: boolean; observedAt: number }
+  | {
+      kind: 'addon-state.progress.record';
+      video: AddonVideoRef;
+      fraction: number;
+      seconds: number;
       observedAt: number;
     }
   | { kind: 'preferences.patch'; patch: LibraryPreferencesPatch }
@@ -558,6 +579,13 @@ export interface SettingsView {
   follows?: Record<string, number>;
   /** The profile's read and dismissed updates, by event id (follows-v1 §1). */
   updates?: Record<string, 'read' | 'dismissed'>;
+  addonState?: {
+    saved: Record<string, { content: AddonContentRef; saved: boolean; updatedAt: number }>;
+    progress: Record<
+      string,
+      { video: AddonVideoRef; fraction: number; seconds: number; updatedAt: number }
+    >;
+  };
 }
 
 export interface AssistantNeeds {

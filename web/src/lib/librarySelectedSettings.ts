@@ -21,6 +21,7 @@ import {
   PROFILE_SERVICE_LIMIT,
   PROFILE_WARNING_CATEGORIES,
 } from './profilePreferenceSchema';
+import { ADDON_STATE_ROW, syncedAddonState } from './addonState';
 
 const uniqueSorted = <T>(values: Iterable<T>, compare?: (a: T, b: T) => number): T[] =>
   [...new Set(values)].sort(compare);
@@ -43,6 +44,7 @@ export function selectedSettingsView(
   )
     return null;
   const stored = readSyncedPrefs(profileAware ? undefined : byName.get('prefs'));
+  const addonState = syncedAddonState(byName.get(ADDON_STATE_ROW));
   const services = [
     ...new Map(
       stored.services
@@ -96,6 +98,9 @@ export function selectedSettingsView(
         LIBRARY_SERVICE_WIRE_LIMITS.updates,
       ),
     ),
+    ...(Object.keys(addonState.saved).length || Object.keys(addonState.progress).length
+      ? { addonState }
+      : {}),
   };
 }
 

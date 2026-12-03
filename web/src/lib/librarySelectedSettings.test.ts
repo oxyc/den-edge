@@ -6,6 +6,8 @@ import {
   selectedSettingsView,
 } from './librarySelectedSettings';
 import type { SettingsRow, Stamp } from './wire';
+import { contentIdentityKey, videoIdentityKey } from './addonContent';
+import { ADDON_STATE_ROW } from './addonState';
 
 const stamp = (): Stamp => [1, 0, 'device'];
 const setting = (name: string, values: SettingsRow['values']): SettingsRow => ({
@@ -52,5 +54,47 @@ describe('selected library settings', () => {
     });
     expect(selectedSettingsView([prefs, grants])).toBeNull();
     expect(selectedSettingsView([prefs], true)?.preferences.audioLanguage).toBeUndefined();
+  });
+
+  it('projects namespaced addon saved and progress identities without provider mapping', () => {
+    const content = {
+      namespace: 'addon:0123456789abcdef0123456789abcdef',
+      type: 'course',
+      id: 'lesson:uno/dos',
+    };
+    const video = { content, id: 'chapter:2' };
+    const row = setting(ADDON_STATE_ROW, {
+      [contentIdentityKey(content)]: {
+        value: {
+          string: JSON.stringify({
+            kind: 'saved',
+            content,
+            saved: true,
+            updatedAt: 100,
+          }),
+        },
+        at: stamp(),
+      },
+      [videoIdentityKey(video)]: {
+        value: {
+          string: JSON.stringify({
+            kind: 'progress',
+            video,
+            fraction: 0.4,
+            seconds: 120,
+            updatedAt: 101,
+          }),
+        },
+        at: stamp(),
+      },
+    });
+    expect(selectedSettingsView([row])?.addonState).toEqual({
+      saved: {
+        [contentIdentityKey(content)]: { content, saved: true, updatedAt: 100 },
+      },
+      progress: {
+        [videoIdentityKey(video)]: { video, fraction: 0.4, seconds: 120, updatedAt: 101 },
+      },
+    });
   });
 });

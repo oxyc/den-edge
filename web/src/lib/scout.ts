@@ -17,6 +17,8 @@ export interface Addon {
   base: string;
   /** Hearth's unified playback operation, discovered live for this browser session. */
   playback?: string;
+  /** Hearth's provider-neutral configured-addon read projection. */
+  read?: string;
 }
 
 export const SCOUT = { name: 'scout', id: 'com.den.scout', path: '/scout' };
@@ -207,9 +209,11 @@ export async function findScout(
     const addon = place(url, routes, DEN);
     if (!addon) continue;
     if (!(await readManifest(`${addon.base}${MANIFEST}`, DEN_IDS, fetchImpl))) continue;
-    return (await hasPlayback(addon.base, fetchImpl))
-      ? { ...addon, playback: `${addon.base}/playback` }
-      : addon;
+    return {
+      ...addon,
+      read: `${addon.base}/read`,
+      ...((await hasPlayback(addon.base, fetchImpl)) ? { playback: `${addon.base}/playback` } : {}),
+    };
   }
   return null;
 }

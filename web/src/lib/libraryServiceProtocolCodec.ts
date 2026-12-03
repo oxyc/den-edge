@@ -33,6 +33,7 @@ import {
   type RatingSource,
   type RetainedBillboard,
   type RetainedBillboardScope,
+  type SettingsView,
   type RetainedBillboardTitle,
   type RetainedServices,
   type ServiceRef,
@@ -40,6 +41,12 @@ import {
   type Standing,
   type TitleRef,
 } from './libraryServiceProtocol';
+import {
+  contentIdentityKey,
+  validAddonIdentity,
+  validVideoIdentity,
+  videoIdentityKey,
+} from './addonContent';
 import {
   acceptsProfilePreference,
   PROFILE_GENRE_LIMIT,
@@ -124,6 +131,46 @@ const updatesView = (value: unknown): value is Record<string, 'read' | 'dismisse
   Object.entries(value).every(
     ([id, mark]) => updateId(id) && (mark === 'read' || mark === 'dismissed'),
   );
+
+const addonStateView = (value: unknown): value is NonNullable<SettingsView['addonState']> => {
+  if (
+    !record(value) ||
+    !exact(value, ',saved,progress,') ||
+    !record(value.saved) ||
+    !record(value.progress)
+  )
+    return false;
+  if (
+    Object.keys(value.saved).length > LIBRARY_SERVICE_WIRE_LIMITS.addonState ||
+    Object.keys(value.progress).length > LIBRARY_SERVICE_WIRE_LIMITS.addonState
+  )
+    return false;
+  return (
+    Object.entries(value.saved).every(
+      ([key, entry]) =>
+        record(entry) &&
+        exact(entry, ',content,saved,updatedAt,') &&
+        validAddonIdentity(entry.content) &&
+        key === contentIdentityKey(entry.content) &&
+        bool(entry.saved) &&
+        integer(entry.updatedAt),
+    ) &&
+    Object.entries(value.progress).every(
+      ([key, entry]) =>
+        record(entry) &&
+        exact(entry, ',video,fraction,seconds,updatedAt,') &&
+        validVideoIdentity(entry.video) &&
+        validAddonIdentity(entry.video.content) &&
+        key === videoIdentityKey(entry.video) &&
+        finite(entry.fraction) &&
+        entry.fraction >= 0 &&
+        entry.fraction <= 1 &&
+        finite(entry.seconds) &&
+        entry.seconds >= 0 &&
+        integer(entry.updatedAt),
+    )
+  );
+};
 
 export function isLibraryMetadataTitle(value: unknown): value is LibraryMetadataTitle {
   return (
@@ -672,6 +719,25 @@ function command(value: unknown): value is LibraryCommand {
         finite(value.seconds) &&
         value.seconds >= 0 &&
         optional(value.playing, bool) &&
+        integer(value.observedAt)
+      );
+    case 'addon-state.saved.set':
+      return (
+        exact(value, ',kind,content,saved,observedAt,') &&
+        validAddonIdentity(value.content) &&
+        bool(value.saved) &&
+        integer(value.observedAt)
+      );
+    case 'addon-state.progress.record':
+      return (
+        exact(value, ',kind,video,fraction,seconds,observedAt,') &&
+        validVideoIdentity(value.video) &&
+        validAddonIdentity(value.video.content) &&
+        finite(value.fraction) &&
+        value.fraction >= 0 &&
+        value.fraction <= 1 &&
+        finite(value.seconds) &&
+        value.seconds >= 0 &&
         integer(value.observedAt)
       );
     case 'preferences.patch':
@@ -1823,14 +1889,15 @@ function selectionValue(value: unknown): value is LibrarySelectionValue {
       );
     case 'settings':
       return (
-        exact(value, ',kind,preferences,assistant,follows,updates,') &&
+        exact(value, ',kind,preferences,assistant,follows,updates,addonState,') &&
         preferencesView(value.preferences) &&
         record(value.assistant) &&
         exact(value.assistant, ',write,read,') &&
         bool(value.assistant.write) &&
         bool(value.assistant.read) &&
         optional(value.follows, followsView) &&
-        optional(value.updates, updatesView)
+        optional(value.updates, updatesView) &&
+        optional(value.addonState, addonStateView)
       );
     case 'devices':
       return devicesView(value);

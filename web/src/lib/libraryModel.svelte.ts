@@ -3,6 +3,8 @@ import { LIBRARY_SERVICE_WIRE_LIMITS } from './libraryServiceProtocol';
 import type { SeenEpisode } from './history';
 import type {
   AssistantConnection,
+  AddonContentRef,
+  AddonVideoRef,
   ConnectionsView,
   ContinueView,
   DevicesView,
@@ -540,6 +542,31 @@ export class LibraryModel {
         title: wireTitleRef(progress.title),
         ...(progress.episode ? { episode: wireEpisodeRef(progress.episode) } : {}),
       },
+      operationId,
+    );
+  }
+
+  setAddonContentSaved(
+    content: AddonContentRef,
+    saved: boolean,
+    observedAt = Date.now(),
+    operationId?: string,
+  ): Promise<LibraryServiceCommandResult> {
+    return this.#command(
+      { kind: 'addon-state.saved.set', content, saved, observedAt },
+      operationId,
+    );
+  }
+
+  recordAddonProgress(
+    video: AddonVideoRef,
+    fraction: number,
+    seconds: number,
+    observedAt = Date.now(),
+    operationId?: string,
+  ): Promise<LibraryServiceCommandResult> {
+    return this.#command(
+      { kind: 'addon-state.progress.record', video, fraction, seconds, observedAt },
       operationId,
     );
   }
