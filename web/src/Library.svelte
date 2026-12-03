@@ -994,11 +994,12 @@
     // Asked once the session has found its atlas: before that the worker has nowhere to ask.
     if (!active || !atlas || !ids.length) return;
     const store = untrack(() => airings);
-    void store.follow(ids.map((tmdb) => ({ tmdb })));
-    const timer = setInterval(() => {
-      airingTick++;
-      void store.follow(ids.map((tmdb) => ({ tmdb })));
-    }, 5 * 60_000);
+    // Advance after the refresh even when its value is unchanged: a profile transition can give this store the dates
+    // before the active library's shapes settle, and that authority still needs one observation after the refresh.
+    const refresh = () =>
+      void store.follow(ids.map((tmdb) => ({ tmdb }))).finally(() => airingTick++);
+    refresh();
+    const timer = setInterval(refresh, 5 * 60_000);
     return () => clearInterval(timer);
   });
   /** Each followed series' episode out within den-core's window, whatever the viewer's standing on it. */
