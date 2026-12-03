@@ -354,7 +354,7 @@ export async function completeAddonJourney(
   );
   await saved.click();
   await savedBatch;
-  await expect(saved).toHaveText('Saved');
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({
     timeout: 30_000,
