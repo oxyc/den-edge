@@ -19,5 +19,6 @@ test('packaged supported Samsung browses and plays generic addon content across 
     service: SERVICE,
     cors: true,
   });
+  await page.route(`${E2E_ORIGIN}/package/**`, (route) => route.continue());
   await completeAddonJourney(page, edge, routed, ENTRY, { remote: true });
 });
