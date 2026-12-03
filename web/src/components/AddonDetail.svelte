@@ -1,0 +1,316 @@
+<script lang="ts">
+  import {
+    savedAddonContent,
+    setAddonContentSaved,
+  } from '../lib/addonState';
+  import {
+    contentIdentityKey,
+    addonContentHref,
+    type AddonMetadata,
+    type AddonReadClient,
+    type AddonVideo,
+    type ContentIdentity,
+    type SourceAnswer,
+    type SubtitleTrack,
+  } from '../lib/addonContent';
+  import type { Immutable, LibraryModel } from '../lib/libraryModel.svelte';
+  import type { SettingsView } from '../lib/libraryServiceProtocol';
+  import { named } from '../lib/pageTitle';
+  import { nameTab } from '../lib/tabName.svelte';
+  import AddonPlayer from './AddonPlayer.svelte';
+
+  let {
+    client,
+    identity,
+    requestedVideoId,
+    playback,
+    locale,
+    stateScope,
+    model,
+    addonState,
+    active,
+  }: {
+    client: AddonReadClient;
+    identity: ContentIdentity;
+    requestedVideoId?: string;
+    playback?: string;
+    locale: string;
+    stateScope: string | null;
+    model: LibraryModel | null;
+    addonState?: Immutable<NonNullable<SettingsView['addonState']>>;
+    active: boolean;
+  } = $props();
+
+  let metadata = $state.raw<AddonMetadata>();
+  let failure = $state<string>();
+  let saved = $state(false);
+  let player = $state.raw<{
+    video: AddonVideo;
+    answer: SourceAnswer;
+    subtitles: SubtitleTrack[];
+  }>();
+  let opening = $state(false);
+
+  $effect(() => {
+    const content = identity;
+    saved = model
+      ? (addonState?.saved[contentIdentityKey(content)]?.saved ?? false)
+      : savedAddonContent(stateScope, content);
+  });
+
+  $effect(() => {
+    const content = identity;
+    metadata = undefined;
+    failure = undefined;
+    player = undefined;
+    const request = new AbortController();
+    void client.metadata(content, request.signal).then(
+      (value) => {
+        if (!request.signal.aborted) metadata = value;
+      },
+      () => {
+        if (!request.signal.aborted) failure = 'This addon title is unavailable.';
+      },
+    );
+    return () => request.abort();
+  });
+
+  const orderedVideos = $derived.by(() => {
+    const videos = metadata?.videos ?? [];
+    if (!requestedVideoId) return videos;
+    const selected = videos.find((video) => video.identity.id === requestedVideoId);
+    return selected ? [selected, ...videos.filter((video) => video !== selected)] : videos;
+  });
+  nameTab(() => (active && metadata?.name ? named(metadata.name) : null));
+
+  const description = $derived(
+    typeof metadata?.facts?.description === 'string' ? metadata.facts.description : undefined,
+  );
+  const fact = (name: string): string | undefined => {
+    const value = metadata?.facts?.[name];
+    return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+  };
+
+  function toggleSaved() {
+    saved = !saved;
+    if (!model) {
+      setAddonContentSaved(stateScope, identity, saved);
+      return;
+    }
+    const next = saved;
+    void model.setAddonContentSaved(identity, next).catch(() => {
+      if (saved === next) saved = !next;
+      failure = 'Couldn’t save this addon title.';
+    });
+  }
+
+  async function open(video: AddonVideo) {
+    if (!playback) {
+      failure = 'Playback is unavailable on this Den.';
+      return;
+    }
+    opening = true;
+    failure = undefined;
+    const [sources, subtitles] = await Promise.allSettled([
+      client.sources(video.identity),
+      client.subtitles(video.identity),
+    ]);
+    opening = false;
+    const inline = video.sources
+      ? {
+          sources: video.sources,
+          externalActions: video.externalActions ?? [],
+          contentRef: video.contentRef,
+        }
+      : undefined;
+    const answer = sources.status === 'fulfilled' ? sources.value : inline;
+    if (!answer) {
+      failure = 'Sources are unavailable for this video.';
+      return;
+    }
+    player = {
+      video,
+      answer,
+      subtitles: subtitles.status === 'fulfilled' ? subtitles.value.tracks : [],
+    };
+  }
+</script>
+
+{#if failure && !metadata}
+  <section class="failure" role="alert">
+    <h1>Couldn’t open this addon title</h1>
+    <p>{failure}</p>
+  </section>
+{:else if !metadata}
+  <div class="loading" data-route-loading>Loading addon title…</div>
+{:else}
+  <article
+    class="detail"
+    style:--addon-background={metadata.artwork?.background
+      ? `url(${JSON.stringify(metadata.artwork.background)})`
+      : 'none'}
+  >
+    <div class="wash"></div>
+    <div class="content">
+      {#if metadata.artwork?.poster}<img class="poster" src={metadata.artwork.poster} alt="" />{/if}
+      <div class="copy">
+        <p class="addon-type">Addon · {identity.type}</p>
+        <h1>{metadata.name}</h1>
+        <p class="facts">
+          {[fact('releaseInfo'), fact('runtime'), fact('country'), fact('language')]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+        {#if description}<p class="overview">{description}</p>{/if}
+        <div class="actions">
+          <button type="button" onclick={toggleSaved}>{saved ? 'Saved' : 'Save'}</button>
+          {#each metadata.links ?? [] as link}
+            {#if link.action.kind === 'external'}
+              <a href={link.action.url} target="_blank" rel="noreferrer">{link.label}</a>
+            {:else if link.action.kind === 'content'}
+              <a href={addonContentHref(link.action.identity, link.action.video)}>{link.label}</a>
+            {:else}
+              <span class="catalog-action" title="Open this catalog from its addon shelf">{link.label}</span>
+            {/if}
+          {/each}
+        </div>
+        {#if failure}<p class="inline-failure" role="alert">{failure}</p>{/if}
+      </div>
+    </div>
+
+    <section class="videos" aria-labelledby="addon-videos-heading">
+      <h2 id="addon-videos-heading">Videos</h2>
+      {#if orderedVideos.length}
+        <div class="video-list">
+          {#each orderedVideos as video (video.identity.id)}
+            <button type="button" disabled={opening} onclick={() => void open(video)}>
+              {#if video.thumbnail}<img src={video.thumbnail} alt="" />{/if}
+              <span>
+                <strong>{video.title ?? video.identity.id}</strong>
+                <small>
+                  {video.behavior?.isLive
+                    ? 'Live'
+                    : video.season !== undefined && video.episode !== undefined
+                      ? `Season ${video.season}, episode ${video.episode}`
+                      : video.released ?? ''}
+                </small>
+              </span>
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <p>This addon did not provide a playable video entry.</p>
+      {/if}
+    </section>
+  </article>
+{/if}
+
+{#if player && playback}
+  <AddonPlayer
+    {playback}
+    video={player.video}
+    answer={player.answer}
+    resourceSubtitles={player.subtitles}
+    {locale}
+    {stateScope}
+    {model}
+    {addonState}
+    onclose={() => (player = undefined)}
+  />
+{/if}
+
+<style>
+  .detail {
+    background-image: linear-gradient(90deg, #090909 15%, rgb(9 9 9 / 55%), #090909),
+      var(--addon-background);
+    background-position: center top;
+    background-size: cover;
+    min-height: 100vh;
+    padding: clamp(5rem, 10vh, 9rem) var(--page-padding, 5vw) 4rem;
+  }
+  .content {
+    align-items: end;
+    display: flex;
+    gap: clamp(1.25rem, 3vw, 3rem);
+    max-width: 70rem;
+  }
+  .poster {
+    border-radius: 0.5rem;
+    max-width: min(24vw, 15rem);
+  }
+  h1 {
+    font-size: clamp(2rem, 5vw, 4.5rem);
+    margin: 0.2rem 0;
+  }
+  .addon-type,
+  .facts,
+  small {
+    color: #bbb;
+  }
+  .overview {
+    font-size: 1.05rem;
+    line-height: 1.5;
+    max-width: 50rem;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+  }
+  button,
+  a,
+  .catalog-action {
+    background: #efefef;
+    border: 0;
+    border-radius: 0.35rem;
+    color: #111;
+    display: inline-block;
+    padding: 0.7rem 1rem;
+    text-decoration: none;
+  }
+  .catalog-action {
+    background: #444;
+    color: #ddd;
+  }
+  .videos {
+    margin-top: 3rem;
+  }
+  .video-list {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  }
+  .video-list button {
+    align-items: center;
+    background: rgb(35 35 35 / 92%);
+    color: white;
+    display: flex;
+    gap: 0.8rem;
+    text-align: left;
+  }
+  .video-list img {
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    width: 7rem;
+  }
+  .video-list span {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .loading,
+  .failure {
+    padding: 8rem var(--page-padding, 5vw);
+  }
+  .inline-failure,
+  .failure {
+    color: #ffb8b8;
+  }
+  @media (max-width: 42rem) {
+    .content {
+      align-items: start;
+    }
+    .poster {
+      display: none;
+    }
+  }
+</style>

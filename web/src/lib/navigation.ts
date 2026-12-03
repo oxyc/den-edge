@@ -7,17 +7,22 @@ export const routeKey = (route: Route): string =>
       ? `person/${route.id}`
       : route.page === 'service'
         ? `service/${route.id}/${route.country}`
-        : route.page;
+        : route.page === 'addon'
+          ? routePath(route)
+          : route.page;
 
 /**
- * How many title, person and service pages stay mounted besides the one on screen, nearest in history first. Each is
- * a whole live page plus its frozen copy for swipes (`pageSnapshot.ts`), so a long session of Home → title → Home →
- * title kept every one of them until it reloaded.
+ * How many title, person, service and addon-detail pages stay mounted besides the one on screen, nearest in history
+ * first. Each is a whole live page plus its frozen copy for swipes (`pageSnapshot.ts`), so a long session of Home →
+ * title → Home → title kept every one of them until it reloaded.
  */
 export const KEPT_DETAILS = 2;
 
 const isDetail = (route: Route) =>
-  route.page === 'title' || route.page === 'person' || route.page === 'service';
+  route.page === 'title' ||
+  route.page === 'person' ||
+  route.page === 'service' ||
+  route.page === 'addon';
 
 /** History's page keys, nearest to `position` first, and Back's side first at an equal distance. */
 export function nearest(

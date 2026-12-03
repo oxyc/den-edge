@@ -1736,6 +1736,7 @@ pub fn allowed(addon: &str, method: &Method, rest: &str) -> bool {
     match addon {
         "den" => {
             let playback = crate::handler::den_playback_route(&format!("/den/guest{rest}"));
+            let read_resource = crate::handler::den_read_route(&format!("/den/guest{rest}"));
             (read && matches!(rest, "/configure" | "/configure/" | "/config-key" | "/manifest.json"))
                 || matches!(
                     (playback, method),
@@ -1746,6 +1747,7 @@ pub fn allowed(addon: &str, method: &Method, rest: &str) -> bool {
                         | (Some("/den/:config/playback/sessions/:id/:action"), &Method::POST)
                         | (Some("/den/:config/playback/sessions/:id/tracks"), &Method::PUT)
                 )
+                || (read_resource.is_some() && *method == Method::POST)
                 || (*method == Method::POST && matches!(rest, "/availability" | "/validate"))
                 || (read
                     && (under("/stream")
@@ -2752,6 +2754,11 @@ mod tests {
         assert!(allowed("den", &post, "/playback/sessions/session_opaque/renew"));
         assert!(allowed("den", &put, "/playback/sessions/session_opaque/tracks"));
         assert!(!allowed("den", &post, "/playback/sessions/session_opaque/tracks"));
+        for operation in ["addons", "catalog", "metadata", "sources", "subtitles"] {
+            assert!(allowed("den", &post, &format!("/read/{operation}")), "{operation}");
+            assert!(!allowed("den", &get, &format!("/read/{operation}")), "{operation}");
+        }
+        assert!(!allowed("den", &post, "/read/configure"));
         assert!(!allowed("den", &options, "/playback"));
         assert!(!allowed("den", &options, "/validate"));
         assert!(!allowed("den", &post, "/migrate"), "a guest never exchanges the host's configs");

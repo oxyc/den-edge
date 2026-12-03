@@ -27,6 +27,15 @@ describe('retained routes', () => {
     expect(nav.visit('/movie/1')).not.toBe(nav.visit('/tv/1'));
     expect(new Navigation('/movies').current.y).toBe(0);
   });
+  it('keeps opaque addon content identities as separate detail visits', () => {
+    const authority = 'addon:0123456789abcdef0123456789abcdef';
+    const nav = new Navigation(`/addon/${encodeURIComponent(authority)}/course/lesson%3A1`);
+    const first = nav.current;
+    nav.save(0, 440);
+    expect(nav.visit(`/addon/${encodeURIComponent(authority)}/course/lesson%3A2`)).not.toBe(first);
+    expect(nav.visit(`/addon/${encodeURIComponent(authority)}/course/lesson%3A1`)).toBe(first);
+    expect(nav.current.y).toBe(440);
+  });
   it('keeps one search surface across queries, showing the latest', () => {
     const nav = new Navigation('/search?q=fight');
     const search = nav.current;
@@ -52,6 +61,7 @@ describe('link interception', () => {
       '/movie/42',
       '/movie/550-fight-club',
       '/person/287',
+      '/addon/addon%3A0123456789abcdef0123456789abcdef/course/lesson%3A1',
     ]) {
       expect(appPath(href, base), href).toBe(href);
     }

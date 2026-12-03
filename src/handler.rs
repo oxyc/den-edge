@@ -1035,6 +1035,24 @@ pub(crate) fn den_playback_path(path: &str) -> bool {
     den_playback_route(path).is_some()
 }
 
+/// A configured or virtual combined-Den install's provider-neutral read projection. Keep the operation set closed:
+/// Edge promotes the authenticated profile context into Hearth's private overlay only for these routes.
+pub(crate) fn den_read_route(path: &str) -> Option<&'static str> {
+    let rest = path.strip_prefix("/den/")?;
+    let (config, operation) = rest.split_once('/')?;
+    if config.is_empty() || config.contains('/') {
+        return None;
+    }
+    match operation {
+        "read/addons" => Some("/den/:config/read/addons"),
+        "read/catalog" => Some("/den/:config/read/catalog"),
+        "read/metadata" => Some("/den/:config/read/metadata"),
+        "read/sources" => Some("/den/:config/read/sources"),
+        "read/subtitles" => Some("/den/:config/read/subtitles"),
+        _ => None,
+    }
+}
+
 /// A stable label per route, so a key in a path never becomes a metric label or a log field.
 pub fn route_label(path: &str) -> &'static str {
     if let Some(rest) = path.strip_prefix("/reel/") {
@@ -1042,6 +1060,9 @@ pub fn route_label(path: &str) -> &'static str {
     }
     if let Some(playback) = den_playback_route(path) {
         return playback;
+    }
+    if let Some(read) = den_read_route(path) {
+        return read;
     }
     match path {
         "/health" => "/health",
@@ -1533,6 +1554,8 @@ pub mod tests {
         // The set stays closed: a video id, a config or a ticket must never become a metric label.
         assert_eq!(route_label("/scout/cfg/manifest.json"), "/scout");
         assert_eq!(route_label("/atlas/recommend"), "/atlas");
+        assert_eq!(route_label("/den/sealed/read/catalog"), "/den/:config/read/catalog");
+        assert_eq!(route_label("/den/sealed/read/metadata/opaque"), "other");
         assert_eq!(route_label("/nope"), "other");
     }
 

@@ -141,6 +141,10 @@
   import type { ContentNewEpisodes } from './lib/contentServiceProtocol';
   import { airingStore } from './lib/airing.svelte';
   import { recheckEpisode } from './lib/seasonDownloads.svelte';
+  import { AddonReadClient } from './lib/addonContent';
+  import { interfaceLocale } from './lib/interfaceLanguage';
+  import AddonCatalogues from './components/AddonCatalogues.svelte';
+  import AddonDetail from './components/AddonDetail.svelte';
 
   let {
     link: _link,
@@ -435,6 +439,20 @@
   /** The library's addons (`set:plugins`), and scout among them — what playing here needs. */
   const plugins = $derived(discovered.plugins);
   const scout = $derived(discovered.scout);
+  const addonRead = $derived(
+    scout?.read
+      ? new AddonReadClient(scout.read, {
+          interfaceLocale: interfaceLocale(i18n.language),
+          profileId: session.identity.id,
+          contentPolicy: {
+            maximumAge: session.contentPolicy?.maximumAge ?? (session.kid ? 0 : null),
+            unknownRatings: session.contentPolicy?.unknownRatings ?? (session.kid ? 'block' : 'allow'),
+            revision: session.policyKey ?? 'unrestricted',
+          },
+          kidApprovals: [],
+        })
+      : null,
+  );
   const atlas = $derived(discovered.atlas);
   const atlasReady = $derived(discovered.atlasReady);
   const reel = $derived(discovered.reel);
@@ -2691,6 +2709,7 @@
     // atlas for one page load. The one readiness edge matters: ranking before it permanently sent unnamed history.
     const rankingSurface = !(
       route.page === 'title' ||
+      route.page === 'addon' ||
       route.page === 'person' ||
       route.page === 'search' ||
       route.page === 'people' ||
@@ -3287,6 +3306,23 @@
       {retryingLibrary ? 'Trying again…' : 'Try again'}
     </button>
   </section>
+{:else if route.page === 'addon' && addonRead}
+  <AddonDetail
+    client={addonRead}
+    identity={route.identity}
+    requestedVideoId={route.videoId}
+    playback={scout?.playback}
+    locale={interfaceLocale(i18n.language)}
+    stateScope={session.identity.retainedScope}
+    {model}
+    addonState={model?.settings.value?.addonState}
+    {active}
+  />
+{:else if route.page === 'addon'}
+  <section class="library-failure" role="alert">
+    <h1>Addon content is unavailable</h1>
+    <p class="note">This Den does not currently offer configured addon catalogs.</p>
+  </section>
 {:else if page && !DetailScreen.current}
   <ScreenLoading screen={DetailScreen} />
 {:else if page}
@@ -3668,6 +3704,7 @@
           <PendingPosterRow heading="More to explore" shelf={false} />
         </div>
       {/if}
+      {#if addonRead}<AddonCatalogues client={addonRead} />{/if}
     {/if}
     {#if facet && homeMetadataReady && HomeCatalogue}
       <HomeCatalogue

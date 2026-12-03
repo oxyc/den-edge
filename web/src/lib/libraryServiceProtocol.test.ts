@@ -4,6 +4,7 @@ import {
   decodeLibraryServiceServerMessage,
 } from './libraryServiceProtocolCodec';
 import { LIBRARY_SERVICE_PROTOCOL, LIBRARY_SERVICE_WIRE_LIMITS } from './libraryServiceProtocol';
+import { contentIdentityKey, videoIdentityKey } from './addonContent';
 
 const version = { instance: 'worker-1', generation: 'generation-3', revision: 14 };
 const libraryKey = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -16,6 +17,52 @@ const historyPage = (items: unknown[]) => ({
 });
 
 describe('library service client protocol', () => {
+  it('accepts only exact namespaced addon saved and progress commands', () => {
+    const content = {
+      namespace: 'addon:0123456789abcdef0123456789abcdef',
+      type: 'course',
+      id: 'lesson:uno/dos',
+    };
+    const video = { content, id: 'chapter:2' };
+    const request = (command: unknown) =>
+      decodeLibraryServiceClientMessage({
+        type: 'command',
+        protocol: LIBRARY_SERVICE_PROTOCOL,
+        requestId: 'addon-state',
+        operationId: 'addon-state-operation',
+        command,
+      });
+    expect(
+      request({ kind: 'addon-state.saved.set', content, saved: true, observedAt: 1_800_000_000_000 }),
+    ).toMatchObject({ ok: true });
+    expect(
+      request({
+        kind: 'addon-state.progress.record',
+        video,
+        fraction: 0.4,
+        seconds: 120,
+        observedAt: 1_800_000_000_000,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      request({
+        kind: 'addon-state.saved.set',
+        content: { ...content, namespace: 'tmdb' },
+        saved: true,
+        observedAt: 1,
+      }),
+    ).toMatchObject({ ok: false });
+    expect(
+      request({
+        kind: 'addon-state.progress.record',
+        video,
+        fraction: 2,
+        seconds: 120,
+        observedAt: 1,
+      }),
+    ).toMatchObject({ ok: false });
+  });
+
   it('bounds lazy History episode-coordinate requests and replies', () => {
     const query = (titles: unknown[]) =>
       decodeLibraryServiceClientMessage({
@@ -1149,6 +1196,60 @@ describe('library service client protocol', () => {
 });
 
 describe('library service server protocol', () => {
+  it('carries exact namespaced addon saved and progress state in Settings', () => {
+    const content = {
+      namespace: 'addon:0123456789abcdef0123456789abcdef',
+      type: 'course',
+      id: 'lesson:uno/dos',
+    };
+    const video = { content, id: 'chapter:2' };
+    const savedKey = contentIdentityKey(content);
+    const progressKey = videoIdentityKey(video);
+    const update = (addonState: unknown) =>
+      decodeLibraryServiceServerMessage({
+        type: 'update',
+        protocol: LIBRARY_SERVICE_PROTOCOL,
+        subscriptionId: 'settings',
+        version,
+        value: {
+          kind: 'settings',
+          preferences: {
+            interfaceLanguage: 'en',
+            excludedGenres: [],
+            excludedLanguages: [],
+            hideAnime: false,
+            hideWatched: false,
+            shownSubtitleLanguages: [],
+            subtitlesPerLanguage: 3,
+            autoSkipSegments: false,
+            autoplayTrailers: true,
+            playbackSourcePolicy: 'best',
+            ratingSources: [],
+            shownWarnings: [],
+            services: [],
+            servicesConfigured: false,
+          },
+          assistant: { read: false, write: false },
+          addonState,
+        },
+      });
+    const addonState = {
+      saved: { [savedKey]: { content, saved: true, updatedAt: 1_800_000_000_000 } },
+      progress: {
+        [progressKey]: {
+          video,
+          fraction: 0.4,
+          seconds: 120,
+          updatedAt: 1_800_000_000_000,
+        },
+      },
+    };
+    expect(update(addonState)).toMatchObject({ ok: true });
+    expect(
+      update({ ...addonState, saved: { wrong: addonState.saved[savedKey] } }),
+    ).toMatchObject({ ok: false });
+  });
+
   it('accepts only bounded typed profile directory projections', () => {
     const update = (profiles: unknown, owner: unknown = '00112233445566778899aabbccddeeff') =>
       decodeLibraryServiceServerMessage({

@@ -15,8 +15,21 @@ import {
   titleHref,
   watchlistHref,
 } from './route';
+import { addonContentHref } from './addonContent';
 
 describe('routes', () => {
+  it('round trips an opaque namespaced addon identity and video without interpreting display text', () => {
+    const identity = {
+      namespace: 'addon:0123456789abcdef0123456789abcdef',
+      type: 'lecture/series',
+      id: 'urn:course:niño/第 2 章',
+    };
+    const href = addonContentHref(identity, { content: identity, id: 'lesson:2/part A' });
+    expect(parseRoute(href)).toEqual({ page: 'addon', identity, videoId: 'lesson:2/part A' });
+    expect(routePath(parseRoute(href))).toBe(href);
+    expect(parseRoute(`${href.split('?')[0]}/extra`)).toEqual({ page: 'library' });
+  });
+
   it('reads each page from the path', () => {
     expect(parseRoute('/')).toEqual({ page: 'library' });
     expect(parseRoute('/settings')).toEqual({ page: 'settings' });

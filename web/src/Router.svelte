@@ -362,7 +362,12 @@
         current = navigation.visit(path, visitKey);
         // Selecting a detail is a new visit; history traversal restores the saved position.
         // Top-level tabs still retain their browsing position when selected explicitly.
-        if (push && (current.route.page === 'title' || current.route.page === 'person')) {
+        if (
+          push &&
+          (current.route.page === 'title' ||
+            current.route.page === 'person' ||
+            current.route.page === 'addon')
+        ) {
           navigation.save(0, 0);
         }
         navigation.prune(nearest(entries, position));

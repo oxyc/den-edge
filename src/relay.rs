@@ -931,10 +931,17 @@ fn guest_overlay_body(
     if let Some(query) = query.filter(|query| !query.is_empty()) {
         request.insert("query".into(), serde_json::Value::String(query.to_owned()));
     }
-    if !body.is_empty() {
-        let original: serde_json::Value = serde_json::from_slice(body).ok()?;
-        request.insert("body".into(), original);
-    }
+    let projection = if crate::handler::den_read_route(path).is_some() {
+        let (projection, operation) = read_projection_body(body)?;
+        request.insert("body".into(), operation);
+        Some(projection)
+    } else {
+        if !body.is_empty() {
+            let original: serde_json::Value = serde_json::from_slice(body).ok()?;
+            request.insert("body".into(), original);
+        }
+        None
+    };
     let mut envelope = serde_json::Map::from_iter([
         ("host".into(), serde_json::Value::Object(host)),
         ("request".into(), serde_json::Value::Object(request)),
@@ -942,8 +949,54 @@ fn guest_overlay_body(
     if let Some(personal) = &guest.segment {
         envelope.insert("personal".into(), serde_json::Value::String(personal.clone()));
     }
+    if let Some(projection) = projection {
+        envelope.insert("projectionContext".into(), projection);
+    }
     let encoded = serde_json::to_vec(&serde_json::Value::Object(envelope)).ok()?;
     (encoded.len() <= GUEST_BODY_BYTES).then(|| Bytes::from(encoded))
+}
+
+/// The public operation carries profile facts beside, never inside, the addon request. Edge has already admitted
+/// the household member or grant before this is called; Hearth performs the closed field and value validation when
+/// it promotes this object to its private projection extension.
+fn read_projection_body(body: &[u8]) -> Option<(serde_json::Value, serde_json::Value)> {
+    let mut outer = serde_json::from_slice::<serde_json::Value>(body).ok()?.as_object()?.clone();
+    if outer.len() != 2 {
+        return None;
+    }
+    let projection = outer.remove("projectionContext")?;
+    let request = outer.remove("request")?;
+    (projection.is_object() && request.is_object()).then_some((projection, request))
+}
+
+/// A member uses the same Edge-authenticated Hearth overlay as a grant, but names only the combined-Den config
+/// already present in this relayed route. No addon install, host credential, or target origin comes from the body.
+fn member_read_overlay_body(method: &Method, path: &str, body: &[u8]) -> Option<Bytes> {
+    let rest = path.strip_prefix("/den/")?;
+    let (personal, operation) = rest.split_once('/')?;
+    if personal.is_empty() || personal.contains('/') || !operation.starts_with("read/") {
+        return None;
+    }
+    let (projection, operation_body) = read_projection_body(body)?;
+    let envelope = serde_json::json!({
+        "personal": personal,
+        "projectionContext": projection,
+        "request": {
+            "method": method.as_str(),
+            "path": format!("/{operation}"),
+            "body": operation_body
+        }
+    });
+    let encoded = serde_json::to_vec(&envelope).ok()?;
+    (encoded.len() <= GUEST_BODY_BYTES).then(|| Bytes::from(encoded))
+}
+
+fn overlay_target(target: &str) -> Option<String> {
+    let mut url = url::Url::parse(target).ok()?;
+    url.set_path("/den/_guest");
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.to_string())
 }
 
 fn real_install(relays: &[(String, String)], guest: &Guest, addon: &str, given: &str) -> Option<String> {
@@ -1004,16 +1057,23 @@ async fn relay_with(
     let original_query = req.uri().query().map(str::to_owned);
     let playback_route = crate::handler::den_playback_route(req.uri().path());
     let playback = playback_route.is_some();
+    let read_resource = crate::handler::den_read_route(req.uri().path()).is_some();
     let playback_probe = playback_route == Some("/den/:config/playback/capabilities");
     let playback_start = playback_route == Some("/den/:config/playback/sessions") && method == Method::POST;
     let playback_replace = playback_route == Some("/den/:config/playback/sessions/:id/:action")
         && req.uri().path().ends_with("/replace")
         && method == Method::POST;
-    let playback_headers: Vec<_> =
-        ["x-den-playback-sessions", "x-den-client", "x-den-client-version", "x-den-interface-locale"]
-            .into_iter()
-            .filter_map(|name| req.headers().get(name).cloned().map(|value| (name, value)))
-            .collect();
+    let playback_headers: Vec<_> = [
+        "x-den-playback-sessions",
+        "x-den-read-resources",
+        "x-den-library-wire",
+        "x-den-client",
+        "x-den-client-version",
+        "x-den-interface-locale",
+    ]
+    .into_iter()
+    .filter_map(|name| req.headers().get(name).cloned().map(|value| (name, value)))
+    .collect();
     let receipt_end =
         playback_receipt_path(req.uri().path()) && matches!(method, Method::POST | Method::DELETE);
     let play_ticket = play_ticket_path(req.uri().path()) && matches!(method, Method::GET | Method::HEAD);
@@ -1036,6 +1096,9 @@ async fn relay_with(
         || cancel
         || receipt_end;
     if !allowed_method {
+        return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
+    }
+    if read_resource && method != Method::POST {
         return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
     }
     // On the public web name, Scout and the combined Den addon answer only to a device that holds a household
@@ -1095,7 +1158,7 @@ async fn relay_with(
             return json(StatusCode::NOT_FOUND, "not_found");
         }
     }
-    let playback_owner = playback.then(|| {
+    let playback_owner = (playback || read_resource).then(|| {
         grant.as_ref().map_or_else(
             || {
                 member_claim(&req)
@@ -1249,7 +1312,9 @@ async fn relay_with(
     if regrant && !public_session {
         return json(StatusCode::NOT_FOUND, "not_found");
     }
-    if (playback || playback_probe || subtitle_resync.is_some()) && state.remux_edge_secret.is_none() {
+    if (playback || playback_probe || read_resource || subtitle_resync.is_some())
+        && state.remux_edge_secret.is_none()
+    {
         return json(StatusCode::NOT_FOUND, "not_found");
     }
     // A guest's play refused at its start, counted by code on `/metrics`.
@@ -1268,13 +1333,15 @@ async fn relay_with(
     // An answer that has to be rewritten cannot be read compressed, so a guest's is asked for as it is.
     let identity = playback
         || playback_probe
+        || read_resource
         || subtitle_resync.is_some()
         || guest_configure
         || grant.as_ref().is_some_and(|g| g.scrub || g.manifest);
     let conditions: Vec<_> = [header::IF_NONE_MATCH, header::IF_MODIFIED_SINCE, header::ACCEPT_ENCODING]
         .into_iter()
         .filter(|name| {
-            !(playback || playback_probe || subtitle_resync.is_some()) || *name == header::ACCEPT_ENCODING
+            !(playback || playback_probe || read_resource || subtitle_resync.is_some())
+                || *name == header::ACCEPT_ENCODING
         })
         .filter(|name| !(identity && *name == header::ACCEPT_ENCODING))
         .filter_map(|name| req.headers().get(&name).cloned().map(|value| (name, value)))
@@ -1500,12 +1567,21 @@ async fn relay_with(
     // What den-remux is asked: for a grant, whether the named session is live — its signed playlist, which only the
     // session's holder can name, and which counts as the session being used.
     let overlay = grant.as_ref().is_some_and(|guest| guest.overlay);
+    let member_read_overlay = read_resource && grant.is_none();
     let (method, target, body) = if overlay {
         let Some(body) = grant
             .as_ref()
             .and_then(|guest| guest_overlay_body(guest, &method, &control, original_query.as_deref(), &body))
         else {
             return bad_request("guest_overlay_envelope");
+        };
+        (Method::POST, target, body)
+    } else if member_read_overlay {
+        let Some(body) = member_read_overlay_body(&method, &control, &body) else {
+            return bad_request("read_overlay_envelope");
+        };
+        let Some(target) = overlay_target(&target) else {
+            return bad_request("read_overlay_target");
         };
         (Method::POST, target, body)
     } else if regrant {
@@ -1576,7 +1652,7 @@ async fn relay_with(
             },
         )
         .header("x-request-id", rid);
-    if overlay || resync_request.is_some() {
+    if overlay || member_read_overlay || resync_request.is_some() {
         out = out.header(header::CONTENT_TYPE, "application/json");
     } else if let Some(content_type) = content_type.filter(|_| !playback_probe) {
         out = out.header(header::CONTENT_TYPE, content_type);
@@ -1587,6 +1663,7 @@ async fn relay_with(
     if let Some(secret) = state.remux_edge_secret.as_deref().filter(|_| {
         playback
             || playback_probe
+            || read_resource
             || subtitle_resync.is_some()
             || grant.as_ref().is_some_and(|guest| guest.remux() || guest.overlay)
     }) {
@@ -3118,6 +3195,37 @@ mod tests {
         assert!(super::playback_receipt_path(&format!("/den/_receipt/{token}/end")));
         assert!(!super::playback_receipt_path(&format!("/den/_receipt/{token}/other")));
         assert!(!super::playback_receipt_path(&format!("/den/_receipt/{}", "A".repeat(42))));
+    }
+
+    #[test]
+    fn read_projection_is_promoted_beside_the_closed_operation_body() {
+        let body = json!({
+            "projectionContext": {
+                "interfaceLocale": "es-UY",
+                "profileId": "profile-1",
+                "contentPolicy": { "maximumAge": 13, "unknownRatings": "block", "revision": "p1" },
+                "kidApprovals": []
+            },
+            "request": { "authority": "addon:0123456789abcdef0123456789abcdef" }
+        });
+        let (projection, operation) =
+            super::read_projection_body(&serde_json::to_vec(&body).unwrap()).unwrap();
+        assert_eq!(projection["interfaceLocale"], "es-UY");
+        assert_eq!(operation["authority"], "addon:0123456789abcdef0123456789abcdef");
+
+        let member = super::member_read_overlay_body(
+            &Method::POST,
+            "/den/sealed-config/read/metadata",
+            &serde_json::to_vec(&body).unwrap(),
+        )
+        .unwrap();
+        let member: serde_json::Value = serde_json::from_slice(&member).unwrap();
+        assert_eq!(member["personal"], "sealed-config");
+        assert_eq!(member.pointer("/request/path").and_then(|v| v.as_str()), Some("/read/metadata"));
+        assert_eq!(member.pointer("/request/body/authority"), operation.get("authority"));
+
+        let extra = json!({ "projectionContext": {}, "request": {}, "credentials": "never" });
+        assert!(super::read_projection_body(&serde_json::to_vec(&extra).unwrap()).is_none());
     }
 
     #[test]
