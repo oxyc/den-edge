@@ -284,7 +284,7 @@
     void import('../tv/player/remote').then(({ installTvRemote }) => {
       if (ended) return;
       uninstall = installTvRemote({
-        close: onclose,
+        close: closePlayer,
         pause: () => element?.pause(),
         play: () => element?.play(),
         paused: () => element?.paused ?? true,
@@ -309,10 +309,14 @@
   });
 
   onDestroy(() => {
-    saveProgress();
     session?.dispose?.();
     session?.neutral?.close();
   });
+
+  function closePlayer() {
+    saveProgress();
+    onclose();
+  }
 
   function closeOnBack(event: KeyboardEvent) {
     if (__DEN_TV__) return;
@@ -321,7 +325,7 @@
       return;
     event.preventDefault();
     event.stopPropagation();
-    onclose();
+    closePlayer();
   }
 </script>
 
@@ -337,7 +341,7 @@
 >
   <header>
     <h1>{video.title ?? 'Play'}</h1>
-    <button type="button" onclick={onclose}>Close</button>
+    <button type="button" onclick={closePlayer}>Close</button>
   </header>
 
   {#if session}
