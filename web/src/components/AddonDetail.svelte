@@ -67,7 +67,7 @@
         if (!request.signal.aborted) metadata = value;
       },
       () => {
-        if (!request.signal.aborted) failure = 'This addon title is unavailable.';
+        if (!request.signal.aborted) failure = 'Couldn’t load';
       },
     );
     return () => request.abort();
@@ -105,13 +105,13 @@
     const next = saved;
     void model.setAddonContentSaved(identity, next).catch(() => {
       if (saved === next) saved = !next;
-      failure = 'Couldn’t save this addon title.';
+      failure = 'Couldn’t save that. Check your connection and try again.';
     });
   }
 
   async function open(video: AddonVideo) {
     if (!playback) {
-      failure = 'Playback is unavailable on this Den.';
+      failure = 'Service unavailable';
       return;
     }
     opening = true;
@@ -130,7 +130,7 @@
       : undefined;
     const answer = sources.status === 'fulfilled' ? sources.value : inline;
     if (!answer) {
-      failure = 'Sources are unavailable for this video.';
+      failure = 'No sources found for this';
       return;
     }
     player = {
@@ -143,23 +143,22 @@
 
 {#if failure && !metadata}
   <section class="failure" role="alert">
-    <h1>Couldn’t open this addon title</h1>
-    <p>{failure}</p>
+    <h1>{failure}</h1>
   </section>
 {:else if !metadata}
-  <div class="loading" data-route-loading>Loading addon title…</div>
+  <div class="loading" data-route-loading>Loading title</div>
 {:else}
   <article
     class="detail"
     style:--addon-background={metadata.artwork?.background
       ? `url(${JSON.stringify(metadata.artwork.background)})`
-      : 'none'}
+      : undefined}
   >
     <div class="wash"></div>
     <div class="content">
       {#if metadata.artwork?.poster}<img class="poster" src={metadata.artwork.poster} alt="" />{/if}
       <div class="copy">
-        <p class="addon-type">Addon · {identity.type}</p>
+        <p class="addon-type"><span>Plugin</span> · {identity.type}</p>
         <h1>{metadata.name}</h1>
         <p class="facts">
           {[fact('releaseInfo'), fact('runtime'), fact('country'), fact('language')]
@@ -175,9 +174,7 @@
             {:else if link.action.kind === 'content'}
               <a href={addonContentHref(link.action.identity, link.action.video)}>{link.label}</a>
             {:else}
-              <span class="catalog-action" title="Open this catalog from its addon shelf"
-                >{link.label}</span
-              >
+              <span class="catalog-action">{link.label}</span>
             {/if}
           {/each}
         </div>
@@ -206,7 +203,7 @@
           {/each}
         </div>
       {:else}
-        <p>This addon did not provide a playable video entry.</p>
+        <p>No sources found for this</p>
       {/if}
     </section>
   </article>
@@ -229,6 +226,8 @@
 
 <style>
   .detail {
+    --addon-background: none;
+
     background-image:
       linear-gradient(90deg, #090909 15%, rgb(9 9 9 / 0.55), #090909), var(--addon-background);
     background-position: center top;

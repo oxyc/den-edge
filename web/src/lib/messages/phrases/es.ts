@@ -69,37 +69,11 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'La reproducción usa el TorBox compartido. Añade el tuyo para una transmisión directa y más rápida.',
   'Add-ons can see what you browse and choose what plays. An Apple TV may ask you to approve a new one.':
     'Los complementos pueden ver lo que navegas y elegir lo que se reproduce. Un Apple TV puede pedirle que apruebe uno nuevo.',
-  'Addon content is unavailable': 'El contenido del complemento no está disponible',
-  'This Den does not currently offer configured addon catalogs.':
-    'Este Den no ofrece actualmente catálogos de complementos configurados.',
   'Addon catalogs': 'Catálogos de complementos',
-  'Configured addon catalogs are unavailable.':
-    'Los catálogos de complementos configurados no están disponibles.',
-  ' is': ' está',
-  ' are': ' están',
-  'advertised by this addon but not supported here.':
-    'anunciado por este complemento, pero no se admite aquí.',
   Apply: 'Aplicar',
-  'Loading…': 'Cargando…',
   'No titles in this catalog.': 'No hay títulos en este catálogo.',
-  'Couldn’t open this addon title': 'No se pudo abrir este título del complemento',
-  'Loading addon title…': 'Cargando título del complemento…',
-  none: 'ninguno',
-  'Addon ·': 'Complemento ·',
-  'Open this catalog from its addon shelf':
-    'Abrir este catálogo desde la estantería del complemento',
   Videos: 'Videos',
   Live: 'En vivo',
-  'This addon did not provide a playable video entry.':
-    'Este complemento no proporcionó una entrada de video reproducible.',
-  'No sources were returned.': 'No se devolvieron fuentes.',
-  'Open this source': 'Abrir esta fuente',
-  'This addon title is unavailable.': 'Este título del complemento no está disponible.',
-  'Couldn’t save this addon title.': 'No se pudo guardar este título del complemento.',
-  'Playback is unavailable on this Den.': 'La reproducción no está disponible en este Den.',
-  'Sources are unavailable for this video.': 'Las fuentes no están disponibles para este video.',
-  'This source opens outside Den.': 'Esta fuente se abre fuera de Den.',
-  'This browser cannot play this source.': 'Este navegador no puede reproducir esta fuente.',
   'This HLS stream could not be played.': 'No se pudo reproducir esta transmisión HLS.',
   Addiction: 'adicción',
   Advanced: 'Avanzado',

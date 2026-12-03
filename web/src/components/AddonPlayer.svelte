@@ -134,7 +134,6 @@
       return;
     }
     if (result.externalAction) {
-      failure = 'This source opens outside Den.';
       externalAction = result.externalAction;
       result.neutral?.close();
       return;
@@ -221,7 +220,7 @@
       void import('hls.js').then(({ default: Hls }) => {
         if (gone) return;
         if (!Hls.isSupported()) {
-          failure = 'This browser cannot play this source.';
+          failure = 'Release unavailable';
           return;
         }
         const hls = new Hls(hlsConfig(resume, 'page'));
@@ -424,7 +423,7 @@
           </p>
         </div>
       {/each}
-      {#if !answer.sources.length}<p>No sources were returned.</p>{/if}
+      {#if !answer.sources.length}<p>No sources found for this</p>{/if}
       {#each answer.externalActions as action (action)}
         {#if action.kind === 'external' && action.url}
           <a href={action.url} target="_blank" rel="noreferrer">{action.label}</a>
@@ -436,7 +435,7 @@
   {/if}
   {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
   {#if externalAction}
-    <a href={externalAction} target="_blank" rel="noreferrer">Open this source</a>
+    <a href={externalAction} target="_blank" rel="noreferrer">Source</a>
   {/if}
 </div>
 

@@ -327,9 +327,8 @@ export async function completeAddonJourney(
   await expect(page.getByRole('heading', { name: 'Independent courses' })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(
-    page.getByText('channel is advertised by this addon but not supported here.'),
-  ).toBeVisible();
+  await expect(page.locator('.resource-notice')).toContainText('channel');
+  await expect(page.locator('.resource-notice')).toContainText('Unavailable');
 
   const catalog = page.getByRole('region', { name: 'Independent courses' });
   const fixedCatalog = page.getByRole('region', { name: 'One-page courses' });

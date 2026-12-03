@@ -3321,8 +3321,7 @@
   />
 {:else if route.page === 'addon'}
   <section class="library-failure" role="alert">
-    <h1>Addon content is unavailable</h1>
-    <p class="note">This Den does not currently offer configured addon catalogs.</p>
+    <h1>Service unavailable</h1>
   </section>
 {:else if page && !DetailScreen.current}
   <ScreenLoading screen={DetailScreen} />

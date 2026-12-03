@@ -144,7 +144,7 @@
 {#if unavailable}
   <section class="addon-unavailable" aria-label="Addon catalogs">
     <h2>Addon catalogs</h2>
-    <p>Configured addon catalogs are unavailable.</p>
+    <p>Service unavailable</p>
   </section>
 {/if}
 
@@ -156,8 +156,7 @@
     <aside class="resource-notice" aria-label={`${addon.name} unsupported resources`}>
       <strong>{addon.name}</strong>
       <span>
-        {unsupported.map((resource) => resource.name).join(', ')}
-        {unsupported.length === 1 ? ' is' : ' are'} advertised by this addon but not supported here.
+        {unsupported.map((resource) => resource.name).join(', ')}: <span>Unavailable</span>
       </span>
     </aside>
   {/if}
@@ -229,7 +228,7 @@
           disabled={shelf.loading}
           onclick={() => void more(shelf)}
         >
-          {shelf.loading ? 'Loading…' : 'More'}
+          {shelf.loading ? 'Loading page' : 'More'}
         </button>
       {/if}
     {:else if shelf.loading}
