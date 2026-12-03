@@ -428,15 +428,25 @@ export async function completeAddonJourney(
 
   const video = page.locator('.player video');
   await expect.poll(() => video.evaluate((element) => element.duration)).toBeGreaterThan(30);
-  const batchesBeforeProgress = edge.libraryRequests.filter(({ action }) => action === 'batch').length;
+  const progressBatch = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname.endsWith('/batch') &&
+      response.ok(),
+  );
   await video.evaluate((element) => {
     element.currentTime = 20;
     element.dispatchEvent(new Event('timeupdate'));
   });
-  await expect
-    .poll(() => edge.libraryRequests.filter(({ action }) => action === 'batch').length)
-    .toBeGreaterThan(batchesBeforeProgress);
+  await progressBatch;
+  const closeBatch = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname.endsWith('/batch') &&
+      response.ok(),
+  );
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await closeBatch;
   await page.reload();
   await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({
     timeout: 30_000,
