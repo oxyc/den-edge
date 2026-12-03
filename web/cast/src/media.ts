@@ -27,6 +27,23 @@ export function signedMedia(url: string): boolean {
   }
 }
 
+/** A neutral Hearth delivery capability from the authenticated parent. Its origin is intentionally provider-free. */
+export function neutralMedia(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      mediaHost(parsed.hostname) &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.hash &&
+      parsed.pathname !== '/'
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** A signed playlist explicitly confined to a receiver-reachable private LAN host. */
 export function lanHttpMedia(url: string): boolean {
   return privateLanRemuxPlaylist(url) && signedMedia(url);
@@ -76,6 +93,8 @@ export function managedMedia(url: string): boolean {
 export interface PlayingMedia {
   url: string;
   external: boolean;
+  /** The parent owns this session through Hearth's opaque controls; no URL-derived lifecycle is inferred. */
+  neutral?: boolean;
   /** HTTPS control capability when the receiver uses the same session through its LAN HTTP media alias. */
   lifecycleUrl?: string;
 }
@@ -85,6 +104,7 @@ export function denLifecycleMedia(playing: PlayingMedia | undefined): string | n
   // An HTTPS sender does not fetch a private HTTP media capability. The parent page already reached the local
   // Remux control plane and owns this session's heartbeat, report, and end requests.
   if (!playing || playing.external) return null;
+  if (playing.neutral) return null;
   if (
     playing.lifecycleUrl &&
     (signedMedia(playing.lifecycleUrl) || receiptLifecycle(playing.lifecycleUrl))

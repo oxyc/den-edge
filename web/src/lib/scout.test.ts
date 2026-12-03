@@ -96,12 +96,12 @@ describe('findAddon', () => {
 describe('findScout', () => {
   const install = 'http://192.168.86.193:8090/den/sealed-cfg/manifest.json';
 
-  it('opts into unified playback only when the configured route answers OPTIONS with 204', async () => {
+  it('opts into neutral playback only for the supported versioned capability', async () => {
     const asked: [string, RequestInit | undefined][] = [];
     const fetchImpl: typeof fetch = async (input, init) => {
       asked.push([String(input), init]);
-      return init?.method === 'OPTIONS'
-        ? new Response(null, { status: 204 })
+      return String(input).endsWith('/playback/capabilities')
+        ? Response.json({ v: 1, playbackSessions: 1, minimumClientVersion: 411 })
         : new Response(JSON.stringify({ id: DEN.id }));
     };
     expect(await findScout([install], ROUTES, fetchImpl)).toEqual({
@@ -111,16 +111,23 @@ describe('findScout', () => {
     });
     expect(asked.map(([url]) => url)).toEqual([
       '/den/sealed-cfg/manifest.json',
-      '/den/sealed-cfg/playback',
+      '/den/sealed-cfg/playback/capabilities',
     ]);
-    expect(asked[1]?.[1]).toMatchObject({ method: 'OPTIONS', cache: 'no-store' });
+    expect(asked[1]?.[1]).toMatchObject({ cache: 'no-store' });
+    const headers = new Headers(asked[1]?.[1]?.headers);
+    expect(headers.get('x-den-playback-sessions')).toBe('1');
+    expect(headers.get('x-den-client-version')).toBe('411');
   });
 
-  it('keeps combined installs on legacy playback for a concealed route or any non-204 answer', async () => {
-    for (const status of [200, 404, 405, 500]) {
-      const fetchImpl: typeof fetch = async (_input, init) =>
-        init?.method === 'OPTIONS'
-          ? new Response(null, { status })
+  it('keeps combined installs on legacy playback for a concealed or unsupported capability', async () => {
+    for (const capability of [
+      new Response(null, { status: 404 }),
+      Response.json({ v: 1, playbackSessions: 1, minimumClientVersion: 412 }),
+      Response.json({ v: 2, playbackSessions: 1, minimumClientVersion: 411 }),
+    ]) {
+      const fetchImpl: typeof fetch = async (input) =>
+        String(input).endsWith('/playback/capabilities')
+          ? capability.clone()
           : new Response(JSON.stringify({ id: DEN.id }));
       expect(await findScout([install], ROUTES, fetchImpl)).toEqual({
         install: install.replace('/manifest.json', ''),
@@ -129,9 +136,34 @@ describe('findScout', () => {
     }
   });
 
+  it('keeps a minimum-version refusal on the neutral boundary while stale Web reloads once', async () => {
+    const reload = vi.fn();
+    const stored = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (name: string) => stored.get(name) ?? null,
+      removeItem: (name: string) => stored.delete(name),
+      setItem: (name: string, value: string) => stored.set(name, value),
+    });
+    vi.stubGlobal('location', { href: 'https://den.example/', reload });
+    const fetchImpl: typeof fetch = async (input) =>
+      String(input).endsWith('/playback/capabilities')
+        ? Response.json(
+            { action: 'reload', displayText: 'Reload Den to continue.' },
+            { status: 426 },
+          )
+        : Response.json({ id: DEN.id });
+    await expect(findScout([install], ROUTES, fetchImpl)).resolves.toMatchObject({
+      playback: '/den/sealed-cfg/playback',
+    });
+    expect(reload).toHaveBeenCalledOnce();
+    await findScout([install], ROUTES, fetchImpl);
+    expect(reload).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
   it('keeps combined installs on legacy playback when the live probe fails', async () => {
-    const fetchImpl: typeof fetch = async (_input, init) => {
-      if (init?.method === 'OPTIONS') throw new TypeError('offline');
+    const fetchImpl: typeof fetch = async (input) => {
+      if (String(input).endsWith('/playback/capabilities')) throw new TypeError('offline');
       return new Response(JSON.stringify({ id: DEN.id }));
     };
     expect(await findScout([install], ROUTES, fetchImpl)).toEqual({
@@ -142,8 +174,8 @@ describe('findScout', () => {
 
   it('accepts Hearth’s canonical id and the deployed transition id', async () => {
     for (const id of ['com.den.hearth', 'com.den.addon']) {
-      const fetchImpl: typeof fetch = async (_input, init) =>
-        init?.method === 'OPTIONS'
+      const fetchImpl: typeof fetch = async (_input) =>
+        String(_input).endsWith('/playback/capabilities')
           ? new Response(null, { status: 404 })
           : new Response(JSON.stringify({ id }));
       expect(await findScout([install], ROUTES, fetchImpl)).toMatchObject({

@@ -218,9 +218,12 @@ async function followedLibrary(
         json: { id: 'com.den.hearth', version: '1.0.0', resources: ['stream'] },
       });
     if (url.pathname === '/den/health') return route.fulfill({ json: { status: 'ok' } });
-    // The addon plays through den-edge's unified playback, so the billboard offers Play.
-    if (url.pathname === '/den/hearthcfg/playback' && route.request().method() === 'OPTIONS')
-      return route.fulfill({ status: 204 });
+    // The addon plays through neutral Hearth sessions, so the billboard offers Play.
+    if (
+      url.pathname === '/den/hearthcfg/playback/capabilities' &&
+      route.request().method() === 'GET'
+    )
+      return route.fulfill({ json: { v: 1, playbackSessions: 1, minimumClientVersion: 1 } });
     const stream = decodeURIComponent(url.pathname).match(
       new RegExp(`^/den/hearthcfg/stream/series/${IMDB}:2:(\\d+)\\.json$`),
     );

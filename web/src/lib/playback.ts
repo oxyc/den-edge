@@ -1,93 +1,87 @@
-// Hearth-owned playback. Discovery exposes this module only after the configured combined Den addon's live route
-// answers its capability probe. Otherwise the app keeps the existing Remux path. Hearth chooses direct HLS or Remux.
+// den-spec playback-sessions-v1. Hearth owns source choice, delivery and track handles; this adapter keeps those
+// values opaque and projects only the small media shape the shared Web/LG/Samsung player consumes.
 
 import { retryAfterMs } from './retryAfter';
 import { relayFetch } from './relayFetch';
-import type { Failure, Session, Want } from './remux';
-import { EARLY_ANSWER_HEADER } from './sourceAnswer';
-import { directSubtitles } from './directSubtitles';
+import type { Failure, Session } from './remux';
 import { apiUrl, serviceOrigin } from './runtimeUrl';
-import { debridPlayCodeOf, type DebridPlayCode } from './debridStatus';
+import { ipv4Hint } from './ipv4';
 
-/** Longer than Edge's route-specific 130 s bound; the caller may still cancel an obsolete attempt immediately. */
+export const PLAYBACK_SESSIONS_VERSION = 1;
+export const PLAYBACK_CLIENT_VERSION = 411;
 export const PLAYBACK_ANSWER_MS = 150_000;
 
-export type PlaybackWant = Omit<Want, 'scout' | 'subtitles' | 'ipv4Hint' | 'noHint'> & {
-  /** An already-returned direct URL failed in the player; Hearth may skip direct delivery for this attempt. */
-  directFailed?: boolean;
-  /** TorBox or nothing: Hearth refuses (`direct_unavailable`) rather than start a Remux session in its place. */
-  directOnly?: boolean;
-};
+export type PlaybackAction = 'close' | 'renew' | 'replace' | 'retry' | 'select_tracks';
+export type PlaybackSelection =
+  { mode: 'automatic' } | { mode: 'explicit'; sourceOptionId: string };
 
-export type PlaybackErrorCode =
-  | 'bad_request'
-  | 'direct_unavailable'
-  | 'idempotency_conflict'
-  | 'no_release'
-  | 'playback_busy'
-  | 'playback_timeout'
-  | 'playback_unavailable'
-  | 'replacement_pending'
-  | 'source_unavailable'
-  | 'unexpected_response';
-
-/** Hearth's closed, non-secret reason why managed preparation fell back before the final operation failed. */
-export type PlaybackCause =
-  | 'managed_prepare_timeout'
-  | 'torbox_authentication_failed'
-  | 'torbox_dolby_vision_unsupported'
-  | 'torbox_item_not_found'
-  | 'torbox_malformed_response'
-  | 'torbox_managed_streaming_unavailable_for_plan'
-  | 'torbox_playlist_unavailable'
-  | 'torbox_rate_limited'
-  | 'torbox_receiver_unsupported'
-  | 'torbox_refused'
-  | 'torbox_unavailable'
-  | 'torbox_unreachable'
-  | 'torbox_unsafe_stream_url'
-  | DebridPlayCode;
-
-/** Safe diagnostics for the page console. Arbitrary upstream bodies and provider identifiers never cross this type. */
-interface PlaybackDiagnostics {
-  retryMs?: number;
-  code?: PlaybackErrorCode;
-  cause?: PlaybackCause;
-  httpStatus?: number;
-  /** Scout refused only the requested release; another cached release may be asked for immediately. */
-  releaseUnavailable?: true;
-  /** On `none`: the containers (`.ts`, `.avi`, …) of cached releases Remux left out because it can't open them. */
-  formats?: string[];
+export interface PlaybackWant {
+  contentRef: string;
+  selection: PlaybackSelection;
+  delivery: 'lan' | 'remote';
+  continuityId?: string;
+  /** Existing neutral session to replace, only when that session advertised `replace`. */
+  replaceSessionId?: string;
+  release: {
+    label: string;
+    filename: string;
+    size?: number;
+    description?: string;
+    readiness?: 'ready' | 'preparing' | 'unavailable' | 'unknown';
+  };
+  interfaceLocale: string;
+  /** Transport intent used only by Edge's receiver/listener boundary; Hearth ignores it. */
+  player?: 'native' | 'hls.js' | 'cast' | 'airplay';
+  ipv4Hint?: string;
+  noHint?: boolean;
+  wideListener?: boolean;
 }
 
-export type PlaybackRefused =
-  | ({ failure: Failure } & PlaybackDiagnostics)
-  /** `legacy` is a rollout race: Edge concealed a route that answered discovery moments earlier. */
-  | ({ failure: 'legacy' } & PlaybackDiagnostics);
+export interface PlaybackRefused {
+  failure: Failure;
+  code?: string;
+  displayText?: string;
+  retryMs?: number;
+  httpStatus?: number;
+}
 
 type Json = Record<string, unknown>;
 
-function record(value: unknown): Json | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Json)
-    : null;
+const record = (value: unknown): Json | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : null;
+const text = (value: unknown): string | undefined =>
+  typeof value === 'string' && value ? value : undefined;
+
+function key(): string {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+  else
+    for (let index = 0; index < bytes.length; index++)
+      bytes[index] = Math.floor(Math.random() * 256);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value ? value : undefined;
+export function playbackHeaders(interfaceLocale: string): Record<string, string> {
+  return {
+    accept: 'application/json',
+    'content-type': 'application/json',
+    'x-den-playback-sessions': String(PLAYBACK_SESSIONS_VERSION),
+    'x-den-client': 'web',
+    'x-den-client-version': String(PLAYBACK_CLIENT_VERSION),
+    'x-den-interface-locale': interfaceLocale,
+  };
 }
 
-function number(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-function href(value: unknown, base?: string): string | undefined {
+function href(value: unknown): string | undefined {
   const raw = text(value);
   if (!raw) return undefined;
   try {
-    if (base) return new URL(raw, base).href;
-    if (__DEN_TV_API_ORIGIN__) return apiUrl(raw);
-    return new URL(raw, globalThis.location?.href ?? 'https://den.invalid/').href;
+    const absolute = __DEN_TV_API_ORIGIN__
+      ? apiUrl(raw)
+      : new URL(raw, globalThis.location?.href ?? 'https://den.invalid/').href;
+    const url = new URL(absolute);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined;
   } catch {
     return undefined;
   }
@@ -95,9 +89,7 @@ function href(value: unknown, base?: string): string | undefined {
 
 function origin(value: unknown): string | undefined {
   const absolute = href(value);
-  if (!absolute) return undefined;
-  const url = new URL(absolute);
-  return url.pathname === '/' && !url.search && !url.hash ? url.origin : undefined;
+  return absolute ? new URL(absolute).origin : undefined;
 }
 
 function sidecarHref(value: unknown): string | undefined {
@@ -115,371 +107,359 @@ function sidecarHref(value: unknown): string | undefined {
     : undefined;
 }
 
-function releaseOf(value: unknown): Session['release'] | null {
-  const release = record(value);
-  const label = text(release?.label);
-  const filename = text(release?.filename);
-  if (!release || !label || !filename) return null;
-  return {
-    label,
-    filename,
-    size: number(release.size) ?? 0,
-    ...((record(release.requested) as Session['release']['requested'] | null)
-      ? { requested: release.requested as Session['release']['requested'] }
-      : {}),
-  };
-}
+const ACTIONS = new Set<PlaybackAction>(['close', 'renew', 'replace', 'retry', 'select_tracks']);
+const TIZEN3_ACTIONS = new Set<PlaybackAction>(['close', 'renew', 'select_tracks']);
 
-function remuxSubtitles(value: unknown): NonNullable<Session['subtitles']> {
+export function supportedPlaybackActions(
+  value: unknown,
+  legacyTizen = __DEN_TV_LEGACY_JS_CORE__,
+): PlaybackAction[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((candidate, index) => {
-    const track = record(candidate);
-    const language = text(track?.language);
-    const name = text(track?.name);
-    if (!track || !language || !name) return [];
-    const supplied = text(track.value);
-    const source: 'built-in' | 'opensubtitles' =
-      track.source === 'opensubtitles'
-        ? 'opensubtitles'
-        : /(?:\(in file\)|\bbuilt-in\b)/i.test(name)
-          ? 'built-in'
-          : /opensubtitles/i.test(name)
-            ? 'opensubtitles'
-            : 'built-in';
-    return [
-      {
-        value: supplied ?? `remux:${source}:${index}:${language}`,
-        language,
-        name,
-        description: text(track.description),
-        source,
-        hashMatch: track.hashMatch === true,
-        resyncSupported: track.resyncSupported === true,
-        rendition:
-          Number.isSafeInteger(track.rendition) && Number(track.rendition) >= 0
-            ? Number(track.rendition)
-            : undefined,
-      },
-    ];
-  });
+  const supported = legacyTizen ? TIZEN3_ACTIONS : ACTIONS;
+  return value.filter(
+    (action): action is PlaybackAction =>
+      typeof action === 'string' &&
+      ACTIONS.has(action as PlaybackAction) &&
+      supported.has(action as PlaybackAction),
+  );
 }
 
-function sessionOf(body: unknown, timing: string | null): Session | null {
-  const answer = record(body);
-  const playlist = href(answer?.url);
-  const release = releaseOf(answer?.release);
-  if (!answer || !playlist || !release) return null;
-  const nested = record(answer.session);
-  // Hearth's direct TorBox answer says so (`managed_delivery`). It can still carry a `session`: one holding only the
-  // completion receipt's `endUrl`, which must not turn it into a Remux session.
-  if (!nested || text(record(answer.subtitleResync)?.reason) === 'managed_delivery') {
-    const receiptEnd = href(nested?.endUrl);
-    const audioTracks = Array.isArray(answer.audioTracks)
-      ? answer.audioTracks.flatMap((value): Session['audioTracks'] => {
-          const track = record(value);
-          if (!track) return [];
-          return [
-            {
-              language: text(track.language),
-              name: text(track.name),
-              channels: number(track.channels) ?? 0,
-              commentary: track.commentary === true,
-            },
-          ];
-        })
-      : [];
-    const subtitles = Array.isArray(answer.subtitles)
-      ? answer.subtitles.flatMap((value): NonNullable<Session['subtitles']> => {
-          const track = record(value);
-          const language = text(track?.language);
-          const name = text(track?.name);
-          const valueName = text(track?.value);
-          const torboxTrack = number(track?.torboxTrack);
-          const url = sidecarHref(track?.url);
-          const delivery = text(track?.delivery);
-          const fallbackTorboxTrack = number(track?.fallbackTorboxTrack);
-          const sidecar = delivery === 'sidecar' && !!url;
-          if (
-            !language ||
-            !name ||
-            !valueName ||
-            (!sidecar && (torboxTrack === undefined || torboxTrack < 0))
-          )
-            return [];
-          return [
-            {
-              value: valueName,
-              language,
-              name,
-              description: text(track?.description),
-              source: 'built-in',
-              ...(sidecar
-                ? {
-                    url,
-                    delivery: 'sidecar' as const,
-                    ...(fallbackTorboxTrack !== undefined && fallbackTorboxTrack >= 0
-                      ? { fallbackTorboxTrack }
-                      : {}),
-                  }
-                : { torboxTrack, delivery: 'torbox' as const }),
-            },
-          ];
-        })
-      : [];
-    return {
-      external: true,
-      subtitleResync: { supported: false, reason: 'managed_delivery' },
-      playlist,
-      duration: 0,
-      release,
-      audioTrack: Math.max(0, number(answer.audioTrack) ?? 0),
-      audioTracks,
-      subtitles,
-      torboxSubtitle: number(answer.torboxSubtitle) ?? null,
-      ...(receiptEnd ? { control: { end: receiptEnd } } : {}),
-      startupTiming: timing ?? undefined,
-    };
-  }
-
-  // Hearth deliberately translates the existing Remux answer rather than inventing another session. Preserve its
-  // additive fields, then normalize the handful whose facade names differ from the legacy JSON.
-  const controls = {
-    end: href(nested.endUrl),
-    heartbeat: href(nested.heartbeatUrl),
-    report: href(nested.reportUrl),
-  };
-  // Edge opens and describes the public listener on the facade's outer answer. Hearth keeps Remux's original
-  // relative playlist inside `session`, which is what lets the cast page prefer the LAN base without accidentally
-  // resolving the already-public outer URL back to itself.
-  const publicBase = href(answer.publicBase) ?? href(nested.publicBase);
-  const lanBase = href(answer.lanBase) ?? href(nested.lanBase);
-  // Hearth leaves `playlist` out of `session`; the outer URL's path is the same signed path on every base.
-  const relativePlaylist = text(nested.playlist) ?? new URL(playlist).pathname;
+function failureOf(status: number, body: Json | null): PlaybackRefused {
+  const failure = record(body?.failure);
+  const code = text(failure?.code) ?? text(body?.error);
+  const scope = text(failure?.scope);
+  const mapped: Failure =
+    status === 404 && code === 'not_found'
+      ? 'none'
+      : status === 404
+        ? 'sourceUnavailable'
+        : status === 410
+          ? 'ended'
+          : status === 429
+            ? 'busy'
+            : status === 504
+              ? 'timedOut'
+              : scope === 'source'
+                ? 'sourceUnavailable'
+                : scope === 'service' || status === 503
+                  ? 'temporarilyUnavailable'
+                  : status === 400 || status === 409 || status === 403
+                    ? 'request'
+                    : 'unreachable';
   return {
-    ...(nested as unknown as Session),
-    sid: text(nested.id) ?? text(nested.sid),
-    playlist,
-    // Relative to the playlist, not this page: the cast page refuses a speed URL on another origin than the
-    // playlist's ("Invalid media URL"), and Hearth's `speedUrl` is a path.
-    speed: href(nested.speedUrl, playlist) ?? href(nested.speed, playlist),
-    publicBase,
-    lanBase,
-    lanPlaylist: lanBase && relativePlaylist ? new URL(relativePlaylist, lanBase).href : undefined,
-    castOrigin: origin(answer.castOrigin) ?? origin(nested.castOrigin),
-    hinted: answer.hinted === true || nested.hinted === true || undefined,
-    narrow: answer.narrow === true || nested.narrow === true || undefined,
-    directFailure: answer.degraded === true ? knownCause(text(answer.directFailure)) : undefined,
-    release,
-    duration: number(nested.duration) ?? 0,
-    audioTrack: number(nested.audioTrack) ?? 0,
-    audioTracks: Array.isArray(nested.audioTracks)
-      ? (nested.audioTracks as Session['audioTracks'])
-      : [],
-    subtitles: remuxSubtitles(nested.subtitles),
-    control:
-      controls.end || controls.heartbeat || controls.report
-        ? controls
-        : (nested.control as Session['control'] | undefined),
-    startupTiming: timing ?? undefined,
+    failure: mapped,
+    code,
+    displayText: text(failure?.displayText) ?? text(body?.displayText),
+    httpStatus: status,
   };
 }
 
-async function errorBody(response: Response): Promise<{
-  error?: string;
-  cause?: PlaybackCause;
-  formats?: string[];
-  releaseUnavailable?: true;
-}> {
-  const body = record(await response.json().catch(() => null));
-  const error = text(body?.error);
-  const formats: unknown = body?.formats;
-  return {
-    error,
-    cause: knownCause(text(body?.cause)) ?? debridPlayCodeOf(response, body),
-    ...(error === 'store_unavailable' && body?.scope === 'release'
-      ? { releaseUnavailable: true as const }
-      : {}),
-    formats: Array.isArray(formats)
-      ? formats
-          .filter(
-            (ext: unknown): ext is string =>
-              typeof ext === 'string' && /^\.[a-z0-9]{1,5}$/i.test(ext),
-          )
-          .slice(0, 20)
-      : undefined,
-  };
-}
+const RELOAD_GUARD = 'den.playback-sessions-v1.reload';
 
-function knownCause(cause: string | undefined): PlaybackCause | undefined {
-  switch (cause) {
-    case 'managed_prepare_timeout':
-    case 'torbox_authentication_failed':
-    case 'torbox_dolby_vision_unsupported':
-    case 'torbox_item_not_found':
-    case 'torbox_malformed_response':
-    case 'torbox_managed_streaming_unavailable_for_plan':
-    case 'torbox_playlist_unavailable':
-    case 'torbox_rate_limited':
-    case 'torbox_receiver_unsupported':
-    case 'torbox_refused':
-    case 'torbox_unavailable':
-    case 'torbox_unreachable':
-    case 'torbox_unsafe_stream_url':
-      return cause;
-    default:
-      return undefined;
+function reloadForMinimumVersion(body: Json | null): boolean {
+  if (__DEN_TV__ || text(body?.action) !== 'reload') return false;
+  try {
+    if (globalThis.sessionStorage?.getItem(RELOAD_GUARD) === '1') return false;
+    globalThis.sessionStorage?.setItem(RELOAD_GUARD, '1');
+  } catch {
+    // The in-memory navigation still occurs; a repeated 426 will be displayed if storage is unavailable.
   }
+  globalThis.location?.reload?.();
+  return true;
 }
 
-function knownCode(error: string | undefined): PlaybackErrorCode | undefined {
-  switch (error) {
-    case 'bad_request':
-    case 'direct_unavailable':
-    case 'idempotency_conflict':
-    case 'no_release':
-    case 'playback_busy':
-    case 'playback_timeout':
-    case 'playback_unavailable':
-    case 'replacement_pending':
-    case 'source_unavailable':
-      return error;
-    default:
-      return undefined;
-  }
-}
-
-function failureOf(
-  status: number,
-  error: string | undefined,
-  cause?: PlaybackCause,
-): Failure | 'legacy' {
-  // TorBox is down or slow: a wait for Hearth's Retry-After (its next recovery probe), whatever the status.
-  if (cause === 'debrid_down' || cause === 'debrid_slow') return 'temporarilyUnavailable';
-  // Hearth includes a closed, non-secret cause when its preferred source failed and its fallback then found
-  // nothing usable. That is a source failure with an actionable explanation, not an ordinary empty result.
-  if (status === 404 && error === 'no_release') return cause ? 'sourceUnavailable' : 'none';
-  if (status === 404 && error !== 'no_release') return 'legacy';
-  if (status === 409 && error === 'replacement_pending') return 'starting';
-  if (status === 400 || status === 409) return 'request';
-  if (status === 429) return 'busy';
-  if (status === 401) return 'login';
-  if (status === 410) return 'ended';
-  if (status === 502) return 'sourceUnavailable';
-  if (status === 503) return 'temporarilyUnavailable';
-  if (status === 504) return 'timedOut';
-  return 'unreachable';
-}
-
-function key(): string {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  const bytes = new Uint8Array(16);
-  globalThis.crypto?.getRandomValues(bytes);
-  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-/**
- * Resolve one intentional playback attempt. A second request is made only after an ambiguous transport outcome or
- * cut-off 200 response, and reuses the same key/body so Hearth cannot create a second Remux session.
- */
-export async function startPlayback(
+async function operation(
   url: string,
-  want: PlaybackWant,
-  fetchImpl: typeof fetch = relayFetch,
+  method: 'POST' | 'PUT',
+  body: Json,
+  locale: string,
+  fetchImpl: typeof fetch,
   signal?: AbortSignal,
-): Promise<Session | PlaybackRefused> {
-  const idempotencyKey = key();
-  const body = JSON.stringify(want);
+): Promise<{ response: Response; body: Json } | PlaybackRefused> {
+  const encoded = JSON.stringify(body);
   for (let attempt = 0; attempt < 2; attempt++) {
     let response: Response;
     try {
       const deadline = AbortSignal.timeout(PLAYBACK_ANSWER_MS);
       response = await fetchImpl(url, {
-        method: 'POST',
-        headers: {
-          accept: 'application/json',
-          'content-type': 'application/json',
-          'idempotency-key': idempotencyKey,
-          // A viewer pressed Play: Hearth may choose from a stream list that went out before the slowest indexer,
-          // and asks again for every indexer before it says nothing plays (`fetchSourceList`'s `early`).
-          [EARLY_ANSWER_HEADER]: '1',
-        },
-        body,
+        method,
+        headers: playbackHeaders(locale),
+        body: encoded,
         cache: 'no-store',
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       });
     } catch {
-      if (signal?.aborted || attempt > 0) return { failure: 'unreachable' };
-      console.warn(
-        'Managed playback got no complete HTTP answer; retrying the same operation idempotently.',
-      );
+      if (signal?.aborted || attempt === 1) return { failure: 'unreachable' };
       continue;
     }
-    if (response.ok) {
-      const session = await response
-        .json()
-        .then((json) => sessionOf(json, response.headers.get('server-timing')))
-        .catch(() => null);
-      if (session) {
-        // hls.js and the Cast receiver can layer a VTT sidecar over either delivery path. Native HLS cannot:
-        // its system UI only sees renditions named by the master playlist.
-        if (
-          session.external ||
-          (want.player !== 'native' &&
-            session.subtitles?.some((track) => track.source === 'built-in'))
-        ) {
-          const directTracks = session.subtitles ?? [];
-          const external = await directSubtitles(
-            url,
-            want,
-            session.release,
-            fetchImpl,
-            signal,
-            directTracks,
-          );
-          if (external) {
-            session.subtitles = [
-              ...directTracks.filter((track) => track.delivery !== 'sidecar'),
-              ...external.subtitles,
-            ];
-            session.externalSubtitles = external.tracks;
-            session.loadExternalSubtitle = external.load;
-            session.subtitleSource = 'den_subtitles';
-            session.dispose = external.dispose;
-          }
-        }
-        return session;
-      }
-      if (attempt === 0 && !signal?.aborted) {
-        console.warn(
-          'Managed playback returned an incomplete success response; replaying the same operation idempotently.',
-        );
-        continue;
-      }
+    const parsed = record(await response.json().catch(() => null));
+    if (response.status === 426) {
+      if (reloadForMinimumVersion(parsed)) return { failure: 'unreachable', code: 'reload' };
       return {
         failure: 'protocol',
-        code: 'unexpected_response',
+        code: 'update_required',
+        displayText: text(parsed?.displayText) ?? 'Update required.',
         httpStatus: response.status,
       };
     }
-    const { error, cause, formats, releaseUnavailable } = await errorBody(response);
-    const failure = failureOf(response.status, error, cause);
-    const retryMs =
-      response.status === 429 ||
-      failure === 'starting' ||
-      failure === 'temporarilyUnavailable' ||
-      response.status === 504 ||
-      cause === 'torbox_rate_limited'
-        ? retryAfterMs(response, 0) || undefined
-        : undefined;
-    return {
-      failure,
-      code: knownCode(error) ?? 'unexpected_response',
-      ...(cause ? { cause } : {}),
-      ...(failure === 'none' && formats?.length ? { formats } : {}),
-      httpStatus: response.status,
-      ...(releaseUnavailable ? { releaseUnavailable } : {}),
-      ...(retryMs ? { retryMs } : {}),
-    };
+    if (!response.ok) {
+      const refused = failureOf(response.status, parsed);
+      if (response.status === 429 || refused.failure === 'temporarilyUnavailable')
+        refused.retryMs = retryAfterMs(response, 0) || undefined;
+      return refused;
+    }
+    if (parsed) return { response, body: parsed };
+    if (attempt === 1)
+      return { failure: 'protocol', code: 'unexpected_response', httpStatus: response.status };
   }
   return { failure: 'unreachable' };
+}
+
+interface SharedOperation {
+  base: string;
+  want: PlaybackWant;
+  fetchImpl: typeof fetch;
+}
+
+function sessionOf(shared: SharedOperation, answer: Json, timing?: string | null): Session | null {
+  if (answer.availability !== 'ready') return null;
+  const delivery = record(answer.delivery);
+  const external = record(answer.externalAction);
+  const playlist = href(delivery?.url ?? external?.url);
+  const sessionId = text(answer.sessionId);
+  const continuityId = text(answer.continuityId);
+  if (!playlist || !sessionId || !continuityId) return null;
+  const tracks = record(answer.tracks);
+  const selection = record(tracks?.selection);
+  const audioSelection = record(selection?.audio);
+  const subtitleSelection = record(selection?.subtitle);
+  const audio = Array.isArray(tracks?.audio)
+    ? tracks.audio.flatMap((candidate) => {
+        const track = record(candidate);
+        const handle = text(track?.handle);
+        if (!handle) return [];
+        return [
+          {
+            handle,
+            language: text(track?.language),
+            name: text(track?.label),
+            channels: 0,
+            commentary: false,
+          },
+        ];
+      })
+    : [];
+  const subtitles = Array.isArray(tracks?.subtitles)
+    ? tracks.subtitles.flatMap((candidate) => {
+        const track = record(candidate);
+        const handle = text(track?.handle);
+        const language = text(track?.language);
+        const label = text(track?.label);
+        if (!handle || !language || !label) return [];
+        const trackDelivery = record(track?.delivery);
+        const url = trackDelivery?.kind === 'sidecar' ? sidecarHref(trackDelivery.url) : undefined;
+        return [
+          {
+            value: handle,
+            language,
+            name: label,
+            ...(url ? { url, delivery: 'sidecar' as const } : {}),
+          },
+        ];
+      })
+    : [];
+  const selectedAudio = text(audioSelection?.active) ?? 'automatic';
+  const selectedSubtitle = text(subtitleSelection?.active) ?? 'off';
+  const allowedActions = supportedPlaybackActions(answer.allowedActions);
+  const externalSubtitles = subtitles.flatMap((track) =>
+    track.url
+      ? [{ value: track.value, language: track.language, name: track.name, url: track.url }]
+      : [],
+  );
+  const session: Session = {
+    external: !!external,
+    externalAction: external ? playlist : undefined,
+    playlist,
+    duration: 0,
+    release: {
+      label: shared.want.release.label,
+      filename: shared.want.release.filename,
+      size: shared.want.release.size ?? 0,
+      description: shared.want.release.description,
+      readiness: shared.want.release.readiness,
+    },
+    audioTrack: Math.max(
+      0,
+      audio.findIndex((track) => track.handle === selectedAudio),
+    ),
+    audioTracks: audio,
+    subtitles,
+    externalSubtitles,
+    loadExternalSubtitle: async (value) =>
+      externalSubtitles.find((track) => track.value === value) ?? null,
+    startupTiming: timing ?? undefined,
+    sid: sessionId,
+    hinted: answer.hinted === true || undefined,
+    narrow: answer.narrow === true || undefined,
+    publicBase: href(answer.publicBase),
+    lanBase: href(answer.lanBase),
+    castOrigin: origin(answer.castOrigin),
+  };
+  if (session.lanBase)
+    session.lanPlaylist = new URL(new URL(playlist).pathname, session.lanBase).href;
+  session.neutral = {
+    sessionId,
+    continuityId,
+    allowedActions,
+    audioHandles: audio.map((track) => track.handle),
+    subtitleHandles: subtitles.map((track) => track.value),
+    selectedAudio,
+    selectedSubtitle,
+    expiresAt: typeof delivery?.expiresAt === 'number' ? delivery.expiresAt : undefined,
+    close: () => void closeSession(shared, sessionId, allowedActions),
+    selectTracks: (nextAudio, nextSubtitle) =>
+      selectTracks(shared, sessionId, allowedActions, nextAudio, nextSubtitle),
+    renew: () => renewSession(shared, sessionId, allowedActions),
+  };
+  return session;
+}
+
+async function closeSession(
+  shared: SharedOperation,
+  sessionId: string,
+  actions: PlaybackAction[],
+): Promise<void> {
+  if (!actions.includes('close')) return;
+  void shared
+    .fetchImpl(`${shared.base}/sessions/${encodeURIComponent(sessionId)}/close`, {
+      method: 'POST',
+      headers: playbackHeaders(shared.want.interfaceLocale),
+      body: JSON.stringify({ requestId: key(), v: 1 }),
+      cache: 'no-store',
+      keepalive: true,
+    })
+    .catch(() => {});
+}
+
+async function selectTracks(
+  shared: SharedOperation,
+  sessionId: string,
+  actions: PlaybackAction[],
+  audio: string,
+  subtitle: string,
+): Promise<Session | null> {
+  if (!actions.includes('select_tracks')) return null;
+  const result = await operation(
+    `${shared.base}/sessions/${encodeURIComponent(sessionId)}/tracks`,
+    'PUT',
+    { audio, requestId: key(), subtitle, v: 1 },
+    shared.want.interfaceLocale,
+    shared.fetchImpl,
+  );
+  return 'failure' in result
+    ? null
+    : sessionOf(shared, result.body, result.response.headers.get('server-timing'));
+}
+
+async function renewSession(
+  shared: SharedOperation,
+  sessionId: string,
+  actions: PlaybackAction[],
+): Promise<Session | null> {
+  if (!actions.includes('renew')) return null;
+  const result = await operation(
+    `${shared.base}/sessions/${encodeURIComponent(sessionId)}/renew`,
+    'POST',
+    { requestId: key(), v: 1 },
+    shared.want.interfaceLocale,
+    shared.fetchImpl,
+  );
+  return 'failure' in result
+    ? null
+    : sessionOf(shared, result.body, result.response.headers.get('server-timing'));
+}
+
+export async function startPlayback(
+  base: string,
+  want: PlaybackWant,
+  fetchImpl: typeof fetch = relayFetch,
+  signal?: AbortSignal,
+): Promise<Session | PlaybackRefused> {
+  const replace = want.replaceSessionId;
+  let result = await operation(
+    replace ? `${base}/sessions/${encodeURIComponent(replace)}/replace` : `${base}/sessions`,
+    'POST',
+    {
+      ...(!replace ? { contentRef: want.contentRef } : {}),
+      selection: want.selection,
+      delivery: want.delivery,
+      ...(!replace && want.continuityId ? { continuityId: want.continuityId } : {}),
+      ...(want.player ? { player: want.player } : {}),
+      ...(want.ipv4Hint ? { ipv4Hint: want.ipv4Hint } : {}),
+      ...(want.noHint ? { noHint: true } : {}),
+      ...(want.wideListener ? { wideListener: true } : {}),
+      requestId: key(),
+      v: 1,
+    },
+    want.interfaceLocale,
+    fetchImpl,
+    signal,
+  );
+  if ('failure' in result) {
+    if (result.httpStatus === 428 && !want.ipv4Hint && !want.noHint) {
+      const hint = await ipv4Hint();
+      return startPlayback(
+        base,
+        { ...want, ...(hint ? { ipv4Hint: hint } : { noHint: true }) },
+        fetchImpl,
+        signal,
+      );
+    }
+    return result;
+  }
+  const shared = { base, want, fetchImpl };
+  const representedSelection = record(result.body.selection);
+  if (
+    want.selection.mode === 'explicit' &&
+    text(representedSelection?.sourceOptionId) !== want.selection.sourceOptionId
+  ) {
+    if (replace)
+      return {
+        failure: 'sourceUnavailable',
+        code: 'replacement_unavailable',
+      };
+    const unexpectedSession = text(result.body.sessionId);
+    if (unexpectedSession)
+      void closeSession(
+        shared,
+        unexpectedSession,
+        supportedPlaybackActions(result.body.allowedActions),
+      );
+    return { failure: 'protocol', code: 'unexpected_selection' };
+  }
+  let session = sessionOf(shared, result.body, result.response.headers.get('server-timing'));
+  if (session) return session;
+  const sessionId = text(result.body.sessionId);
+  const actions = supportedPlaybackActions(result.body.allowedActions);
+  if (sessionId && actions.includes('retry')) {
+    const retried = await operation(
+      `${base}/sessions/${encodeURIComponent(sessionId)}/retry`,
+      'POST',
+      { requestId: key(), v: 1 },
+      want.interfaceLocale,
+      fetchImpl,
+      signal,
+    );
+    if ('failure' in retried) {
+      void closeSession(shared, sessionId, actions);
+      return retried;
+    }
+    result = retried;
+    session = sessionOf(shared, result.body, result.response.headers.get('server-timing'));
+    if (session) return session;
+  }
+  if (sessionId) void closeSession(shared, sessionId, actions);
+  const refused = failureOf(result.response.status, result.body);
+  if (result.body.availability === 'preparing') refused.failure = 'starting';
+  return refused;
 }

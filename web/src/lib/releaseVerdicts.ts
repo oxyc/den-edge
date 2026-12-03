@@ -95,9 +95,10 @@ export function nothingFits(failure: Failure): boolean {
 export function unchangedNotice(
   failure: Failure,
   ended?: string | null,
-  refused?: { code?: string; cause?: string },
+  refused?: { code?: string; cause?: string; displayText?: string },
 ): string {
   const carriesOn = 'this carries on as it was.';
+  if (refused?.displayText) return `${refused.displayText} ${carriesOn}`;
   // Hearth's own reason for refusing a TorBox stream, where it gave one: "couldn't use that request" read as a fault
   // in the page, when what refused was TorBox, or the receiver it was meant for.
   switch (refused?.cause) {

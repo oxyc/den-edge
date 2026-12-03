@@ -15,6 +15,38 @@ const session = {
   audioTracks: [],
 };
 
+const neutralSource = {
+  title: session.release.filename,
+  name: session.release.label,
+  url: 'http://scout.test/config/play/source-ticket',
+  behaviorHints: { filename: session.release.filename },
+  attributes: { sizeBytes: session.release.size },
+  denSource: {
+    sourceOptionId: 'source-packaged-tv1',
+    contentRef: 'content-packaged-tv1',
+    readiness: 'ready',
+    actions: ['play'],
+  },
+};
+
+const neutralSession = {
+  v: 1,
+  availability: 'ready',
+  allowedActions: ['close'],
+  sessionId: session.sid,
+  continuityId: 'continuity-packaged-tv1',
+  selection: { mode: 'automatic' },
+  delivery: { kind: 'remote', url: session.playlist },
+  tracks: {
+    audio: [],
+    subtitles: [],
+    selection: {
+      audio: { active: null, requested: 'automatic', fallback: false },
+      subtitle: { active: null, requested: 'off', fallback: false },
+    },
+  },
+};
+
 const cors = {
   'access-control-allow-origin': E2E_ORIGIN,
   'access-control-allow-headers': '*',
@@ -53,12 +85,11 @@ async function routePackagedPlayback(page, { holdPlayback = false } = {}) {
       return route.fulfill({ status: 201, headers: cors, json: session });
     if (url.pathname === '/direct/releases')
       return route.fulfill({ headers: cors, json: { releases: [] } });
-    if (url.pathname === '/den/config/playback') {
+    if (url.pathname === '/scout/config/stream/movie/tt42.json')
+      return route.fulfill({ headers: cors, json: { streams: [neutralSource] } });
+    if (url.pathname === '/den/config/playback/sessions') {
       await playbackGate;
-      return route.fulfill({
-        headers: cors,
-        json: { url: session.playlist, release: session.release },
-      });
+      return route.fulfill({ headers: cors, json: neutralSession });
     }
     if (url.pathname === '/reel/transport') {
       const body = request.postDataJSON();
@@ -72,7 +103,11 @@ async function routePackagedPlayback(page, { holdPlayback = false } = {}) {
         },
       });
     }
-    if (url.pathname.endsWith('/end') || request.method() === 'DELETE') {
+    if (
+      url.pathname.endsWith('/end') ||
+      url.pathname.endsWith('/close') ||
+      request.method() === 'DELETE'
+    ) {
       ended.push(url.pathname);
       return route.fulfill({ status: 204, headers: cors });
     }
@@ -219,7 +254,7 @@ test('packaged managed playback routes its relative media capability through the
     .poll(() => video.evaluate((element) => element.currentTime), { timeout: 30_000 })
     .toBeGreaterThan(resumedAt + 0.5);
 
-  expect(requests).toContain(`${SERVICE} POST /den/config/playback`);
+  expect(requests).toContain(`${SERVICE} POST /den/config/playback/sessions`);
   expect(requests).toContain(`${SERVICE} GET /direct/s/packaged-tv1/sig/master.m3u8`);
   expect(misrouted).toEqual([]);
   expect(classifiedElsewhere).toEqual([]);

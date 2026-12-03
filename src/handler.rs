@@ -575,9 +575,8 @@ fn preflight() -> Response {
     let mut resp = Response::new(Body::empty());
     *resp.status_mut() = StatusCode::NO_CONTENT;
     let headers = resp.headers_mut();
-    // Hearth exposes its default-off playback capability as a bare OPTIONS request. A browser on the dedicated TV
-    // origin preflights that non-safelisted method before sending it, so OPTIONS must authorize itself here; without
-    // it the healthy capability is indistinguishable from an unavailable player and every source loses its Play link.
+    // Neutral playback carries an explicit contract/client tuple on capability and control requests. The packaged
+    // TV origin therefore preflights even GET; all four names must be authorized together.
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
         HeaderValue::from_static("GET, PUT, POST, DELETE, OPTIONS"),
@@ -587,7 +586,8 @@ fn preflight() -> Response {
         HeaderValue::from_static(
             "content-type, x-den-link, x-den-library-token, x-den-library-member, \
              x-den-exclusive-attempt, x-den-successor-token, x-den-grant, \
-             x-den-wire, x-den-wire-min, x-den-generation, idempotency-key",
+             x-den-wire, x-den-wire-min, x-den-generation, idempotency-key, \
+             x-den-playback-sessions, x-den-client, x-den-client-version, x-den-interface-locale",
         ),
     );
     headers.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
@@ -1001,18 +1001,47 @@ fn reel_route(rest: &str) -> &'static str {
     }
 }
 
-/// A configured or virtual combined-Den install's one playback operation. Keeping this structural avoids ever
-/// treating a config segment as a metric label.
+/// A configured or virtual combined-Den install's neutral playback operation. The operation labels contain no
+/// opaque handles, so neither a scoped source/session id nor a config segment can become a metric label.
+pub(crate) fn den_playback_route(path: &str) -> Option<&'static str> {
+    let rest = path.strip_prefix("/den/")?;
+    let (config, operation) = rest.split_once('/')?;
+    if config.is_empty() || config.contains('/') {
+        return None;
+    }
+    let segments: Vec<_> = operation.split('/').collect();
+    match segments.as_slice() {
+        ["playback", "capabilities"] => Some("/den/:config/playback/capabilities"),
+        ["playback", "preparations"] => Some("/den/:config/playback/preparations"),
+        ["playback", "preparations", handle, action]
+            if !handle.is_empty() && matches!(*action, "retry" | "close") =>
+        {
+            Some("/den/:config/playback/preparations/:id/:action")
+        }
+        ["playback", "sessions"] => Some("/den/:config/playback/sessions"),
+        ["playback", "sessions", handle, "tracks"] if !handle.is_empty() => {
+            Some("/den/:config/playback/sessions/:id/tracks")
+        }
+        ["playback", "sessions", handle, action]
+            if !handle.is_empty() && matches!(*action, "renew" | "replace" | "retry" | "close") =>
+        {
+            Some("/den/:config/playback/sessions/:id/:action")
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn den_playback_path(path: &str) -> bool {
-    let Some(rest) = path.strip_prefix("/den/") else { return false };
-    let Some((config, operation)) = rest.split_once('/') else { return false };
-    !config.is_empty() && operation == "playback"
+    den_playback_route(path).is_some()
 }
 
 /// A stable label per route, so a key in a path never becomes a metric label or a log field.
 pub fn route_label(path: &str) -> &'static str {
     if let Some(rest) = path.strip_prefix("/reel/") {
         return reel_route(rest);
+    }
+    if let Some(playback) = den_playback_route(path) {
+        return playback;
     }
     match path {
         "/health" => "/health",
@@ -1105,7 +1134,6 @@ pub fn route_label(path: &str) -> &'static str {
         p if p.starts_with("/scout/") => "/scout",
         p if p.starts_with("/atlas/") => "/atlas",
         p if p.starts_with("/subtitles/") => "/subtitles",
-        p if den_playback_path(p) => "/den/:config/playback",
         p if crate::cast::is_stage_path(p) => "/den/:config/cast-subtitle",
         p if p == "/den" || p.starts_with("/den/") => "/den",
         p if p.starts_with("/remux/") => "/remux",
@@ -1126,7 +1154,6 @@ fn allowed_methods(route: &str) -> Option<&'static [Method]> {
     const GET: &[Method] = &[Method::GET];
     const GET_PUT: &[Method] = &[Method::GET, Method::PUT];
     const POST: &[Method] = &[Method::POST];
-    const POST_OPTIONS: &[Method] = &[Method::POST, Method::OPTIONS];
     const PUT: &[Method] = &[Method::PUT];
     const DELETE: &[Method] = &[Method::DELETE];
     const GET_POST: &[Method] = &[Method::GET, Method::POST];
@@ -1193,9 +1220,12 @@ fn allowed_methods(route: &str) -> Option<&'static [Method]> {
         | "/playback/route"
         | "/playback/cast"
         | "/device-log" => Some(POST),
-        // Bare OPTIONS is Web's authenticated live Hearth capability probe. CORS preflights are answered before
-        // dispatch and never enter the relay.
-        "/den/:config/playback" => Some(POST_OPTIONS),
+        "/den/:config/playback/capabilities" => Some(GET),
+        "/den/:config/playback/preparations"
+        | "/den/:config/playback/preparations/:id/:action"
+        | "/den/:config/playback/sessions"
+        | "/den/:config/playback/sessions/:id/:action" => Some(POST),
+        "/den/:config/playback/sessions/:id/tracks" => Some(PUT),
         "/den/:config/cast-subtitle" => Some(POST),
         "/metadata/title" => Some(PUT),
         "/link" | "/pair/:sid" | "/lib/:id" | "/lib/:id/rewrite/:rid" | "/sync/:id" | "/grant/:gid" => {
@@ -1221,7 +1251,7 @@ fn body_cap(route: &str) -> usize {
         | "/playback/outcome"
         | "/playback/route"
         | "/playback/cast" => 2048,
-        "/den/:config/playback" => 16 * 1024,
+        route if route.starts_with("/den/:config/playback/") => 16 * 1024,
         "/den/:config/cast-subtitle" => crate::cast::MAX_SUBTITLE_BYTES,
         "/assistant/dropbox" | "/assistant/drain" | "/assistant/ack" => crate::assistant::DROPBOX_BODY_BYTES,
         "/assistant/append" => crate::assistant::APPEND_BODY_BYTES,
@@ -1549,19 +1579,32 @@ pub mod tests {
 
     #[test]
     fn den_playback_and_guest_install_have_fixed_bounded_routes() {
-        for path in ["/den/sealed-config/playback", "/den/~deadbeef/playback"] {
-            assert!(den_playback_path(path));
-            assert_eq!(route_label(path), "/den/:config/playback");
+        for (suffix, label, method) in [
+            ("capabilities", "/den/:config/playback/capabilities", Method::GET),
+            ("preparations", "/den/:config/playback/preparations", Method::POST),
+            (
+                "preparations/prep_opaque/retry",
+                "/den/:config/playback/preparations/:id/:action",
+                Method::POST,
+            ),
+            ("sessions", "/den/:config/playback/sessions", Method::POST),
+            ("sessions/session_opaque/renew", "/den/:config/playback/sessions/:id/:action", Method::POST),
+            ("sessions/session_opaque/tracks", "/den/:config/playback/sessions/:id/tracks", Method::PUT),
+        ] {
+            let path = format!("/den/sealed-config/playback/{suffix}");
+            assert!(den_playback_path(&path));
+            assert_eq!(route_label(&path), label);
+            assert!(allowed_methods(label).is_some_and(|methods| methods.contains(&method)));
+            assert_eq!(body_cap(label), 16 * 1024);
         }
         for path in ["/den/sealed-config/cast-subtitle", "/den/~deadbeef/cast-subtitle"] {
             assert_eq!(route_label(path), "/den/:config/cast-subtitle");
         }
-        assert!(!den_playback_path("/den/sealed-config/playback/extra"));
-        assert_eq!(allowed_methods("/den/:config/playback"), Some(&[Method::POST, Method::OPTIONS][..]));
-        assert_eq!(body_cap("/den/:config/playback"), 16 * 1024);
+        assert!(!den_playback_path("/den/sealed-config/playback"));
+        assert!(!den_playback_path("/den/sealed-config/playback/sessions/id/delete"));
         assert_eq!(allowed_methods("/den/:config/cast-subtitle"), Some(&[Method::POST][..]));
         assert_eq!(body_cap("/den/:config/cast-subtitle"), crate::cast::MAX_SUBTITLE_BYTES);
-        assert!(!is_control("/den/:config/playback", &Method::POST));
+        assert!(!is_control("/den/:config/playback/sessions", &Method::POST));
         for (path, at) in [
             ("/den/configure", "configure"),
             ("/den/validate", "validate"),
@@ -1582,7 +1625,7 @@ pub mod tests {
     async fn den_playback_capability_probe_is_default_off() {
         let h = Harness::new();
         assert_eq!(
-            h.send("OPTIONS", "/den/sealed/playback", None, &[]).await.status(),
+            h.send("GET", "/den/sealed/playback/capabilities", None, &[]).await.status(),
             StatusCode::NOT_FOUND
         );
     }
@@ -2372,7 +2415,10 @@ pub mod tests {
         assert!(
             allowed.contains("x-den-library-token")
                 && allowed.contains("x-den-library-member")
-                && allowed.contains("x-den-link"),
+                && allowed.contains("x-den-link")
+                && allowed.contains("x-den-playback-sessions")
+                && allowed.contains("x-den-client-version")
+                && allowed.contains("x-den-interface-locale"),
             "{allowed}"
         );
         let methods = preflight.headers()[header::ACCESS_CONTROL_ALLOW_METHODS].to_str().unwrap();

@@ -93,8 +93,12 @@ test('an explicitly addressed future-series episode still crosses the playback b
 }) => {
   const boundaryRequests = await open(page, { query: '&episode=1&season=1&direct-play' });
   await expect
-    .poll(() => boundaryRequests.find(({ url }) => url.endsWith('/remux/releases'))?.body)
-    .toMatchObject({ season: 1, episode: 1 });
+    .poll(() =>
+      boundaryRequests.some(({ url }) =>
+        decodeURIComponent(new URL(url).pathname).endsWith('/stream/series/tt2007:1:1.json'),
+      ),
+    )
+    .toBe(true);
 });
 
 for (const [label, firstAir] of [

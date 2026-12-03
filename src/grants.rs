@@ -1735,8 +1735,17 @@ pub fn allowed(addon: &str, method: &Method, rest: &str) -> bool {
     }
     match addon {
         "den" => {
+            let playback = crate::handler::den_playback_route(&format!("/den/guest{rest}"));
             (read && matches!(rest, "/configure" | "/configure/" | "/config-key" | "/manifest.json"))
-                || (matches!(*method, Method::POST | Method::OPTIONS) && rest == "/playback")
+                || matches!(
+                    (playback, method),
+                    (Some("/den/:config/playback/capabilities"), &Method::GET)
+                        | (Some("/den/:config/playback/preparations"), &Method::POST)
+                        | (Some("/den/:config/playback/preparations/:id/:action"), &Method::POST)
+                        | (Some("/den/:config/playback/sessions"), &Method::POST)
+                        | (Some("/den/:config/playback/sessions/:id/:action"), &Method::POST)
+                        | (Some("/den/:config/playback/sessions/:id/tracks"), &Method::PUT)
+                )
                 || (*method == Method::POST && matches!(rest, "/availability" | "/validate"))
                 || (read
                     && (under("/stream")
@@ -2558,7 +2567,7 @@ mod tests {
         assert_eq!(
             h.send(
                 "POST",
-                "/den/sealed/playback",
+                "/den/sealed/playback/sessions",
                 Some("{}".into()),
                 &[("content-type", "application/json")],
             )
@@ -2694,7 +2703,7 @@ mod tests {
 
     #[test]
     fn a_guest_may_browse_and_never_reach_streams_or_setup() {
-        let (get, post, options) = (Method::GET, Method::POST, Method::OPTIONS);
+        let (get, post, put, options) = (Method::GET, Method::POST, Method::PUT, Method::OPTIONS);
         assert!(allowed("scout", &get, "/manifest.json"));
         assert!(allowed("scout", &post, "/availability"));
         for path in [
@@ -2738,7 +2747,12 @@ mod tests {
         assert!(allowed("den", &get, "/stream/movie/tt1.json"));
         assert!(!allowed("den", &post, "/stream/movie/tt1.json"));
         assert!(!allowed("den", &get, "/play/ticket"));
-        assert!(allowed("den", &options, "/playback"));
+        assert!(allowed("den", &get, "/playback/capabilities"));
+        assert!(allowed("den", &post, "/playback/sessions"));
+        assert!(allowed("den", &post, "/playback/sessions/session_opaque/renew"));
+        assert!(allowed("den", &put, "/playback/sessions/session_opaque/tracks"));
+        assert!(!allowed("den", &post, "/playback/sessions/session_opaque/tracks"));
+        assert!(!allowed("den", &options, "/playback"));
         assert!(!allowed("den", &options, "/validate"));
         assert!(!allowed("den", &post, "/migrate"), "a guest never exchanges the host's configs");
     }
@@ -3549,14 +3563,16 @@ mod tests {
 
         let answer = h
             .send(
-                "POST",
-                &format!("/den/~{gid}/playback"),
-                Some(json!({ "imdb": "tt1" }).to_string()),
+                "PUT",
+                &format!("/den/~{gid}/playback/sessions/session_opaque/tracks"),
+                Some(
+                    json!({"v":1,"requestId":"guest-attempt","audio":"automatic","subtitle":"off"})
+                        .to_string(),
+                ),
                 &[
                     (HEADER, credential.as_str()),
                     ("host", "d.oxy.fi"),
                     ("content-type", "application/json"),
-                    ("idempotency-key", "guest-attempt"),
                     ("x-den-owner", "forged"),
                 ],
             )
@@ -3568,12 +3584,11 @@ mod tests {
             assert_eq!(path, "/den/_guest");
             assert_eq!(headers["x-den-edge-secret"], "edge-secret");
             assert_eq!(headers["x-den-owner"], format!("grant:{gid}"));
-            assert_eq!(headers["x-den-managed-playback"], "1");
-            assert_eq!(headers["idempotency-key"], "guest-attempt");
+            assert!(headers["x-den-playback-grants"].to_str().unwrap().contains("deliver_remote"));
             let envelope: Value = serde_json::from_str(body).unwrap();
-            assert_eq!(envelope["request"]["method"], "POST");
-            assert_eq!(envelope["request"]["path"], "/playback");
-            assert_eq!(envelope["request"]["body"]["imdb"], "tt1");
+            assert_eq!(envelope["request"]["method"], "PUT");
+            assert_eq!(envelope["request"]["path"], "/playback/sessions/session_opaque/tracks");
+            assert_eq!(envelope["request"]["body"]["requestId"], "guest-attempt");
         }
     }
 
@@ -3611,28 +3626,25 @@ mod tests {
         let answer = crate::handler::tests::body_text(response).await;
         assert!(!answer.contains(&"H".repeat(16)), "the host bearer returned to the guest: {answer}");
 
-        let cast = h
+        let control = h
             .send(
-                "POST",
-                &format!("/den/~{gid}/playback"),
-                Some(json!({ "imdb": "tt1", "player": "cast" }).to_string()),
-                &[
-                    (HEADER, credential.as_str()),
-                    ("host", "d.oxy.fi"),
-                    ("content-type", "application/json"),
-                    ("idempotency-key", "guest-cast-1"),
-                ],
+                "PUT",
+                &format!("/den/~{gid}/playback/sessions/session_opaque/tracks"),
+                Some(
+                    json!({"v":1,"requestId":"guest-track-1","audio":"automatic","subtitle":"off"})
+                        .to_string(),
+                ),
+                &[(HEADER, credential.as_str()), ("host", "d.oxy.fi"), ("content-type", "application/json")],
             )
             .await;
-        assert_eq!(cast.status(), StatusCode::OK);
-        let cast_answer = crate::handler::tests::body_text(cast).await;
-        assert!(cast_answer.contains("https://flux.tb-cdn.io/x.m3u8"));
-        assert!(!cast_answer.contains(&"H".repeat(16)));
+        assert_eq!(control.status(), StatusCode::OK);
+        let control_answer = crate::handler::tests::body_text(control).await;
+        assert!(!control_answer.contains(&"H".repeat(16)));
         let (_, headers, body) = seen.lock().unwrap().last().unwrap().clone();
         assert_eq!(headers["x-den-owner"], format!("grant:{gid}"));
         let envelope: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(envelope["request"]["path"], "/playback");
-        assert_eq!(envelope["request"]["body"]["player"], "cast");
+        assert_eq!(envelope["request"]["path"], "/playback/sessions/session_opaque/tracks");
+        assert_eq!(envelope["request"]["body"]["requestId"], "guest-track-1");
         assert_eq!(envelope["host"]["den"], "H".repeat(64));
 
         let before = seen.lock().unwrap().len();

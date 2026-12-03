@@ -26,6 +26,16 @@ export interface TitleSource {
   identity: string;
   /** scout's `attributes` as sent: what den-core's `rank_releases` ranks it by. */
   attributes: Record<string, unknown>;
+  /** Hearth's opaque source/session binding; absent from legacy Scout answers. */
+  denSource?: {
+    sourceOptionId: string;
+    contentRef: string;
+    readiness: 'ready' | 'preparing' | 'unavailable' | 'unknown';
+    actions: ('play' | 'prepare')[];
+  };
+  /** Localized display text from Hearth. It is never parsed for provider or capability semantics. */
+  name?: string;
+  description?: string;
 }
 
 /** The releases as `rank_releases` takes them: scout's attributes, with each one's identity and file name (a
@@ -107,6 +117,27 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
       else a[key] = value;
     const texts = (value: unknown) =>
       Array.isArray(value) ? value.filter((s): s is string => typeof s === 'string') : [];
+    const neutral = s.denSource && typeof s.denSource === 'object' ? s.denSource : undefined;
+    const readiness = neutral?.readiness ?? 'unknown';
+    const sourceOptionId = neutral?.sourceOptionId;
+    const contentRef = neutral?.contentRef;
+    const actions = Array.isArray(neutral?.actions)
+      ? neutral.actions.filter(
+          (action: unknown): action is 'play' | 'prepare' =>
+            action === 'play' || action === 'prepare',
+        )
+      : [];
+    const denSource =
+      typeof sourceOptionId === 'string' &&
+      sourceOptionId.length > 0 &&
+      typeof contentRef === 'string' &&
+      contentRef.length > 0 &&
+      (readiness === 'ready' ||
+        readiness === 'preparing' ||
+        readiness === 'unavailable' ||
+        readiness === 'unknown')
+        ? { sourceOptionId, contentRef, readiness, actions }
+        : undefined;
     return [
       {
         filename,
@@ -133,6 +164,9 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
         probed: a.probed === true,
         identity: releaseIdentity(s.url, s.behaviorHints?.filename),
         attributes: a,
+        denSource,
+        name: typeof s.name === 'string' && s.name ? s.name : undefined,
+        description: typeof s.description === 'string' && s.description ? s.description : undefined,
       },
     ];
   });
@@ -213,6 +247,7 @@ export async function fetchSourceList(
   fresh = false,
   early = false,
   allowCinema = false,
+  presentationLocale?: string,
 ): Promise<SourceListResult> {
   try {
     const id =
@@ -223,6 +258,10 @@ export async function fetchSourceList(
     const query = new URLSearchParams();
     if (fresh) query.set('fresh', '1');
     if (allowCinema) query.set('allowCinema', '1');
+    if (isDen(addon) && presentationLocale) {
+      query.set('denInterfaceLocale', presentationLocale);
+      query.set('denSourcePresentationClient', '1');
+    }
     const queryString = query.toString();
     const response = await fetchImpl(queryString ? `${url}?${queryString}` : url, init);
     const retry = response.headers.has('retry-after') ? retryAfterMs(response, 60_000) : undefined;

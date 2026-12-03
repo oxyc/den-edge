@@ -1,6 +1,6 @@
 // A title whose only releases are cinema recordings, opened by a guest: Hearth's availability verdict names the reason,
 // the title page says why it won't play well, and Play asks first. Cancel plays nothing; Play anyway asks Hearth's
-// playback for the cinema-recording copies (`allowCinema`).
+// neutral source list for the cinema-recording copies (`allowCinema=1`), then its opaque session control.
 import { test, expect } from '@playwright/test';
 import { E2E_ORIGIN as ORIGIN } from './base-url.mjs';
 import { CODE, GID, newEdge, routeGuestEdge } from './guest-edge.mjs';
@@ -43,9 +43,32 @@ test('a cinema-only title explains itself and plays only after Play anyway', asy
       },
     }),
   );
+  const sourceRequests = [];
+  await page.route(`${ORIGIN}/den/~${GID}/stream/movie/tt43.json**`, (route) => {
+    sourceRequests.push(new URL(route.request().url()).search);
+    return route.fulfill({
+      json: {
+        streams: [
+          {
+            name: 'Cinema recording',
+            description: 'Poor picture and sound',
+            title: 'Movie.1003.CAM.mkv',
+            url: `${ORIGIN}/den/p/cinema-ticket`,
+            behaviorHints: { filename: 'Movie.1003.CAM.mkv' },
+            denSource: {
+              sourceOptionId: 'source_cinema',
+              contentRef: 'content_cinema',
+              readiness: 'ready',
+              actions: ['play'],
+            },
+          },
+        ],
+        denSourcePresentation: { version: 1, minimumClientVersion: 1, interfaceLocale: 'en-US' },
+      },
+    });
+  });
   const playbacks = [];
-  await page.route(`${ORIGIN}/den/~${GID}/playback`, (route) => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204 });
+  await page.route(`${ORIGIN}/den/~${GID}/playback/sessions`, (route) => {
     playbacks.push(route.request().postDataJSON());
     return route.fulfill({ status: 503, json: { error: 'unavailable' } });
   });
@@ -81,5 +104,12 @@ test('a cinema-only title explains itself and plays only after Play anyway', asy
   await play.click();
   await question.getByRole('button', { name: 'Play anyway' }).click();
   await expect.poll(() => playbacks.length, { timeout: 30_000 }).toBeGreaterThan(0);
-  expect(playbacks[0]).toMatchObject({ imdb: 'tt43', allowCinema: true });
+  expect(
+    sourceRequests.some((search) => new URLSearchParams(search).get('allowCinema') === '1'),
+  ).toBe(true);
+  expect(playbacks[0]).toMatchObject({
+    v: 1,
+    contentRef: 'content_cinema',
+    selection: { mode: 'automatic' },
+  });
 });

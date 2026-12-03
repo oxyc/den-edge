@@ -302,116 +302,13 @@ fn session_end_url(target: &str, body: &[u8]) -> Option<String> {
     Some(url.to_string())
 }
 
-fn playback_session(body: &[u8]) -> Option<(String, String)> {
+fn neutral_remote_session(body: &[u8]) -> Option<()> {
     let value: serde_json::Value = serde_json::from_slice(body).ok()?;
-    value.get("session")?.as_object()?;
-    let playlist = value.get("url")?.as_str()?;
-    let root = signed_session_root(playlist)?.to_owned();
-    let end = value
-        .pointer("/session/endUrl")
-        .and_then(serde_json::Value::as_str)
-        .filter(|path| *path == root)
-        .unwrap_or(&root)
-        .to_owned();
-    Some((playlist.to_owned(), end))
-}
-
-async fn discard_failed_playback_session(state: &AppState, body: &[u8], rid: &str, owner: Option<&str>) {
-    let Some((_, end)) = playback_session(body) else { return };
-    let Some(url) = target(&state.relays, &end) else { return };
-    let mut request =
-        axum::http::Request::builder().method(Method::DELETE).uri(url).header("x-request-id", rid);
-    if let Some(secret) = &state.remux_edge_secret {
-        request = request.header("x-den-edge-secret", secret);
-    }
-    if let Some(owner) = owner {
-        request = request.header("x-den-owner", owner);
-    }
-    let Ok(request) = request.body(Full::new(Bytes::new())) else { return };
-    let _ = tokio::time::timeout(FAILED_SESSION_CLEANUP_TIMEOUT, state.relay_client.request(request)).await;
-}
-
-/// Tell Hearth whether a provisional managed Remux answer became externally reachable. Hearth owns replay state;
-/// Edge owns the public listener, so this small authenticated callback is the only fact the two layers must share.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PlaybackFinalization {
-    Accepted,
-    Rejected,
-    Ambiguous,
-}
-
-/// The playback operation exactly as it was sent: Hearth matches its outcome against the request it recorded, which
-/// includes the receipt, so the outcome must carry the same receipt headers or Hearth refuses it as a conflict.
-type PlaybackFinalizer = (
-    String,
-    Bytes,
-    Option<String>,
-    axum::http::HeaderValue,
-    Option<crate::playback_receipts::PlaybackContext>,
-);
-
-#[allow(clippy::too_many_arguments)]
-async fn finalize_playback(
-    state: &AppState,
-    target: &str,
-    body: Bytes,
-    rid: &str,
-    owner: Option<&str>,
-    key: axum::http::HeaderValue,
-    receipt: Option<&crate::playback_receipts::PlaybackContext>,
-    outcome: &'static str,
-) -> PlaybackFinalization {
-    let Some(secret) = state.remux_edge_secret.as_deref() else { return PlaybackFinalization::Rejected };
-    let mut request = axum::http::Request::builder()
-        .method(Method::POST)
-        .uri(target)
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::ACCEPT, "application/json")
-        .header("x-request-id", rid)
-        .header("x-den-edge-secret", secret)
-        .header("x-den-managed-playback", "1")
-        .header("x-den-playback-finalization", "1")
-        .header("x-den-playback-finalize", outcome)
-        .header("idempotency-key", key);
-    if let Some(owner) = owner {
-        request = request.header("x-den-owner", owner);
-    }
-    if let Some(receipt) = receipt {
-        request = request
-            .header("x-den-receipt-library", receipt.library.as_str())
-            .header("x-den-receipt-kid", receipt.kid.as_str())
-            .header("x-den-receipt-public", receipt.public.as_str())
-            .header("x-den-receipt-id", receipt.id.as_str())
-            .header("x-den-receipt-token", receipt.token.as_str());
-    }
-    let Ok(request) = request.body(Full::new(body)) else { return PlaybackFinalization::Rejected };
-    match tokio::time::timeout(FAILED_SESSION_CLEANUP_TIMEOUT, state.relay_client.request(request)).await {
-        Ok(Ok(response)) if response.status() == StatusCode::NO_CONTENT => PlaybackFinalization::Accepted,
-        Ok(Ok(_)) => PlaybackFinalization::Rejected,
-        Ok(Err(_)) | Err(_) => PlaybackFinalization::Ambiguous,
-    }
-}
-
-async fn abort_playback(
-    state: &AppState,
-    finalizer: Option<PlaybackFinalizer>,
-    session: &[u8],
-    rid: &str,
-    owner: Option<&str>,
-) -> PlaybackFinalization {
-    let outcome = match finalizer {
-        Some((target, request, owner, key, receipt)) => {
-            finalize_playback(state, &target, request, rid, owner.as_deref(), key, receipt.as_ref(), "abort")
-                .await
-        }
-        None => PlaybackFinalization::Accepted,
-    };
-    // A rejected or ambiguous abort may mean this idempotency key was already committed. Deleting that shared
-    // session would poison its valid replay. Legacy playback has no finalizer and retains its prior cleanup path.
-    if outcome == PlaybackFinalization::Accepted {
-        discard_failed_playback_session(state, session, rid, owner).await;
-    }
-    outcome
+    let delivery = value.pointer("/delivery/url")?.as_str()?;
+    (value.get("availability")?.as_str()? == "ready"
+        && value.pointer("/delivery/kind")?.as_str()? == "remote"
+        && signed_session_root(delivery).is_some())
+    .then_some(())
 }
 
 async fn discard_failed_public_session(state: &AppState, target: &str, body: &[u8], rid: &str) {
@@ -532,13 +429,13 @@ fn member_claim(req: &Request) -> Option<String> {
     )
 }
 
-fn idempotency_key(req: &Request) -> Result<Option<axum::http::HeaderValue>, ()> {
-    let Some(value) = req.headers().get("idempotency-key") else { return Ok(None) };
-    let bytes = value.as_bytes();
-    if bytes.is_empty() || bytes.len() > 128 || !bytes.iter().all(|b| b.is_ascii_graphic() && *b != b',') {
-        return Err(());
-    }
-    Ok(Some(value.clone()))
+fn playback_request_id(body: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let request = value.get("requestId")?.as_str()?;
+    (!request.is_empty()
+        && request.len() <= 128
+        && request.bytes().all(|byte| byte.is_ascii_graphic() && byte != b','))
+    .then(|| request.to_owned())
 }
 
 /// The video a request is for, when it names one.
@@ -1105,13 +1002,22 @@ async fn relay_with(
     let started = tokio::time::Instant::now();
     let method = req.method().clone();
     let original_query = req.uri().query().map(str::to_owned);
-    let playback_path = crate::handler::den_playback_path(req.uri().path());
-    let playback = playback_path && method == Method::POST;
-    let playback_probe = playback_path && method == Method::OPTIONS;
+    let playback_route = crate::handler::den_playback_route(req.uri().path());
+    let playback = playback_route.is_some();
+    let playback_probe = playback_route == Some("/den/:config/playback/capabilities");
+    let playback_start = playback_route == Some("/den/:config/playback/sessions") && method == Method::POST;
+    let playback_replace = playback_route == Some("/den/:config/playback/sessions/:id/:action")
+        && req.uri().path().ends_with("/replace")
+        && method == Method::POST;
+    let playback_headers: Vec<_> =
+        ["x-den-playback-sessions", "x-den-client", "x-den-client-version", "x-den-interface-locale"]
+            .into_iter()
+            .filter_map(|name| req.headers().get(name).cloned().map(|value| (name, value)))
+            .collect();
     let receipt_end =
         playback_receipt_path(req.uri().path()) && matches!(method, Method::POST | Method::DELETE);
     let play_ticket = play_ticket_path(req.uri().path()) && matches!(method, Method::GET | Method::HEAD);
-    let receipt_library = if playback && grant.is_none() {
+    let receipt_library = if playback_start && grant.is_none() {
         let claim = member_claim(&req);
         if crate::library::is_household_member(state, claim.as_deref()).await {
             claim.and_then(|claim| claim.split_once(':').map(|(library, _)| library.to_owned()))
@@ -1125,11 +1031,11 @@ async fn relay_with(
         return json(StatusCode::NOT_FOUND, "not_found");
     }
     let cancel = method == Method::DELETE && scout_cancel(req.uri().path(), req.uri().query());
-    if !matches!(method, Method::GET | Method::HEAD | Method::POST)
-        && !playback_probe
-        && !cancel
-        && !receipt_end
-    {
+    let allowed_method = matches!(method, Method::GET | Method::HEAD | Method::POST)
+        || (playback && method == Method::PUT)
+        || cancel
+        || receipt_end;
+    if !allowed_method {
         return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
     }
     // On the public web name, Scout and the combined Den addon answer only to a device that holds a household
@@ -1189,6 +1095,27 @@ async fn relay_with(
             return json(StatusCode::NOT_FOUND, "not_found");
         }
     }
+    let playback_owner = playback.then(|| {
+        grant.as_ref().map_or_else(
+            || {
+                member_claim(&req)
+                    .and_then(|claim| {
+                        claim.split_once(':').map(|(library, _)| format!("household:{library}"))
+                    })
+                    .unwrap_or_else(|| "edge:lan".to_owned())
+            },
+            |guest| format!("grant:{}", guest.gid),
+        )
+    });
+    let playback_grants = playback.then(|| {
+        let delivery =
+            if matches!(face, crate::handler::Face::Web | crate::handler::Face::Tv) || grant.is_some() {
+                "deliver_remote"
+            } else {
+                "deliver_lan"
+            };
+        format!("close,{delivery},prepare,renew,replace,retry,select_tracks,start")
+    });
     // The visitor's budget is spent first, and only an address past it is asked whether it is a member and has
     // the larger one. That order is deliberate: checking membership first would let a forged member header make
     // every relayed request do a library lookup, which is the work this limit exists to protect.
@@ -1318,6 +1245,7 @@ async fn relay_with(
         && (req.uri().path() == "/remux/session" || regrant)
         && method == Method::POST;
     let public_playback = playback && (member_only || guest_playback);
+    let public_playback_listener = public_playback && (playback_start || playback_replace);
     if regrant && !public_session {
         return json(StatusCode::NOT_FOUND, "not_found");
     }
@@ -1331,15 +1259,7 @@ async fn relay_with(
         }
     };
     let content_type = req.headers().get(header::CONTENT_TYPE).cloned();
-    let idempotency = if playback {
-        match idempotency_key(&req) {
-            Ok(key) => key,
-            Err(()) => return bad_request("idempotency_key"),
-        }
-    } else {
-        None
-    };
-    if public_session
+    if (public_session || public_playback_listener)
         && (state.public_media_base.is_none() || state.public_media_socket.is_none() || address.is_none())
     {
         guest_refused("public_media_unavailable");
@@ -1460,7 +1380,7 @@ async fn relay_with(
         _ => body,
     };
     // The page's report of its own IPv4 address is for this server alone: remux never sees it.
-    let (body, hint, no_hint) = if public_session {
+    let (body, hint, no_hint) = if public_session || public_playback_listener {
         match take_hint(body) {
             Some(taken) => taken,
             None => return bad_request("ipv4_hint_body"),
@@ -1482,10 +1402,8 @@ async fn relay_with(
         (body, false)
     };
     let unreached = wide_asked && grant.is_none();
-    // A managed Hearth operation may fall back to Remux. Preserve the caller's Cast intent at this outer boundary:
-    // if the direct TorBox path is unavailable, the listener must be opened for the receiver rather than only the
-    // browser's address. The guest's legacy `/remux/session` path keeps its stricter refusal below; only Hearth's
-    // authenticated, per-operation fallback reaches this branch.
+    // Preserve the caller's receiver intent at this outer boundary: a remote receiver needs a wide listener, while
+    // an in-page player starts with the observed browser address. Hearth still receives no authority from this field.
     let cast = (public_session || public_playback)
         && serde_json::from_slice::<serde_json::Value>(&body)
             .ok()
@@ -1499,11 +1417,16 @@ async fn relay_with(
     // The page looks its address up only when asked to, so a visitor seen over IPv4 — most of them — never makes
     // that third-party request: an IPv6 visitor that said neither `ipv4Hint` nor `noHint` is sent back for one
     // before anything reaches remux or the listener.
-    if public_session && !cast && hint.is_none() && !no_hint && address.is_some_and(|a| a.is_ipv6()) {
+    if (public_session || public_playback_listener)
+        && !cast
+        && hint.is_none()
+        && !no_hint
+        && address.is_some_and(|a| a.is_ipv6())
+    {
         state.metrics.record_public_media_hint_wanted(if guest_remux { "guest" } else { "member" });
         return json(StatusCode::PRECONDITION_REQUIRED, "ipv4_hint_wanted");
     }
-    let hinted = match (public_session && !cast && !unreached, address, hint) {
+    let hinted = match ((public_session || public_playback_listener) && !cast && !unreached, address, hint) {
         (true, Some(source), Some(hint)) if source.is_ipv6() => match hint_address(&hint) {
             Ok(v4) => Some(std::net::IpAddr::V4(v4)),
             Err(reason) => {
@@ -1513,7 +1436,7 @@ async fn relay_with(
         },
         _ => None,
     };
-    if let (true, Some(g), Some(source)) = (public_session, &grant, address) {
+    if let (true, Some(g), Some(source)) = (public_session || public_playback_listener, &grant, address) {
         // The wide scope opens the listener to more than the guest's own address, and a guest is never given it:
         // an IPv6 guest without a usable hint, or a Cast guest, is turned away rather than let in to everyone. Nor
         // may one grant open sources without end by changing address, observed or hinted. The media base is an IPv4
@@ -1538,7 +1461,7 @@ async fn relay_with(
             return json(StatusCode::TOO_MANY_REQUESTS, "too_many_sources");
         }
     }
-    if let (true, None, Some(hinted)) = (public_session, &grant, hinted) {
+    if let (true, None, Some(hinted)) = (public_session || public_playback_listener, &grant, hinted) {
         // A member is never refused the wide scope, so a hint only narrows its grant; but a hint is whatever the page
         // says, so one member's addresses are still counted, as a guest's are.
         if !allow_member_hint(state, &ip, hinted) {
@@ -1546,6 +1469,28 @@ async fn relay_with(
             return json(StatusCode::TOO_MANY_REQUESTS, "hint_limit");
         }
     }
+    // Neutral creation/replacement has no legacy two-phase finalizer. Prove the remote listener before asking
+    // Hearth to mutate the session, so a listener refusal cannot strand an opaque outcome the client never received.
+    let preopened_listener = if public_playback_listener {
+        let (Some(socket), Some(address)) = (&state.public_media_socket, address) else {
+            return json(StatusCode::SERVICE_UNAVAILABLE, "public_media_unavailable");
+        };
+        let asked = if hinted.is_some() { "hint" } else { listener_scope(cast, unreached, address) };
+        if !heard(
+            state,
+            open_public_listener(socket, hinted.unwrap_or(address), asked.starts_with("wide:")).await,
+        ) {
+            guest_refused("public_listener_unavailable");
+            return crate::handler::retry_after(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &error("public_listener_unavailable"),
+                1_000,
+            );
+        }
+        Some(asked)
+    } else {
+        None
+    };
     // Nothing of the browser's goes along but what the addon reads: not its cookies, which carry its Access
     // session, nor anything Cloudflare added. Its validators do, so a revalidation is the addon's 304 rather
     // than the whole answer again, and the encodings it takes, so a large file (atlas's labels) arrives gzipped
@@ -1571,11 +1516,12 @@ async fn relay_with(
     } else {
         (method, target, body)
     };
+    let receipt_request_id = playback_request_id(&body);
     let receipt = if let Some(library) = receipt_library.as_deref() {
         match crate::playback_receipts::authorize(
             state,
             library,
-            idempotency.as_ref().and_then(|value| value.to_str().ok()).unwrap_or(rid),
+            receipt_request_id.as_deref().unwrap_or(rid),
         )
         .await
         {
@@ -1585,14 +1531,6 @@ async fn relay_with(
                 None
             }
         }
-    } else {
-        None
-    };
-    let playback_finalizer = if public_playback {
-        idempotency.clone().map(|key| {
-            let owner = grant.as_ref().map(|guest| format!("grant:{}", guest.gid));
-            (target.clone(), body.clone(), owner, key, receipt.clone())
-        })
     } else {
         None
     };
@@ -1653,13 +1591,22 @@ async fn relay_with(
             || grant.as_ref().is_some_and(|guest| guest.remux() || guest.overlay)
     }) {
         out = out.header("x-den-edge-secret", secret);
-        if let Some(g) = grant.as_ref() {
-            // Hearth uses the same owner for idempotency and for a Remux fallback; never accept this value from Web.
+        if let Some(owner) = playback_owner.as_deref() {
+            out = out.header("x-den-owner", owner);
+        } else if let Some(g) = grant.as_ref() {
             out = out.header("x-den-owner", format!("grant:{}", g.gid));
         }
     }
+    if let Some(grants) = playback_grants.as_deref() {
+        out = out.header("x-den-playback-grants", grants);
+    }
+    // Hearth's neutral facade still uses this trusted Edge marker to admit the direct delivery path. It is
+    // server-issued only for an authenticated public playback principal; LAN keeps its existing Remux-only route.
     if public_playback {
-        out = out.header("x-den-managed-playback", "1").header("x-den-playback-finalization", "1");
+        out = out.header("x-den-managed-playback", "1");
+    }
+    for (name, value) in playback_headers {
+        out = out.header(name, value);
     }
     if let Some(receipt) = receipt {
         out = out
@@ -1668,9 +1615,6 @@ async fn relay_with(
             .header("x-den-receipt-public", receipt.public)
             .header("x-den-receipt-id", receipt.id)
             .header("x-den-receipt-token", receipt.token);
-    }
-    if let Some(key) = idempotency {
-        out = out.header("idempotency-key", key);
     }
     // Only den-remux consumes this for its per-viewer start budget. Do not broaden the visitor-address data
     // handed to unrelated addons merely because they share the relay implementation.
@@ -1761,20 +1705,6 @@ async fn relay_with(
             .insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
         return response;
     }
-    // Capability discovery reflects Hearth's live route, not merely Edge's flag. Its body and headers are not part
-    // of the public contract: only an exact 204 opts Web in, while other statuses let it keep legacy playback.
-    if playback_probe {
-        drop(slot);
-        let mut response = Response::new(Body::empty());
-        *response.status_mut() = parts.status;
-        response
-            .headers_mut()
-            .insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
-        if parts.status == StatusCode::NO_CONTENT {
-            response.headers_mut().insert(header::ALLOW, axum::http::HeaderValue::from_static("POST"));
-        }
-        return response;
-    }
     // An answer that says it is too large is refused whole, before any of it is passed on.
     if http_body::Body::size_hint(&body).lower() > MAX_ANSWER_BYTES as u64 {
         state.metrics.stream_terminated(
@@ -1841,23 +1771,11 @@ async fn relay_with(
         }
     }
     let mut scope = None;
-    let playback_session = public_playback && parts.status.is_success() && playback_session(&bytes).is_some();
+    let playback_session =
+        public_playback && parts.status.is_success() && neutral_remote_session(&bytes).is_some();
     if playback_session
         && (state.public_media_base.is_none() || state.public_media_socket.is_none() || address.is_none())
     {
-        let owner = grant.as_ref().map(|g| format!("grant:{}", g.gid));
-        if abort_playback(state, playback_finalizer.clone(), &bytes, rid, owner.as_deref()).await
-            != PlaybackFinalization::Accepted
-        {
-            log_relay_error(
-                "error",
-                "playback_abort_failed",
-                &upstream,
-                StatusCode::BAD_GATEWAY,
-                started,
-                rid,
-            );
-        }
         return json(StatusCode::BAD_GATEWAY, "source_unavailable");
     }
     if (public_session && parts.status == opened) || playback_session {
@@ -1867,71 +1785,9 @@ async fn relay_with(
             let asked = if hinted.is_some() { "hint" } else { listener_scope(cast, unreached, address) };
             scope = Some(ListenerScope(asked));
             let wide = asked.starts_with("wide:");
-            if heard(state, open_public_listener(socket, hinted.unwrap_or(address), wide).await) {
-                if playback_session {
-                    let committed = match playback_finalizer.clone() {
-                        Some((target, request, owner, key, receipt)) => {
-                            finalize_playback(
-                                state,
-                                &target,
-                                request,
-                                rid,
-                                owner.as_deref(),
-                                key,
-                                receipt.as_ref(),
-                                "commit",
-                            )
-                            .await
-                        }
-                        None => PlaybackFinalization::Rejected,
-                    };
-                    if committed == PlaybackFinalization::Ambiguous {
-                        log_relay_error(
-                            "error",
-                            "playback_commit_unknown",
-                            &upstream,
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            started,
-                            rid,
-                        );
-                        // The commit may already have landed. Ending the session here could turn a committed replay
-                        // into a dead URL; leave the live session and terminal decision intact for the same-key retry.
-                        return crate::handler::retry_after(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            &error("playback_pending"),
-                            1_000,
-                        );
-                    }
-                    if committed == PlaybackFinalization::Rejected {
-                        log_relay_error(
-                            "error",
-                            "playback_commit_failed",
-                            &upstream,
-                            StatusCode::BAD_GATEWAY,
-                            started,
-                            rid,
-                        );
-                        let owner = grant.as_ref().map(|g| format!("grant:{}", g.gid));
-                        if abort_playback(state, playback_finalizer.clone(), &bytes, rid, owner.as_deref())
-                            .await
-                            != PlaybackFinalization::Accepted
-                        {
-                            log_relay_error(
-                                "error",
-                                "playback_abort_failed",
-                                &upstream,
-                                StatusCode::BAD_GATEWAY,
-                                started,
-                                rid,
-                            );
-                        }
-                        return crate::handler::retry_after(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            &error("source_unavailable"),
-                            1_000,
-                        );
-                    }
-                }
+            if preopened_listener == Some(asked)
+                || heard(state, open_public_listener(socket, hinted.unwrap_or(address), wide).await)
+            {
                 let who = if guest_remux || guest_playback { "guest" } else { "member" };
                 if hinted.is_some() {
                     state.metrics.record_public_media_hinted(who);
@@ -1956,8 +1812,12 @@ async fn relay_with(
                 if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
                     value["publicBase"] = serde_json::Value::String(base.clone());
                     if playback_session {
-                        if let Some(relative) = value.get("url").and_then(serde_json::Value::as_str) {
-                            value["url"] = serde_json::Value::String(format!("{base}{relative}"));
+                        if let Some(relative) = value
+                            .pointer("/delivery/url")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                        {
+                            value["delivery"]["url"] = serde_json::Value::String(format!("{base}{relative}"));
                         }
                     }
                     // Opened for the page's reported address: if it was wrong, the page asks again without it.
@@ -1985,21 +1845,7 @@ async fn relay_with(
                 }
             } else {
                 // A session that plays on is never ended for this: only one this call just made.
-                if playback_session {
-                    let owner = grant.as_ref().map(|g| format!("grant:{}", g.gid));
-                    if abort_playback(state, playback_finalizer.clone(), &bytes, rid, owner.as_deref()).await
-                        != PlaybackFinalization::Accepted
-                    {
-                        log_relay_error(
-                            "error",
-                            "playback_abort_failed",
-                            &upstream,
-                            StatusCode::BAD_GATEWAY,
-                            started,
-                            rid,
-                        );
-                    }
-                } else if !regrant {
+                if !playback_session && !regrant {
                     discard_failed_public_session(state, &target, &bytes, rid).await;
                 }
                 guest_refused("public_listener_unavailable");
@@ -3368,37 +3214,6 @@ mod tests {
     }
 
     #[test]
-    fn a_playback_session_is_recognised_only_by_its_strict_relative_signed_url() {
-        let sid = "A".repeat(22);
-        let sig = "b".repeat(22);
-        let playlist = format!("/remux/s/{sid}/{sig}/master.m3u8");
-        let body = json!({ "url": playlist, "session": { "endUrl": format!("/remux/s/{sid}/{sig}") } });
-        assert_eq!(
-            super::playback_session(body.to_string().as_bytes()),
-            Some((playlist, format!("/remux/s/{sid}/{sig}")))
-        );
-        assert!(
-            super::playback_session(br#"{"url":"https://evil.example/master.m3u8","session":{}}"#).is_none()
-        );
-        assert!(super::playback_session(br#"{"url":"/remux/s/a/b/master.m3u8"}"#).is_none());
-    }
-
-    #[test]
-    fn idempotency_keys_are_small_visible_and_opaque() {
-        let request = |value: &str| {
-            axum::http::Request::builder()
-                .uri("/den/config/playback")
-                .header("idempotency-key", value)
-                .body(Body::empty())
-                .unwrap()
-        };
-        assert_eq!(super::idempotency_key(&request("attempt-1")).unwrap().unwrap(), "attempt-1");
-        assert!(super::idempotency_key(&request("")).is_err());
-        assert!(super::idempotency_key(&request(&"a".repeat(129))).is_err());
-        assert!(super::idempotency_key(&request("combined,keys")).is_err());
-    }
-
-    #[test]
     fn only_a_single_configured_hearth_manifest_bypasses_the_member_gate() {
         assert!(super::den_install_manifest(&Method::GET, "/den/sealed/manifest.json"));
         assert!(super::den_install_manifest(&Method::HEAD, "/den/sealed/manifest.json"));
@@ -3413,7 +3228,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn playback_probe_is_authenticated_live_and_headerless() {
+    async fn neutral_playback_capability_is_authenticated_and_versioned() {
         use axum::http::{header, HeaderValue};
 
         let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -3424,14 +3239,18 @@ mod tests {
             async move {
                 sent.send((req.method().clone(), req.uri().path().to_owned(), req.headers().clone()))
                     .unwrap();
-                let status = if req.uri().path().contains("/compatible/") {
+                let status = if req.uri().path() == "/den/compatible/playback/capabilities" {
+                    StatusCode::OK
+                } else if req.uri().path().contains("/compatible/") {
                     StatusCode::NO_CONTENT
                 } else if req.uri().path().contains("/missing/") {
                     StatusCode::NOT_FOUND
                 } else {
                     StatusCode::SERVICE_UNAVAILABLE
                 };
-                let mut response = Response::new(Body::from("private upstream detail"));
+                let mut response = Response::new(Body::from(
+                    serde_json::json!({"v":1,"playbackSessions":1,"minimumClientVersion":411}).to_string(),
+                ));
                 *response.status_mut() = status;
                 response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static("secret=value"));
                 response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("99"));
@@ -3447,7 +3266,8 @@ mod tests {
         state.den_playback_enabled = true;
         state.remux_edge_secret = Some("edge-secret".into());
 
-        let visitor = h.send("OPTIONS", "/den/compatible/playback", None, &[("host", "d.oxy.fi")]).await;
+        let visitor =
+            h.send("GET", "/den/compatible/playback/capabilities", None, &[("host", "d.oxy.fi")]).await;
         assert_eq!(visitor.status(), StatusCode::NOT_FOUND);
         assert!(received.try_recv().is_err(), "an untrusted probe reached Hearth");
 
@@ -3500,33 +3320,40 @@ mod tests {
         assert_eq!((method, path.as_str()), (Method::GET, "/den/compatible/stream/movie/tt1.json"));
 
         for (config, expected) in [
-            ("compatible", StatusCode::NO_CONTENT),
+            ("compatible", StatusCode::OK),
             ("missing", StatusCode::NOT_FOUND),
             ("failing", StatusCode::SERVICE_UNAVAILABLE),
         ] {
             let response = h
                 .send(
-                    "OPTIONS",
-                    &format!("/den/{config}/playback"),
+                    "GET",
+                    &format!("/den/{config}/playback/capabilities"),
                     None,
-                    &[("host", "d.oxy.fi"), ("x-den-library-member", &claim)],
+                    &[
+                        ("host", "d.oxy.fi"),
+                        ("x-den-library-member", &claim),
+                        ("x-den-playback-sessions", "1"),
+                        ("x-den-client", "web"),
+                        ("x-den-client-version", "411"),
+                        ("x-den-interface-locale", "sv-SE"),
+                    ],
                 )
                 .await;
             assert_eq!(response.status(), expected);
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-            assert_eq!(
-                response.headers().get(header::ALLOW).map(HeaderValue::as_bytes),
-                (expected == StatusCode::NO_CONTENT).then_some(b"POST".as_slice())
-            );
             assert!(!response.headers().contains_key(header::SET_COOKIE));
-            assert!(!response.headers().contains_key(header::RETRY_AFTER));
-            assert!(crate::handler::tests::body_text(response).await.is_empty());
+            let _ = crate::handler::tests::body_text(response).await;
 
             let (method, path, headers) = received.recv().await.unwrap();
-            assert_eq!(method, Method::OPTIONS);
-            assert_eq!(path, format!("/den/{config}/playback"));
+            assert_eq!(method, Method::GET);
+            assert_eq!(path, format!("/den/{config}/playback/capabilities"));
             assert_eq!(headers["x-den-edge-secret"], "edge-secret");
-            assert!(!headers.contains_key("x-den-managed-playback"));
+            assert_eq!(headers["x-den-playback-sessions"], "1");
+            assert_eq!(headers["x-den-client"], "web");
+            assert_eq!(headers["x-den-client-version"], "411");
+            assert_eq!(headers["x-den-interface-locale"], "sv-SE");
+            assert!(headers["x-den-owner"].to_str().unwrap().starts_with("household:"));
+            assert!(headers["x-den-playback-grants"].to_str().unwrap().contains("deliver_remote"));
         }
     }
 
@@ -4326,8 +4153,15 @@ mod tests {
                 let (parts, body) = req.into_parts();
                 let body = axum::body::to_bytes(body, super::GUEST_BODY_BYTES).await.unwrap();
                 sent.send((parts.headers, body)).unwrap();
-                let mut response =
-                    Response::new(Body::from(json!({ "url": "https://flux.tb-cdn.io/x.m3u8" }).to_string()));
+                let mut response = Response::new(Body::from(
+                    json!({
+                        "v": 1,
+                        "availability": "unavailable",
+                        "allowedActions": ["close", "retry"],
+                        "failure": {"code":"temporarily_unavailable","scope":"source","displayText":"Try again."}
+                    })
+                    .to_string(),
+                ));
                 response
                     .headers_mut()
                     .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -4348,11 +4182,17 @@ mod tests {
         state.den_playback_enabled = true;
         state.remux_edge_secret = Some("real-edge-secret".into());
 
-        let body = json!({ "imdb": "tt1" }).to_string();
+        let body = json!({
+            "v": 1,
+            "requestId": "attempt-1",
+            "audio": "automatic",
+            "subtitle": "off"
+        })
+        .to_string();
         let visitor = h
             .send(
-                "POST",
-                "/den/config/playback",
+                "PUT",
+                "/den/config/playback/sessions/session_opaque/tracks",
                 Some(body.clone()),
                 &[("host", "d.oxy.fi"), ("content-type", "application/json")],
             )
@@ -4363,19 +4203,22 @@ mod tests {
         Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
         let answer = h
             .send(
-                "POST",
-                "/den/config/playback",
+                "PUT",
+                "/den/config/playback/sessions/session_opaque/tracks",
                 Some(body),
                 &[
                     ("host", "d.oxy.fi"),
                     ("content-type", "application/json"),
                     ("x-den-library-member", &claim),
-                    ("idempotency-key", "attempt-1"),
                     ("if-none-match", "\"cached\""),
                     ("accept-encoding", "gzip"),
                     ("x-den-edge-secret", "forged"),
                     ("x-den-owner", "forged"),
-                    ("x-den-managed-playback", "0"),
+                    ("x-den-playback-grants", "forged"),
+                    ("x-den-playback-sessions", "1"),
+                    ("x-den-client", "web"),
+                    ("x-den-client-version", "411"),
+                    ("x-den-interface-locale", "en-US"),
                 ],
             )
             .await;
@@ -4385,12 +4228,12 @@ mod tests {
         assert!(!answer.headers().contains_key(header::VARY));
         let (headers, _) = received.recv().await.unwrap();
         assert_eq!(headers["x-den-edge-secret"], "real-edge-secret");
-        assert_eq!(headers["x-den-managed-playback"], "1");
-        assert_eq!(headers["x-den-playback-finalization"], "1");
-        assert_eq!(headers["idempotency-key"], "attempt-1");
+        assert!(headers["x-den-owner"].to_str().unwrap().starts_with("household:"));
+        assert!(headers["x-den-playback-grants"].to_str().unwrap().contains("deliver_remote"));
+        assert_eq!(headers["x-den-playback-sessions"], "1");
+        assert_eq!(headers["x-den-client-version"], "411");
         assert_eq!(headers[header::ACCEPT_ENCODING], "identity");
         assert!(!headers.contains_key(header::IF_NONE_MATCH));
-        assert!(!headers.contains_key("x-den-owner"));
         assert!(!headers.contains_key("x-den-public-session"));
     }
 
@@ -4474,23 +4317,6 @@ mod tests {
         assert!(!received.recv().await.unwrap().1.contains_key("x-den-early-answer"));
         h.send("GET", "/scout/cfg/stream/movie/tt1.json", None, &[lan]).await;
         assert!(!received.recv().await.unwrap().1.contains_key("x-den-early-answer"));
-
-        // A viewer's Play through Hearth carries it too, for Hearth to ask its own list early.
-        let state = Arc::get_mut(&mut h.state).unwrap();
-        state.den_playback_enabled = true;
-        state.remux_edge_secret = Some("edge-secret".into());
-        let play = h
-            .send(
-                "POST",
-                "/den/cfg/playback",
-                Some("{}".into()),
-                &[lan, ("content-type", "application/json"), ("x-den-early-answer", "1")],
-            )
-            .await;
-        assert_eq!(play.status(), StatusCode::OK);
-        let (asked, headers) = received.recv().await.unwrap();
-        assert!(asked.ends_with("/playback"), "{asked}");
-        assert_eq!(headers["x-den-early-answer"], "1");
     }
 
     #[tokio::test]
@@ -4515,7 +4341,7 @@ mod tests {
         let answer = h
             .send(
                 "POST",
-                "/den/config/playback",
+                "/den/config/playback/sessions",
                 Some("{}".into()),
                 &[("host", "192.168.86.193:8094"), ("content-type", "application/json")],
             )
@@ -4523,13 +4349,14 @@ mod tests {
         assert_eq!(answer.status(), StatusCode::OK);
         let headers = received.recv().await.unwrap();
         assert_eq!(headers["x-den-edge-secret"], "real-edge-secret");
+        assert_eq!(headers["x-den-owner"], "edge:lan");
+        assert!(headers["x-den-playback-grants"].to_str().unwrap().contains("deliver_lan"));
         assert!(!headers.contains_key("x-den-managed-playback"));
-        assert!(!headers.contains_key("x-den-playback-finalization"));
         assert!(!headers.contains_key("x-den-public-session"));
     }
 
     #[tokio::test]
-    async fn managed_playback_bounds_both_the_request_and_collected_answer() {
+    async fn neutral_playback_bounds_both_the_request_and_collected_answer() {
         use axum::http::{header, HeaderValue};
         use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -4567,208 +4394,24 @@ mod tests {
             ("x-den-library-member", claim.as_str()),
         ];
 
-        let too_large =
-            h.send("POST", "/den/config/playback", Some("x".repeat(16 * 1024 + 1)), &headers).await;
+        let too_large = h
+            .send(
+                "PUT",
+                "/den/config/playback/sessions/session_opaque/tracks",
+                Some("x".repeat(16 * 1024 + 1)),
+                &headers,
+            )
+            .await;
         assert_eq!(too_large.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(requests.load(Ordering::Relaxed), 0, "an oversized request reached Hearth");
 
-        let answer = h.send("POST", "/den/config/playback", Some("{}".into()), &headers).await;
+        let answer = h
+            .send("PUT", "/den/config/playback/sessions/session_opaque/tracks", Some("{}".into()), &headers)
+            .await;
         assert_eq!(answer.status(), StatusCode::BAD_GATEWAY);
         assert_eq!(requests.load(Ordering::Relaxed), 1);
     }
 
-    #[tokio::test]
-    async fn a_remux_playback_without_a_public_listener_is_refused_and_cleaned_up() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-
-        let sid = "A".repeat(22);
-        let sig = "b".repeat(22);
-        let playlist = format!("/remux/s/{sid}/{sig}/master.m3u8");
-        let end = format!("/remux/s/{sid}/{sig}");
-        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let upstream_addr = upstream.local_addr().unwrap();
-        let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
-        let accept_abort = Arc::new(AtomicBool::new(true));
-        let answer = playlist.clone();
-        let app = axum::Router::new().fallback({
-            let accept_abort = Arc::clone(&accept_abort);
-            move |req: Request| {
-            let sent = sent.clone();
-            let answer = answer.clone();
-            let accept_abort = Arc::clone(&accept_abort);
-            async move {
-                let finalize = req
-                    .headers()
-                    .get("x-den-playback-finalize")
-                    .and_then(|value| value.to_str().ok())
-                    .map(str::to_owned);
-                sent.send((req.method().clone(), req.uri().path().to_owned(), finalize.clone())).unwrap();
-                if req.method() == Method::DELETE {
-                    return Response::new(Body::empty());
-                }
-                assert_eq!(req.headers()["x-den-playback-finalization"], "1");
-                if finalize.is_some() {
-                    let status =
-                        if accept_abort.load(Ordering::Relaxed) { StatusCode::NO_CONTENT } else { StatusCode::CONFLICT };
-                    return Response::builder().status(status).body(Body::empty()).unwrap();
-                }
-                crate::handler::json_reply(
-                    StatusCode::OK,
-                    &json!({ "url": answer, "session": { "endUrl": answer.trim_end_matches("/master.m3u8") } }),
-                )
-            }
-        }});
-        tokio::spawn(async move { axum::serve(upstream, app).await.unwrap() });
-
-        let mut h = Harness::new();
-        let state = Arc::get_mut(&mut h.state).unwrap();
-        state.relays =
-            crate::parse_relays(&format!("/den=http://{upstream_addr}, /remux=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
-        state.den_playback_enabled = true;
-        state.remux_edge_secret = Some("edge-secret".into());
-        let claim = registered_library(&h).await;
-        Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
-        let response = h
-            .send(
-                "POST",
-                "/den/config/playback",
-                Some("{}".into()),
-                &[
-                    ("host", "d.oxy.fi"),
-                    ("content-type", "application/json"),
-                    ("x-den-library-member", &claim),
-                    ("idempotency-key", "attempt-no-listener"),
-                ],
-            )
-            .await;
-        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-        assert_eq!(received.recv().await.unwrap(), (Method::POST, "/den/config/playback".into(), None));
-        assert_eq!(
-            received.recv().await.unwrap(),
-            (Method::POST, "/den/config/playback".into(), Some("abort".into()))
-        );
-        assert_eq!(received.recv().await.unwrap(), (Method::DELETE, end.clone(), None));
-
-        accept_abort.store(false, Ordering::Relaxed);
-        let response = h
-            .send(
-                "POST",
-                "/den/config/playback",
-                Some("{}".into()),
-                &[
-                    ("host", "d.oxy.fi"),
-                    ("content-type", "application/json"),
-                    ("x-den-library-member", &claim),
-                    ("idempotency-key", "attempt-already-committed"),
-                ],
-            )
-            .await;
-        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-        assert_eq!(received.recv().await.unwrap(), (Method::POST, "/den/config/playback".into(), None));
-        assert_eq!(
-            received.recv().await.unwrap(),
-            (Method::POST, "/den/config/playback".into(), Some("abort".into()))
-        );
-        assert!(received.try_recv().is_err(), "a rejected abort must preserve the committed session");
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn managed_remux_replay_is_committed_only_after_the_listener_opens() {
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-
-        let playlist = "/remux/s/AAAAAAAAAAAAAAAAAAAAAA/bbbbbbbbbbbbbbbbbbbbbb/master.m3u8";
-        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let upstream_addr = upstream.local_addr().unwrap();
-        let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
-        let app = axum::Router::new().fallback(move |req: Request| {
-            let sent = sent.clone();
-            async move {
-                assert_eq!(req.headers()["x-den-playback-finalization"], "1");
-                let finalize = req
-                    .headers()
-                    .get("x-den-playback-finalize")
-                    .and_then(|value| value.to_str().ok())
-                    .map(str::to_owned);
-                sent.send(finalize.clone()).unwrap();
-                if finalize.is_some() {
-                    return Response::builder().status(StatusCode::NO_CONTENT).body(Body::empty()).unwrap();
-                }
-                crate::handler::json_reply(
-                    StatusCode::OK,
-                    &json!({ "url": playlist, "session": { "endUrl": playlist.trim_end_matches("/master.m3u8") } }),
-                )
-            }
-        });
-        tokio::spawn(async move { axum::serve(upstream, app).await.unwrap() });
-
-        let mut h = Harness::new();
-        let socket = h.dir.join("managed-listener.sock");
-        let unix = tokio::net::UnixListener::bind(&socket).unwrap();
-        let (opened, mut opening) = tokio::sync::mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            for _ in 0..2 {
-                let (stream, _) = unix.accept().await.unwrap();
-                let mut stream = BufReader::new(stream);
-                let mut line = String::new();
-                stream.read_line(&mut line).await.unwrap();
-                opened.send(line).unwrap();
-                stream.into_inner().write_all(b"ok\n").await.unwrap();
-            }
-        });
-        let state = Arc::get_mut(&mut h.state).unwrap();
-        state.relays =
-            crate::parse_relays(&format!("/den=http://{upstream_addr}, /remux=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
-        state.tv_web_hosts = crate::parse_hosts("TV_WEB_HOSTS", "den-tv.oxy.fi");
-        state.den_playback_enabled = true;
-        state.remux_edge_secret = Some("edge-secret".into());
-        state.public_media_base = Some("https://203.0.113.10".into());
-        state.public_media_socket = Some(socket);
-        let claim = registered_library(&h).await;
-        Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
-
-        let stranger = h
-            .send(
-                "POST",
-                "/den/config/playback",
-                Some(json!({ "imdb": "tt1" }).to_string()),
-                &[
-                    ("host", "den-tv.oxy.fi"),
-                    ("content-type", "application/json"),
-                    ("idempotency-key", "attempt-tv-stranger"),
-                ],
-            )
-            .await;
-        assert_eq!(stranger.status(), StatusCode::NOT_FOUND);
-        assert!(received.try_recv().is_err(), "the TV host let a non-member reach Hearth");
-
-        for (host, key) in [("d.oxy.fi", "attempt-web-listener"), ("den-tv.oxy.fi", "attempt-tv-listener")] {
-            let response = h
-                .send(
-                    "POST",
-                    "/den/config/playback",
-                    Some(json!({ "imdb": "tt1" }).to_string()),
-                    &[
-                        ("host", host),
-                        ("content-type", "application/json"),
-                        ("x-den-library-member", &claim),
-                        ("idempotency-key", key),
-                    ],
-                )
-                .await;
-            assert_eq!(response.status(), StatusCode::OK, "{host}");
-            assert_eq!(received.recv().await.unwrap(), None, "{host}");
-            assert!(opening.recv().await.unwrap().contains(r#""open":true"#), "{host}");
-            assert_eq!(received.recv().await.unwrap().as_deref(), Some("commit"), "{host}");
-            let body = crate::handler::tests::body_json(response).await;
-            assert_eq!(body["url"], format!("https://203.0.113.10{playlist}"), "{host}");
-        }
-    }
-
-    /// The TV asks for a segment scan on the LAN face: a POST to the one scan route goes through, and nothing else
-    /// under `/remux/segments` does.
     #[tokio::test]
     async fn a_segment_scan_is_relayed_and_nothing_else_under_segments() {
         let mut h = Harness::new();
@@ -4834,6 +4477,114 @@ mod tests {
             0,
             "den-remux was not asked to create a session"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn neutral_remote_native_and_receiver_sessions_preopen_and_rewrite_only_signed_delivery() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let sid = "A".repeat(22);
+        let sig = "b".repeat(22);
+        let playlist = format!("/remux/s/{sid}/{sig}/master.m3u8");
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream.local_addr().unwrap();
+        let answer = playlist.clone();
+        let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+            let answer = answer.clone();
+            async move {
+                assert_eq!(req.method(), Method::POST);
+                assert_eq!(req.uri().path(), "/den/config/playback/sessions");
+                assert_eq!(req.headers()["x-den-edge-secret"], "edge-secret");
+                assert_eq!(req.headers()["x-den-playback-sessions"], "1");
+                assert_eq!(req.headers()["x-den-managed-playback"], "1");
+                assert!(req.headers()["x-den-owner"].to_str().unwrap().starts_with("household:"));
+                assert!(req.headers()["x-den-playback-grants"].to_str().unwrap().contains("deliver_remote"));
+                crate::handler::json_reply(
+                    StatusCode::OK,
+                    &json!({
+                        "v":1,
+                        "availability":"ready",
+                        "allowedActions":["close","renew","replace","select_tracks"],
+                        "sessionId":"session_opaque",
+                        "continuityId":"continuity_opaque",
+                        "receiptId":"receipt_opaque",
+                        "delivery":{"kind":"remote","url":answer},
+                        "tracks":{"audio":[],"subtitles":[],"selection":{
+                            "audio":{"active":null,"requested":"automatic","fallback":false},
+                            "subtitle":{"active":null,"requested":"off","fallback":false}
+                        }}
+                    }),
+                )
+            }
+        });
+        tokio::spawn(async move { axum::serve(upstream, app).await.unwrap() });
+
+        let mut h = Harness::new();
+        let socket = h.dir.join("neutral-listener.sock");
+        let unix = tokio::net::UnixListener::bind(&socket).unwrap();
+        let (sent, received) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let mut lines = Vec::new();
+            for _ in 0..2 {
+                let (stream, _) = unix.accept().await.unwrap();
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                stream.read_line(&mut line).await.unwrap();
+                lines.push(line);
+                stream.into_inner().write_all(b"ok\n").await.unwrap();
+            }
+            let _ = sent.send(lines);
+        });
+
+        let state = Arc::get_mut(&mut h.state).unwrap();
+        state.relays = crate::parse_relays(&format!("/den=http://{upstream_addr}"));
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.den_playback_enabled = true;
+        state.remux_edge_secret = Some("edge-secret".into());
+        state.public_media_base = Some("https://203.0.113.10".into());
+        state.public_media_socket = Some(socket);
+        state.cast_origin = Some("https://cast.oxy.fi".into());
+        let claim = registered_library(&h).await;
+        Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
+
+        for (player, request_id) in [("native", "attempt-native"), ("cast", "attempt-cast")] {
+            let response = h
+                .send(
+                    "POST",
+                    "/den/config/playback/sessions",
+                    Some(
+                        json!({
+                            "v":1,
+                            "requestId":request_id,
+                            "contentRef":"content_opaque",
+                            "selection":{"mode":"automatic"},
+                            "delivery":"remote",
+                            "player":player
+                        })
+                        .to_string(),
+                    ),
+                    &[
+                        ("host", "d.oxy.fi"),
+                        ("content-type", "application/json"),
+                        ("x-den-library-member", &claim),
+                        ("x-den-playback-sessions", "1"),
+                        ("x-den-client", "web"),
+                        ("x-den-client-version", "411"),
+                        ("x-den-interface-locale", "en-US"),
+                    ],
+                )
+                .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = crate::handler::tests::body_json(response).await;
+            assert_eq!(body["delivery"]["url"], format!("https://203.0.113.10{playlist}"));
+            assert_eq!(body["castOrigin"], "https://cast.oxy.fi");
+        }
+        let asks = received.await.unwrap();
+        for (line, scope) in asks.iter().zip(["browser", "cast"]) {
+            let ask: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+            assert_eq!(ask, json!({"open":true,"source":"192.168.1.9","scope":scope}));
+        }
     }
 
     /// A member on the public name (source `192.168.1.9`, the harness's peer) starts a Cast session against a

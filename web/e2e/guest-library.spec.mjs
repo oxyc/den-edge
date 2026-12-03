@@ -105,6 +105,7 @@ test('accepting an invite starts the guest’s library with the watchlist alread
     await expect(laptop.getByRole('button', { name: 'Play on TV', exact: true })).toHaveCount(0);
     await expect.poll(() => edge.playbackProbes.length).toBeGreaterThan(0);
     const probe = edge.playbackProbes.at(-1);
+    expect(new URL(probe.url).pathname).toBe(`/den/~${GID}/playback/capabilities`);
     expect(probe.url).not.toContain('secret');
     expect(probe.headers['x-den-grant']).toMatch(new RegExp(`^${GID}:`));
     expect(probe.headers['x-den-library-member']).toBeUndefined();

@@ -16,11 +16,28 @@ import { syncPolicy } from './syncCore';
 export { nativeHls } from './nativeHls';
 
 export interface Session {
+  /** Neutral Hearth session controls. Handles and actions are opaque; clients never infer a provider from them. */
+  neutral?: {
+    sessionId: string;
+    continuityId: string;
+    allowedActions: string[];
+    audioHandles: string[];
+    subtitleHandles: string[];
+    selectedAudio: string;
+    selectedSubtitle: string;
+    /** Expiry of the replaceable delivery URLs, not of the stable session or track handles. */
+    expiresAt?: number;
+    close: () => void;
+    selectTracks: (audio: string, subtitle: string) => Promise<Session | null>;
+    renew: () => Promise<Session | null>;
+  };
   /** A session-bound alignment control; never the source URL or an addon credential. */
   subtitleResync?:
     { supported: true; url: string } | { supported: false; reason: 'managed_delivery' };
   /** A URL Hearth returned without a Remux lifecycle. Client-only; never sent by Hearth. */
   external?: boolean;
+  /** Neutral Hearth action that leaves the in-page player instead of pretending the URL is media. */
+  externalAction?: string;
   /** Blob-backed WebVTT tracks fetched through Den, optionally staged for a Cast receiver. */
   externalSubtitles?: {
     value: string;
@@ -74,6 +91,9 @@ export interface Session {
     label: string;
     filename: string;
     size: number;
+    /** Hearth-localized source copy and neutral readiness. */
+    description?: string;
+    readiness?: 'ready' | 'preparing' | 'unavailable' | 'unknown';
     /** Set when den-remux opened this release instead of the one asked for, with why it couldn't play that one. */
     requested?: { filename: string; why?: string };
   };
@@ -1173,6 +1193,9 @@ export interface Release {
   plays: Plays;
   /** A short reason for a `convert` or `no`, when den-remux gives one. */
   why?: string;
+  /** Hearth-localized display copy and neutral readiness, present only for source-presentation-v1. */
+  description?: string;
+  readiness?: 'ready' | 'preparing' | 'unavailable' | 'unknown';
 }
 
 /** What a browser decodes, as the session request states it: den-remux judges each release against it. */
@@ -1254,6 +1277,11 @@ export function endSession(
    */
   after?: Promise<void>,
 ): void {
+  if (session.neutral) {
+    session.dispose?.();
+    session.neutral.close();
+    return;
+  }
   if (session.external) {
     session.dispose?.();
     if (!session.control?.end) return;
@@ -1298,7 +1326,7 @@ export function endSession(
  * pause of this page's own to protect: its own frame, not this one, is what would go away.
  */
 export function sendHeartbeat(session: Session, fetchImpl: typeof fetch = fetch): void {
-  if (session.external || playedInCastPage(session)) return;
+  if (session.neutral || session.external || playedInCastPage(session)) return;
   const url =
     session.control?.heartbeat ?? session.playlist.replace(/\/master\.m3u8$/, '/heartbeat');
   void fetchImpl(url, { method: 'POST' }).catch(() => undefined);
@@ -1356,7 +1384,7 @@ export function reportFailure(
   message: string,
   fetchImpl: typeof fetch = fetch,
 ): void {
-  if (session.external || playedInCastPage(session)) return;
+  if (session.neutral || session.external || playedInCastPage(session)) return;
   const url = session.control?.report ?? session.playlist.replace(/\/master\.m3u8$/, '/report');
   const body = JSON.stringify({ code, message: message.slice(0, 200) });
   // Never a (credentialed) beacon to another origin: see `endSession`.
