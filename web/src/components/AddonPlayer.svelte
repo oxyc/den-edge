@@ -110,7 +110,8 @@
       (__DEN_TV_PLATFORM__ === 'tizen' &&
         !!(globalThis as typeof globalThis & { webapis?: { avplay?: unknown } }).webapis?.avplay) ||
       (__DEN_TV_PLATFORM__ === 'webos' && /(?:webOS|Web0S)/i.test(navigator.userAgent)) ||
-      !hlsSource(source) || nativeHls(target);
+      !hlsSource(source) ||
+      nativeHls(target);
     const result = await startPlayback(playback, {
       contentRef: answer.contentRef,
       selection: { mode: 'explicit', sourceOptionId: source.sourceOptionId },
@@ -180,7 +181,10 @@
       __DEN_TV_PLATFORM__ === 'tizen' &&
       !!(globalThis as typeof globalThis & { webapis?: { avplay?: unknown } }).webapis?.avplay;
     const webos = __DEN_TV_PLATFORM__ === 'webos' && /(?:webOS|Web0S)/i.test(navigator.userAgent);
-    const hlsDelivery = hlsSource(untrack(() => selectedSource), current.playlist);
+    const hlsDelivery = hlsSource(
+      untrack(() => selectedSource),
+      current.playlist,
+    );
     if (samsung) {
       void import('../tv/player/avplay').then(async ({ mountSamsungAvplay }) => {
         if (gone) return;
@@ -238,7 +242,9 @@
 
   const tracks = $derived([
     ...resourceSubtitles.flatMap((track) =>
-      track.delivery?.url ? [{ ...track, value: `resource:${track.id}`, url: track.delivery.url }] : [],
+      track.delivery?.url
+        ? [{ ...track, value: `resource:${track.id}`, url: track.delivery.url }]
+        : [],
     ),
     ...(session?.externalSubtitles ?? []).map((track) => ({
       id: track.value,
@@ -401,7 +407,11 @@
       <h2>Sources</h2>
       {#each answer.sources as source (source.sourceOptionId)}
         <div class="source">
-          <button type="button" disabled={opening || !canPlay(source)} onclick={() => void play(source)}>
+          <button
+            type="button"
+            disabled={opening || !canPlay(source)}
+            onclick={() => void play(source)}
+          >
             {label(source)}
           </button>
           <p>

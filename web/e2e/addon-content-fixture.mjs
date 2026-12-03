@@ -224,7 +224,9 @@ export async function routeAddonContent(page, edge, origins = {}) {
         headers: cors,
         json: { v: 1, playbackSessions: 1, minimumClientVersion: 1 },
       });
-    const operation = url.pathname.match(/\/read\/(addons|catalog|metadata|sources|subtitles)$/)?.[1];
+    const operation = url.pathname.match(
+      /\/read\/(addons|catalog|metadata|sources|subtitles)$/,
+    )?.[1];
     if (operation) {
       const body = request.postDataJSON();
       reads.push({ operation, body, headers: request.headers() });
@@ -325,7 +327,9 @@ export async function completeAddonJourney(
   await expect(page.getByRole('heading', { name: 'Independent courses' })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByText('channel is advertised by this addon but not supported here.')).toBeVisible();
+  await expect(
+    page.getByText('channel is advertised by this addon but not supported here.'),
+  ).toBeVisible();
 
   const catalog = page.getByRole('region', { name: 'Independent courses' });
   const fixedCatalog = page.getByRole('region', { name: 'One-page courses' });
@@ -343,7 +347,9 @@ export async function completeAddonJourney(
   await expect(catalog.getByRole('alert')).toHaveText('The next page is unavailable.');
   await catalog.getByRole('link', { name: 'Sur without a map' }).click();
   await expect(page.getByRole('heading', { name: 'Sur without a map', level: 1 })).toBeVisible();
-  await expect(page).toHaveURL(/\/addon\/addon%3A0123456789abcdef0123456789abcdef\/lecture-series\/course%3Asur%2Flesson-2/);
+  await expect(page).toHaveURL(
+    /\/addon\/addon%3A0123456789abcdef0123456789abcdef\/lecture-series\/course%3Asur%2Flesson-2/,
+  );
 
   const saved = page.getByRole('button', { name: 'Save', exact: true });
   const savedBatch = page.waitForResponse(
@@ -463,8 +469,8 @@ export async function completeAddonJourney(
     .poll(() => page.locator('.player video').evaluate((element) => element.currentTime))
     .toBeGreaterThanOrEqual(19);
 
-  const catalogRead = routed.reads.find(({ operation, body }) =>
-    operation === 'catalog' && body.request.arguments.search === 'sur',
+  const catalogRead = routed.reads.find(
+    ({ operation, body }) => operation === 'catalog' && body.request.arguments.search === 'sur',
   );
   expect(catalogRead).toMatchObject({
     body: {
@@ -489,9 +495,8 @@ export async function completeAddonJourney(
     locator: { addon: ADDON_AUTHORITY, type: ADDON_CONTENT.type, id: ADDON_VIDEO.id },
   });
   expect(
-    routed.playbacks.find(
-      ({ body }) => body.selection.sourceOptionId === 'source-option-https-hls',
-    ).body,
+    routed.playbacks.find(({ body }) => body.selection.sourceOptionId === 'source-option-https-hls')
+      .body,
   ).toMatchObject({
     contentRef: 'content-ref-addon-course',
     selection: { mode: 'explicit', sourceOptionId: 'source-option-https-hls' },

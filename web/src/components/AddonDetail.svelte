@@ -1,8 +1,5 @@
 <script lang="ts">
-  import {
-    savedAddonContent,
-    setAddonContentSaved,
-  } from '../lib/addonState';
+  import { savedAddonContent, setAddonContentSaved } from '../lib/addonState';
   import {
     contentIdentityKey,
     addonContentHref,
@@ -178,7 +175,9 @@
             {:else if link.action.kind === 'content'}
               <a href={addonContentHref(link.action.identity, link.action.video)}>{link.label}</a>
             {:else}
-              <span class="catalog-action" title="Open this catalog from its addon shelf">{link.label}</span>
+              <span class="catalog-action" title="Open this catalog from its addon shelf"
+                >{link.label}</span
+              >
             {/if}
           {/each}
         </div>
@@ -200,7 +199,7 @@
                     ? 'Live'
                     : video.season !== undefined && video.episode !== undefined
                       ? `Season ${video.season}, episode ${video.episode}`
-                      : video.released ?? ''}
+                      : (video.released ?? '')}
                 </small>
               </span>
             </button>
@@ -229,8 +228,8 @@
 
 <style>
   .detail {
-    background-image: linear-gradient(90deg, #090909 15%, rgb(9 9 9 / 55%), #090909),
-      var(--addon-background);
+    background-image:
+      linear-gradient(90deg, #090909 15%, rgb(9 9 9 / 55%), #090909), var(--addon-background);
     background-position: center top;
     background-size: cover;
     min-height: 100vh;

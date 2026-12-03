@@ -446,7 +446,8 @@
           profileId: session.identity.id,
           contentPolicy: {
             maximumAge: session.contentPolicy?.maximumAge ?? (session.kid ? 0 : null),
-            unknownRatings: session.contentPolicy?.unknownRatings ?? (session.kid ? 'block' : 'allow'),
+            unknownRatings:
+              session.contentPolicy?.unknownRatings ?? (session.kid ? 'block' : 'allow'),
             revision: session.policyKey ?? 'unrestricted',
           },
           kidApprovals: [],

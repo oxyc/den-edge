@@ -33,7 +33,12 @@ describe('library service client protocol', () => {
         command,
       });
     expect(
-      request({ kind: 'addon-state.saved.set', content, saved: true, observedAt: 1_800_000_000_000 }),
+      request({
+        kind: 'addon-state.saved.set',
+        content,
+        saved: true,
+        observedAt: 1_800_000_000_000,
+      }),
     ).toMatchObject({ ok: true });
     expect(
       request({
@@ -1245,9 +1250,9 @@ describe('library service server protocol', () => {
       },
     };
     expect(update(addonState)).toMatchObject({ ok: true });
-    expect(
-      update({ ...addonState, saved: { wrong: addonState.saved[savedKey] } }),
-    ).toMatchObject({ ok: false });
+    expect(update({ ...addonState, saved: { wrong: addonState.saved[savedKey] } })).toMatchObject({
+      ok: false,
+    });
   });
 
   it('accepts only bounded typed profile directory projections', () => {

@@ -9,11 +9,7 @@
 // `/connect` is the assistant connector's consent page (`ConnectDialog`), shown over Home.
 
 import type { MediaType } from './library';
-import {
-  addonContentHref,
-  validAddonIdentity,
-  type ContentIdentity,
-} from './addonContent';
+import { addonContentHref, validAddonIdentity, type ContentIdentity } from './addonContent';
 
 export type Route =
   | { page: 'library' }
@@ -176,7 +172,10 @@ export function parseRoute(url: string): Route {
         id: decodeURIComponent(fourth),
       };
       const videoId = params.get('video') ?? '';
-      if (validAddonIdentity(identity) && (!videoId || new TextEncoder().encode(videoId).length <= 512))
+      if (
+        validAddonIdentity(identity) &&
+        (!videoId || new TextEncoder().encode(videoId).length <= 512)
+      )
         return { page: 'addon', identity, ...(videoId ? { videoId } : {}) };
     } catch {
       return { page: 'library' };

@@ -122,9 +122,7 @@
     if (!supportsPagination(shelf.catalog)) return;
     const arguments_ = { ...shelf.arguments, skip: String(shelf.items.length) };
     shelves = shelves.map((candidate) =>
-      candidate.key === shelf.key
-        ? { ...candidate, loading: true, error: undefined }
-        : candidate,
+      candidate.key === shelf.key ? { ...candidate, loading: true, error: undefined } : candidate,
     );
     try {
       const items = await client.catalog(shelf.addon.authority, shelf.catalog, arguments_);

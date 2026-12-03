@@ -11,7 +11,10 @@ const ENTRY = `${E2E_ORIGIN}/package/index.html`;
 test('packaged supported Samsung browses and plays generic addon content across its service origin', async ({
   page,
 }) => {
-  test.skip(process.env.DEN_TIZEN_VERSION === '3.0', 'Tizen 3 has no supported HLS playback engine');
+  test.skip(
+    process.env.DEN_TIZEN_VERSION === '3.0',
+    'Tizen 3 has no supported HLS playback engine',
+  );
   await installAvplayInitScript(page);
   const edge = newEdge();
   const routed = await routeAddonContent(page, edge, {

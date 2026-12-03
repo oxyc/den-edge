@@ -580,10 +580,7 @@ export interface SettingsView {
   /** The profile's read and dismissed updates, by event id (follows-v1 §1). */
   updates?: Record<string, 'read' | 'dismissed'>;
   addonState?: {
-    saved: Record<
-      string,
-      { content: AddonContentRef; saved: boolean; updatedAt: number }
-    >;
+    saved: Record<string, { content: AddonContentRef; saved: boolean; updatedAt: number }>;
     progress: Record<
       string,
       { video: AddonVideoRef; fraction: number; seconds: number; updatedAt: number }

@@ -132,7 +132,12 @@ const updatesView = (value: unknown): value is Record<string, 'read' | 'dismisse
   );
 
 const addonStateView = (value: unknown): boolean => {
-  if (!record(value) || !exact(value, ',saved,progress,') || !record(value.saved) || !record(value.progress))
+  if (
+    !record(value) ||
+    !exact(value, ',saved,progress,') ||
+    !record(value.saved) ||
+    !record(value.progress)
+  )
     return false;
   if (
     Object.keys(value.saved).length > LIBRARY_SERVICE_WIRE_LIMITS.addonState ||

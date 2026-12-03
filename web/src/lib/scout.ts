@@ -212,9 +212,7 @@ export async function findScout(
     return {
       ...addon,
       read: `${addon.base}/read`,
-      ...((await hasPlayback(addon.base, fetchImpl))
-        ? { playback: `${addon.base}/playback` }
-        : {}),
+      ...((await hasPlayback(addon.base, fetchImpl)) ? { playback: `${addon.base}/playback` } : {}),
     };
   }
   return null;
