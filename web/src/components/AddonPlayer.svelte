@@ -444,19 +444,21 @@
     position: fixed;
     z-index: 200;
   }
+
   header {
     align-items: center;
     display: flex;
     justify-content: space-between;
   }
+
   video {
-    align-self: center;
+    place-self: center center;
     background: black;
     height: min(75vh, 56.25vw);
-    justify-self: center;
     max-width: 100%;
     width: min(90rem, 100%);
   }
+
   button,
   select,
   a {
@@ -467,34 +469,41 @@
     display: inline-block;
     padding: 0.65rem 1rem;
   }
+
   button:disabled {
     opacity: 0.5;
   }
+
   .sources {
     align-self: start;
     margin-top: 2rem;
     max-width: 52rem;
   }
+
   .source {
     align-items: center;
     display: flex;
     gap: 1rem;
     margin-block: 0.75rem;
   }
+
   .source p {
     color: #bbb;
     margin: 0;
   }
+
   .subtitle {
     justify-self: center;
     margin-top: 1rem;
   }
+
   .tv-transport {
     display: flex;
     gap: 0.75rem;
     justify-self: center;
     margin-top: 1rem;
   }
+
   .failure {
     color: #ffb8b8;
   }

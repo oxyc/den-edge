@@ -248,39 +248,46 @@
     margin: 2rem 0;
     padding-inline: var(--page-padding, 4vw);
   }
+
   .resource-notice {
     background: #242424;
     display: flex;
     gap: 0.5rem;
     padding-block: 0.75rem;
   }
+
   header {
     align-items: end;
     display: flex;
     gap: 1rem;
     justify-content: space-between;
   }
+
   h2,
   p {
     margin: 0;
   }
+
   header p,
   small,
   .status,
   .addon-unavailable p {
     color: var(--text-muted, #aaa);
   }
+
   form {
     align-items: end;
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
   }
+
   label {
     display: grid;
     font-size: 0.75rem;
     gap: 0.2rem;
   }
+
   input,
   select,
   button {
@@ -291,6 +298,7 @@
     min-height: 2.35rem;
     padding: 0.45rem 0.75rem;
   }
+
   .addon-row {
     display: grid;
     gap: 1rem;
@@ -300,12 +308,14 @@
     overflow-x: auto;
     padding: 0.25rem 0 0.75rem;
   }
+
   .addon-card {
     color: inherit;
     display: grid;
     gap: 0.35rem;
     text-decoration: none;
   }
+
   .addon-card img,
   .poster-placeholder {
     aspect-ratio: 2 / 3;
@@ -314,16 +324,18 @@
     object-fit: cover;
     width: 100%;
   }
+
   .addon-card:focus-visible img,
   .addon-card:focus-visible .poster-placeholder {
     outline: 0.2rem solid white;
     outline-offset: 0.2rem;
   }
+
   .more {
     margin-top: 0.5rem;
   }
+
   .visually-hidden {
-    clip: rect(0 0 0 0);
     clip-path: inset(50%);
     height: 1px;
     overflow: hidden;

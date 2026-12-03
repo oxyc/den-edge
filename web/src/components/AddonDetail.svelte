@@ -229,41 +229,48 @@
 <style>
   .detail {
     background-image:
-      linear-gradient(90deg, #090909 15%, rgb(9 9 9 / 55%), #090909), var(--addon-background);
+      linear-gradient(90deg, #090909 15%, rgb(9 9 9 / 0.55), #090909), var(--addon-background);
     background-position: center top;
     background-size: cover;
     min-height: 100vh;
     padding: clamp(5rem, 10vh, 9rem) var(--page-padding, 5vw) 4rem;
   }
+
   .content {
     align-items: end;
     display: flex;
     gap: clamp(1.25rem, 3vw, 3rem);
     max-width: 70rem;
   }
+
   .poster {
     border-radius: 0.5rem;
     max-width: min(24vw, 15rem);
   }
+
   h1 {
     font-size: clamp(2rem, 5vw, 4.5rem);
     margin: 0.2rem 0;
   }
+
   .addon-type,
   .facts,
   small {
     color: #bbb;
   }
+
   .overview {
     font-size: 1.05rem;
     line-height: 1.5;
     max-width: 50rem;
   }
+
   .actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.65rem;
   }
+
   button,
   a,
   .catalog-action {
@@ -275,47 +282,57 @@
     padding: 0.7rem 1rem;
     text-decoration: none;
   }
+
   .catalog-action {
     background: #444;
     color: #ddd;
   }
+
   .videos {
     margin-top: 3rem;
   }
+
   .video-list {
     display: grid;
     gap: 0.75rem;
     grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   }
+
   .video-list button {
     align-items: center;
-    background: rgb(35 35 35 / 92%);
+    background: rgb(35 35 35 / 0.92);
     color: white;
     display: flex;
     gap: 0.8rem;
     text-align: left;
   }
+
   .video-list img {
     aspect-ratio: 16 / 9;
     object-fit: cover;
     width: 7rem;
   }
+
   .video-list span {
     display: grid;
     gap: 0.25rem;
   }
+
   .loading,
   .failure {
     padding: 8rem var(--page-padding, 5vw);
   }
+
   .inline-failure,
   .failure {
     color: #ffb8b8;
   }
-  @media (max-width: 42rem) {
+
+  @media (width <= 42rem) {
     .content {
       align-items: start;
     }
+
     .poster {
       display: none;
     }
