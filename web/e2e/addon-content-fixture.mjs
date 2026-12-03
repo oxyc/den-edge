@@ -438,6 +438,9 @@ export async function completeAddonJourney(
     .toBeGreaterThan(batchesBeforeProgress);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
   await page.getByRole('button', { name: ADDON_VIDEO.id }).click();
   if (remote) await page.keyboard.press('Enter');
   else await page.getByRole('button', { name: 'HTTPS stream' }).click();
