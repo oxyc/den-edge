@@ -24,10 +24,15 @@
   let addons = $state<ReadAddon[]>([]);
   let unavailable = $state(false);
 
+  const supportsPagination = (catalog: AddonCatalog) =>
+    catalog.extras.some((extra) => extra.name === 'skip');
+
   const initialArguments = (catalog: AddonCatalog): Record<string, string | string[]> =>
     Object.fromEntries(
       catalog.extras.flatMap((extra) =>
-        extra.required && extra.choices?.[0] ? [[extra.name, extra.choices[0]]] : [],
+        extra.name !== 'skip' && extra.required && extra.choices?.[0]
+          ? [[extra.name, extra.choices[0]]]
+          : [],
       ),
     );
 
@@ -85,6 +90,7 @@
     const data = new FormData(form);
     const arguments_: Record<string, string | string[]> = {};
     for (const extra of shelf.catalog.extras) {
+      if (extra.name === 'skip') continue;
       const values = data
         .getAll(extra.name)
         .filter((value): value is string => typeof value === 'string' && value.length > 0)
@@ -113,9 +119,12 @@
   }
 
   async function more(shelf: Shelf) {
+    if (!supportsPagination(shelf.catalog)) return;
     const arguments_ = { ...shelf.arguments, skip: String(shelf.items.length) };
     shelves = shelves.map((candidate) =>
-      candidate.key === shelf.key ? { ...candidate, loading: true } : candidate,
+      candidate.key === shelf.key
+        ? { ...candidate, loading: true, error: undefined }
+        : candidate,
     );
     try {
       const items = await client.catalog(shelf.addon.authority, shelf.catalog, arguments_);
@@ -163,7 +172,7 @@
         <h2 id={`addon-heading-${shelf.key}`}>{shelf.catalog.name}</h2>
         <p>{shelf.addon.name}</p>
       </div>
-      {#if shelf.catalog.extras.length}
+      {#if shelf.catalog.extras.some((extra) => extra.name !== 'skip')}
         <form
           aria-label={`Filter ${shelf.catalog.name}`}
           onsubmit={(event) => {
@@ -171,7 +180,7 @@
             void reload(shelf, event.currentTarget);
           }}
         >
-          {#each shelf.catalog.extras as extra (extra.name)}
+          {#each shelf.catalog.extras.filter((extra) => extra.name !== 'skip') as extra (extra.name)}
             {#if extra.name === 'search'}
               <label>
                 <span class="visually-hidden">Search</span>
@@ -214,16 +223,22 @@
           </a>
         {/each}
       </div>
-      <button class="more" type="button" disabled={shelf.loading} onclick={() => void more(shelf)}>
-        {shelf.loading ? 'Loading…' : 'More'}
-      </button>
+      {#if supportsPagination(shelf.catalog)}
+        <button
+          class="more"
+          type="button"
+          disabled={shelf.loading}
+          onclick={() => void more(shelf)}
+        >
+          {shelf.loading ? 'Loading…' : 'More'}
+        </button>
+      {/if}
     {:else if shelf.loading}
       <p class="status">Loading {shelf.catalog.name}…</p>
-    {:else if shelf.error}
-      <p class="status" role="status">{shelf.error}</p>
-    {:else}
+    {:else if !shelf.error}
       <p class="status">No titles in this catalog.</p>
     {/if}
+    {#if shelf.error}<p class="status" role="alert">{shelf.error}</p>{/if}
   </section>
 {/each}
 

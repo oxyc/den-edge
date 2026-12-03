@@ -46,6 +46,9 @@
   let externalAction = $state<string>();
   let selectedSubtitle = $state('off');
   let avplay = $state.raw<SamsungAvplayAdapter>();
+  let selectedSource = $state.raw<SourceOption>();
+  let playerRoot = $state<HTMLElement>();
+  let playing = $state(false);
   let lastSavedSecond = 0;
 
   const canPlay = (source: SourceOption) =>
@@ -74,19 +77,40 @@
       ? 'lan'
       : 'remote';
   };
+  const hlsSource = (source: SourceOption | undefined, url?: string) => {
+    if (url) {
+      try {
+        const path = new URL(url, location.href).pathname.toLowerCase();
+        if (path.endsWith('.m3u8')) return true;
+        if (/\.(?:mp4|m4v|webm)$/.test(path)) return false;
+      } catch {
+        const path = url.split(/[?#]/, 1)[0]?.toLowerCase() ?? '';
+        if (path.endsWith('.m3u8')) return true;
+        if (/\.(?:mp4|m4v|webm)$/.test(path)) return false;
+      }
+    }
+    const container = source?.media?.container?.toLowerCase();
+    if (container === 'hls' || container === 'm3u8') return true;
+    return false;
+  };
+  const deliveryFailure = () =>
+    hlsSource(selectedSource, session?.playlist)
+      ? 'This HLS stream could not be played.'
+      : 'This media file could not be played.';
 
   async function play(source: SourceOption) {
     if (!answer.contentRef || !canPlay(source)) return;
     opening = true;
     failure = undefined;
     externalAction = undefined;
+    selectedSource = source;
     session?.neutral?.close();
     const target = document.createElement('video');
     const nativePlayer =
       (__DEN_TV_PLATFORM__ === 'tizen' &&
         !!(globalThis as typeof globalThis & { webapis?: { avplay?: unknown } }).webapis?.avplay) ||
       (__DEN_TV_PLATFORM__ === 'webos' && /(?:webOS|Web0S)/i.test(navigator.userAgent)) ||
-      nativeHls(target);
+      !hlsSource(source) || nativeHls(target);
     const result = await startPlayback(playback, {
       contentRef: answer.contentRef,
       selection: { mode: 'explicit', sourceOptionId: source.sourceOptionId },
@@ -156,6 +180,7 @@
       __DEN_TV_PLATFORM__ === 'tizen' &&
       !!(globalThis as typeof globalThis & { webapis?: { avplay?: unknown } }).webapis?.avplay;
     const webos = __DEN_TV_PLATFORM__ === 'webos' && /(?:webOS|Web0S)/i.test(navigator.userAgent);
+    const hlsDelivery = hlsSource(untrack(() => selectedSource), current.playlist);
     if (samsung) {
       void import('../tv/player/avplay').then(async ({ mountSamsungAvplay }) => {
         if (gone) return;
@@ -170,10 +195,15 @@
           if (avplay === adapter) avplay = undefined;
           adapter.destroy();
         };
-        await adapter.start();
-        ready();
+        try {
+          await adapter.start();
+          if (!gone) ready();
+        } catch {
+          if (!gone) failure = deliveryFailure();
+          cleanup();
+        }
       });
-    } else if (webos || nativeHls(target)) {
+    } else if (!hlsDelivery || webos || nativeHls(target)) {
       target.src = current.playlist;
       target.addEventListener('loadedmetadata', ready, { once: true });
       cleanup = () => {
@@ -192,6 +222,11 @@
         hls.loadSource(current.playlist);
         hls.attachMedia(target);
         hls.on(Hls.Events.MANIFEST_PARSED, () => void target.play().catch(() => {}));
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return;
+          failure = 'This HLS stream could not be played.';
+          hls.destroy();
+        });
         cleanup = () => hls.destroy();
       });
     }
@@ -227,6 +262,52 @@
       track.mode = track.label === selectedSubtitle ? 'showing' : 'disabled';
   });
 
+  function seekBy(seconds: number) {
+    if (!element) return;
+    const duration = Number.isFinite(element.duration) ? element.duration : 0;
+    element.currentTime = Math.max(
+      0,
+      duration ? Math.min(element.currentTime + seconds, duration) : element.currentTime + seconds,
+    );
+  }
+
+  function togglePlaying() {
+    if (!element) return;
+    if (element.paused) void element.play();
+    else element.pause();
+  }
+
+  $effect(() => {
+    if (!__DEN_TV__) return;
+    let ended = false;
+    let uninstall: (() => void) | undefined;
+    void import('../tv/player/remote').then(({ installTvRemote }) => {
+      if (ended) return;
+      uninstall = installTvRemote({
+        close: onclose,
+        pause: () => element?.pause(),
+        play: () => element?.play(),
+        paused: () => element?.paused ?? true,
+        seekBy,
+      });
+    });
+    return () => {
+      ended = true;
+      uninstall?.();
+    };
+  });
+
+  $effect(() => {
+    if (!__DEN_TV__ || !playerRoot) return;
+    session;
+    queueMicrotask(() => {
+      const target = session
+        ? playerRoot?.querySelector<HTMLElement>('.tv-play-pause')
+        : playerRoot?.querySelector<HTMLElement>('.sources button:not(:disabled)');
+      target?.focus({ preventScroll: true });
+    });
+  });
+
   onDestroy(() => {
     saveProgress();
     session?.dispose?.();
@@ -234,6 +315,7 @@
   });
 
   function closeOnBack(event: KeyboardEvent) {
+    if (__DEN_TV__) return;
     const code = event.keyCode;
     if (event.key !== 'Escape' && event.key !== 'BrowserBack' && code !== 461 && code !== 10009)
       return;
@@ -245,7 +327,14 @@
 
 <svelte:window onkeydown={closeOnBack} />
 
-<div class="player" role="dialog" aria-modal="true" aria-label={video.title ?? 'Addon video'}>
+<div
+  bind:this={playerRoot}
+  class="player"
+  role="dialog"
+  tabindex="-1"
+  aria-modal="true"
+  aria-label={video.title ?? 'Addon video'}
+>
   <header>
     <h1>{video.title ?? 'Play'}</h1>
     <button type="button" onclick={onclose}>Close</button>
@@ -258,8 +347,16 @@
       crossorigin="anonymous"
       playsinline
       ontimeupdate={progress}
-      onpause={() => saveProgress()}
-      onended={() => saveProgress(true)}
+      onplay={() => (playing = true)}
+      onpause={() => {
+        playing = false;
+        saveProgress();
+      }}
+      onended={() => {
+        playing = false;
+        saveProgress(true);
+      }}
+      onerror={() => (failure = deliveryFailure())}
     >
       {#each tracks as track (track.value)}
         <track
@@ -271,6 +368,19 @@
         />
       {/each}
     </video>
+    {#if __DEN_TV__}
+      <div class="tv-transport" data-tv-horizontal-group aria-label="Playback controls">
+        <button type="button" onclick={() => seekBy(-10)} aria-label="Back 10 seconds">
+          −10s
+        </button>
+        <button class="tv-play-pause" type="button" onclick={togglePlaying}>
+          {playing ? 'Pause' : 'Play'}
+        </button>
+        <button type="button" onclick={() => seekBy(10)} aria-label="Forward 10 seconds">
+          +10s
+        </button>
+      </div>
+    {/if}
     {#if tracks.length}
       <label class="subtitle">
         Subtitles
@@ -363,6 +473,12 @@
     margin: 0;
   }
   .subtitle {
+    justify-self: center;
+    margin-top: 1rem;
+  }
+  .tv-transport {
+    display: flex;
+    gap: 0.75rem;
     justify-self: center;
     margin-top: 1rem;
   }

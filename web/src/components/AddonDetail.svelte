@@ -12,6 +12,7 @@
     type ContentIdentity,
     type SourceAnswer,
     type SubtitleTrack,
+    validVideoIdentity,
   } from '../lib/addonContent';
   import type { Immutable, LibraryModel } from '../lib/libraryModel.svelte';
   import type { SettingsView } from '../lib/libraryServiceProtocol';
@@ -77,6 +78,13 @@
 
   const orderedVideos = $derived.by(() => {
     const videos = metadata?.videos ?? [];
+    const defaultVideo = metadata?.behavior?.defaultVideo;
+    if (
+      !videos.length &&
+      validVideoIdentity(defaultVideo) &&
+      contentIdentityKey(defaultVideo.content) === contentIdentityKey(identity)
+    )
+      return [{ identity: defaultVideo }];
     if (!requestedVideoId) return videos;
     const selected = videos.find((video) => video.identity.id === requestedVideoId);
     return selected ? [selected, ...videos.filter((video) => video !== selected)] : videos;

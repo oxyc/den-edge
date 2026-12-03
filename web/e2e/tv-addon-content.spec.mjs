@@ -8,5 +8,5 @@ test('hosted LG and supported Samsung browse and play generic addon content', as
   if (process.env.DEN_TV_PLATFORM === 'tizen') await installAvplayInitScript(page);
   const edge = newEdge();
   const routed = await routeAddonContent(page, edge);
-  await completeAddonJourney(page, edge, routed, `${E2E_ORIGIN}/`);
+  await completeAddonJourney(page, edge, routed, `${E2E_ORIGIN}/`, { remote: true });
 });

@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { remoteKey } from './avplay-fixture.mjs';
 import { CODE, GID, routeGuestEdge } from './guest-edge.mjs';
 import { E2E_ORIGIN } from './base-url.mjs';
 
@@ -10,6 +11,11 @@ export const ADDON_CONTENT = {
   id: 'course:sur/lesson-2',
 };
 export const ADDON_VIDEO = { content: ADDON_CONTENT, id: 'chapter:2/part-a' };
+const ADDON_CONTENT_PAGE_2 = {
+  namespace: ADDON_AUTHORITY,
+  type: ADDON_CONTENT.type,
+  id: 'course:sur/lesson-3',
+};
 const CDN = 'https://addon-media.example.invalid';
 const media = new URL('./media/hls/', import.meta.url);
 
@@ -35,7 +41,14 @@ const readAnswers = {
             extras: [
               { name: 'search', required: false },
               { name: 'level', required: true, choices: ['all', 'advanced'] },
+              { name: 'skip', required: false },
             ],
+          },
+          {
+            type: ADDON_CONTENT.type,
+            id: 'fixed',
+            name: 'One-page courses',
+            extras: [],
           },
         ],
         resources: [
@@ -84,14 +97,7 @@ const readAnswers = {
         action: { kind: 'external', url: 'https://notes.example.invalid/course' },
       },
     ],
-    videos: [
-      {
-        identity: ADDON_VIDEO,
-        title: 'Chapter two',
-        overview: 'The complete fixture episode.',
-        thumbnail: 'https://addon-media.example.invalid/still.svg',
-      },
-    ],
+    behavior: { defaultVideo: ADDON_VIDEO },
   },
   sources: {
     contentRef: 'content-ref-addon-course',
@@ -102,6 +108,22 @@ const readAnswers = {
         actions: ['play'],
         name: 'HTTPS stream',
         description: 'Standard hosted HLS',
+        media: { container: 'hls', sizeBytes: 1 },
+      },
+      {
+        sourceOptionId: 'source-option-https-mp4',
+        readiness: 'ready',
+        actions: ['play'],
+        name: 'Direct MP4',
+        description: 'Standard hosted MP4',
+        media: { container: 'mp4', sizeBytes: 1 },
+      },
+      {
+        sourceOptionId: 'source-option-broken-hls',
+        readiness: 'ready',
+        actions: ['play'],
+        name: 'Unavailable HLS',
+        description: 'Fixture delivery that fails after selection',
         media: { container: 'hls', sizeBytes: 1 },
       },
       {
@@ -126,22 +148,30 @@ const readAnswers = {
   },
 };
 
-const session = {
-  v: 1,
-  availability: 'ready',
-  allowedActions: ['close'],
-  sessionId: 'session-addon-course',
-  continuityId: 'continuity-addon-course',
-  selection: { mode: 'explicit', sourceOptionId: 'source-option-https-hls' },
-  delivery: { kind: 'remote', url: `${CDN}/master.m3u8` },
-  tracks: {
-    audio: [],
-    subtitles: [],
-    selection: {
-      audio: { active: null, requested: 'automatic', fallback: false },
-      subtitle: { active: null, requested: 'off', fallback: false },
+const playbackSession = (sourceOptionId) => {
+  const path =
+    sourceOptionId === 'source-option-https-mp4'
+      ? 'direct.mp4'
+      : sourceOptionId === 'source-option-broken-hls'
+        ? 'missing.m3u8'
+        : 'master.m3u8';
+  return {
+    v: 1,
+    availability: 'ready',
+    allowedActions: ['close'],
+    sessionId: `session-${sourceOptionId}`,
+    continuityId: `continuity-${sourceOptionId}`,
+    selection: { mode: 'explicit', sourceOptionId },
+    delivery: { kind: 'remote', url: `${CDN}/${path}` },
+    tracks: {
+      audio: [],
+      subtitles: [],
+      selection: {
+        audio: { active: null, requested: 'automatic', fallback: false },
+        subtitle: { active: null, requested: 'off', fallback: false },
+      },
     },
-  },
+  };
 };
 
 /** Route the real app's configured-Hearth reads and playback to one fully provider-neutral addon fixture. */
@@ -196,12 +226,37 @@ export async function routeAddonContent(page, edge, origins = {}) {
       });
     const operation = url.pathname.match(/\/read\/(addons|catalog|metadata|sources|subtitles)$/)?.[1];
     if (operation) {
-      reads.push({ operation, body: request.postDataJSON(), headers: request.headers() });
+      const body = request.postDataJSON();
+      reads.push({ operation, body, headers: request.headers() });
+      if (operation === 'catalog') {
+        if (body.request.catalogId === 'fixed')
+          return route.fulfill({ headers: cors, json: readAnswers.catalog });
+        if (body.request.arguments.skip === '1')
+          return route.fulfill({
+            headers: cors,
+            json: {
+              items: [
+                {
+                  identity: ADDON_CONTENT_PAGE_2,
+                  name: 'A second independent course',
+                  external: [],
+                  minimumAge: null,
+                },
+              ],
+            },
+          });
+        if (body.request.arguments.skip === '2')
+          return route.fulfill({ status: 503, headers: cors, json: { error: 'page_unavailable' } });
+      }
       return route.fulfill({ headers: cors, json: readAnswers[operation] });
     }
     if (url.pathname.endsWith('/playback/sessions')) {
-      playbacks.push({ body: request.postDataJSON(), headers: request.headers() });
-      return route.fulfill({ headers: cors, json: session });
+      const body = request.postDataJSON();
+      playbacks.push({ body, headers: request.headers() });
+      return route.fulfill({
+        headers: cors,
+        json: playbackSession(body.selection.sourceOptionId),
+      });
     }
     if (url.pathname.endsWith('/close') || request.method() === 'DELETE')
       return route.fulfill({ status: 204, headers: cors });
@@ -222,6 +277,15 @@ export async function routeAddonContent(page, edge, origins = {}) {
         contentType: 'text/vtt; charset=utf-8',
         body: 'WEBVTT\n\n00:00:01.000 --> 00:00:08.000\nLección neutral\n',
       });
+    if (name === 'missing.m3u8')
+      return route.fulfill({ status: 503, headers: cors, body: 'fixture HLS failure' });
+    if (name === 'direct.mp4') {
+      const parts = await Promise.all([
+        readFile(new URL('init.mp4', media)),
+        ...Array.from({ length: 30 }, (_, index) => readFile(new URL(`seg${index}.m4s`, media))),
+      ]);
+      return route.fulfill({ headers: cors, contentType: 'video/mp4', body: Buffer.concat(parts) });
+    }
     const file = name === 'master.m3u8' ? 'media.m3u8' : name;
     return route.fulfill({
       headers: cors,
@@ -235,8 +299,24 @@ export async function routeAddonContent(page, edge, origins = {}) {
 const entryUrl = (entry, route = '/') =>
   entry.includes('/package/') ? `${entry}#${route}` : `${entry.replace(/\/$/, '')}${route}`;
 
-/** Browse, filter, open, save, reload, resolve subtitles/sources, and start the standard HTTPS stream. */
-export async function completeAddonJourney(page, edge, routed, entry = `${E2E_ORIGIN}/`) {
+const requestedDelivery = async (page, routed, path) =>
+  routed.mediaRequests.some((url) => url.endsWith(path)) ||
+  page.evaluate(
+    (suffix) =>
+      window.__avplayFixture?.calls.some(
+        ([name, url]) => name === 'open' && typeof url === 'string' && url.endsWith(suffix),
+      ) ?? false,
+    path,
+  );
+
+/** Browse, paginate, save, reload, resolve the default video, then play direct and HLS deliveries. */
+export async function completeAddonJourney(
+  page,
+  edge,
+  routed,
+  entry = `${E2E_ORIGIN}/`,
+  { remote = false, exerciseHlsFailure = false } = {},
+) {
   await page.goto(`${entry}#invite=${CODE}`);
   await page
     .getByRole('dialog', { name: 'Accept this invite?' })
@@ -248,11 +328,19 @@ export async function completeAddonJourney(page, edge, routed, entry = `${E2E_OR
   await expect(page.getByText('channel is advertised by this addon but not supported here.')).toBeVisible();
 
   const catalog = page.getByRole('region', { name: 'Independent courses' });
+  const fixedCatalog = page.getByRole('region', { name: 'One-page courses' });
+  await expect(fixedCatalog.getByRole('link', { name: 'Sur without a map' })).toBeVisible();
+  await expect(fixedCatalog.getByRole('button', { name: 'More' })).toHaveCount(0);
   await catalog.getByRole('searchbox', { name: 'Search' }).fill('sur');
+  const readsBeforeFilter = routed.reads.filter(({ operation }) => operation === 'catalog').length;
   await catalog.getByRole('button', { name: 'Apply' }).click();
   await expect
     .poll(() => routed.reads.filter(({ operation }) => operation === 'catalog').length)
-    .toBe(2);
+    .toBeGreaterThan(readsBeforeFilter);
+  await catalog.getByRole('button', { name: 'More' }).click();
+  await expect(catalog.getByRole('link', { name: 'A second independent course' })).toBeVisible();
+  await catalog.getByRole('button', { name: 'More' }).click();
+  await expect(catalog.getByRole('alert')).toHaveText('The next page is unavailable.');
   await catalog.getByRole('link', { name: 'Sur without a map' }).click();
   await expect(page.getByRole('heading', { name: 'Sur without a map', level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/\/addon\/addon%3A0123456789abcdef0123456789abcdef\/lecture-series\/course%3Asur%2Flesson-2/);
@@ -272,12 +360,65 @@ export async function completeAddonJourney(page, edge, routed, entry = `${E2E_OR
     timeout: 30_000,
   });
 
-  await page.getByRole('button', { name: /Chapter two/ }).click();
+  const defaultVideo = page.getByRole('button', { name: ADDON_VIDEO.id });
+  await expect(defaultVideo).toBeVisible();
+  await defaultVideo.click();
   await expect(page.getByRole('button', { name: 'HTTPS stream' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Direct MP4' })).toBeVisible();
   await expect(page.getByText('This source cannot be played on this client.')).toBeVisible();
-  await page.getByRole('button', { name: 'HTTPS stream' }).click();
+
+  if (remote) {
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent?.trim()))
+      .toBe('HTTPS stream');
+    await expect.poll(() => remoteKey(page, 'ArrowDown', 40)).toBe(true);
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent?.trim()))
+      .toBe('Direct MP4');
+    await page.keyboard.press('Enter');
+  } else {
+    await page.getByRole('button', { name: 'Direct MP4' }).click();
+  }
   await expect.poll(() => routed.playbacks.length).toBe(1);
   await expect(page.locator('.player video')).toBeVisible();
+  expect(routed.playbacks[0].body.selection).toEqual({
+    mode: 'explicit',
+    sourceOptionId: 'source-option-https-mp4',
+  });
+  await expect.poll(() => requestedDelivery(page, routed, '/direct.mp4')).toBe(true);
+  if (remote) {
+    await expect(page.getByRole('button', { name: /Play|Pause/ })).toBeFocused();
+    await expect
+      .poll(() => page.locator('.player video').evaluate((element) => !element.paused))
+      .toBe(true);
+    expect(await remoteKey(page, 'Unidentified', 19)).toBe(true);
+    await expect
+      .poll(() => page.locator('.player video').evaluate((element) => element.paused))
+      .toBe(true);
+    expect(await remoteKey(page, 'Unidentified', 417)).toBe(true);
+    expect(await remoteKey(page, 'Unidentified', 415)).toBe(true);
+    await expect
+      .poll(() => page.locator('.player video').evaluate((element) => !element.paused))
+      .toBe(true);
+    expect(await remoteKey(page, 'Unidentified', 461)).toBe(true);
+  } else {
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+
+  if (exerciseHlsFailure) {
+    await page.getByRole('button', { name: ADDON_VIDEO.id }).click();
+    await page.getByRole('button', { name: 'Unavailable HLS' }).click();
+    await expect(page.getByRole('alert')).toHaveText('This HLS stream could not be played.');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+
+  await page.getByRole('button', { name: ADDON_VIDEO.id }).click();
+  await expect(page.getByRole('button', { name: 'HTTPS stream' })).toBeVisible();
+  if (remote) await page.keyboard.press('Enter');
+  else await page.getByRole('button', { name: 'HTTPS stream' }).click();
+  const hlsPlayback = exerciseHlsFailure ? 3 : 2;
+  await expect.poll(() => routed.playbacks.length).toBe(hlsPlayback);
+  await expect.poll(() => requestedDelivery(page, routed, '/master.m3u8')).toBe(true);
   const subtitles = page.getByRole('combobox', { name: 'Subtitles' });
   await expect(subtitles).toContainText('Español');
   await subtitles.selectOption({ label: 'Español' });
@@ -297,9 +438,10 @@ export async function completeAddonJourney(page, edge, routed, entry = `${E2E_OR
     .toBeGreaterThan(batchesBeforeProgress);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
-  await page.getByRole('button', { name: /Chapter two/ }).click();
-  await page.getByRole('button', { name: 'HTTPS stream' }).click();
-  await expect.poll(() => routed.playbacks.length).toBe(2);
+  await page.getByRole('button', { name: ADDON_VIDEO.id }).click();
+  if (remote) await page.keyboard.press('Enter');
+  else await page.getByRole('button', { name: 'HTTPS stream' }).click();
+  await expect.poll(() => routed.playbacks.length).toBe(hlsPlayback + 1);
   await expect
     .poll(() => page.locator('.player video').evaluate((element) => element.currentTime))
     .toBeGreaterThanOrEqual(19);
@@ -322,7 +464,18 @@ export async function completeAddonJourney(page, edge, routed, entry = `${E2E_OR
   });
   expect(catalogRead.headers['x-den-read-resources']).toBe('1');
   expect(catalogRead.headers['x-den-library-wire']).toBe('6');
-  expect(routed.playbacks[0].body).toMatchObject({
+  const sourceRead = routed.reads.find(({ operation }) => operation === 'sources');
+  expect(sourceRead.body.request).toMatchObject({
+    authority: ADDON_AUTHORITY,
+    content: ADDON_CONTENT,
+    video: ADDON_VIDEO,
+    locator: { addon: ADDON_AUTHORITY, type: ADDON_CONTENT.type, id: ADDON_VIDEO.id },
+  });
+  expect(
+    routed.playbacks.find(
+      ({ body }) => body.selection.sourceOptionId === 'source-option-https-hls',
+    ).body,
+  ).toMatchObject({
     contentRef: 'content-ref-addon-course',
     selection: { mode: 'explicit', sourceOptionId: 'source-option-https-hls' },
   });

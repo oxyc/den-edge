@@ -19,5 +19,5 @@ test('packaged supported Samsung browses and plays generic addon content across 
     service: SERVICE,
     cors: true,
   });
-  await completeAddonJourney(page, edge, routed, ENTRY);
+  await completeAddonJourney(page, edge, routed, ENTRY, { remote: true });
 });

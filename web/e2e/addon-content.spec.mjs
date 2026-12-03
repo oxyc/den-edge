@@ -6,5 +6,7 @@ import { newEdge } from './guest-edge.mjs';
 test('browser browses, saves and plays generic configured-addon content', async ({ page }) => {
   const edge = newEdge();
   const routed = await routeAddonContent(page, edge);
-  await completeAddonJourney(page, edge, routed, `${E2E_ORIGIN}/`);
+  await completeAddonJourney(page, edge, routed, `${E2E_ORIGIN}/`, {
+    exerciseHlsFailure: true,
+  });
 });
