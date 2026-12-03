@@ -34,7 +34,7 @@ const streamOf = (item) => `${CDN}/${item}/master.m3u8?scrobbling_enabled=false`
 const itemOf = (body) => (body.season === undefined ? 'film' : `e${body.episode}`);
 
 /**
- * Google's sender as the cast page sees it (`cast-handoff.spec.mjs`), with a receiver that can be told to finish what
+ * Google's sender as the cast page sees it (the neutral playback stack fixture), with a receiver that can be told to finish what
  * it plays: `window.finishReceiver()` reports the media session idle with FINISHED, as a receiver at an episode's end.
  */
 const sdk = `
@@ -106,7 +106,7 @@ const sdk = `
   }, 10);
 `;
 
-/** TorBox's managed HLS for what `body` asks: Hearth's answer for an install with a TorBox key. */
+/** Direct HLS for what `body` asks: the neutral fixture's selected delivery. */
 const torboxAnswer = (body) => {
   const item = itemOf(body);
   return {
@@ -116,7 +116,7 @@ const torboxAnswer = (body) => {
 };
 
 /**
- * Hearth's Den Remux answer for episode `n`, away from home: the playlist on the public listener, which the cast page
+ * Hearth's remux answer for episode `n`, away from home: the playlist on the public listener, which the cast page
  * plays in its frame, and a home-network address that does not answer here. Each episode its own session.
  */
 const remuxAnswer = (body) => {
@@ -182,6 +182,82 @@ async function open(browserType, { cast, answer = torboxAnswer, libraryQuery = [
     r.fulfill({ json: { imdb_id: 'tt0002002' } }),
   );
   const asked = { playback: [], playbackKeys: [], media: [] };
+  const sessions = new Map();
+  let sessionNumber = 0;
+
+  const contentItem = (contentRef) => contentRef?.replace(/^content_/, '') || 'film';
+  const bodyFor = (item, request, replaces) => ({
+    ...(item === 'film' ? {} : { season: 1, episode: Number(item.slice(1)) }),
+    ...(request.player ? { player: request.player } : {}),
+    ...(replaces ? { replaces } : {}),
+  });
+  const sourceAnswer = (item) => ({
+    streams: [
+      {
+        name: `${item} source`,
+        title: `${item}.mkv`,
+        url: `${ORIGIN}/den/fixture/play/${item}`,
+        behaviorHints: { filename: `${item}.mkv`, bingeGroup: 'fixture' },
+        attributes: { cached: true, label: `${item} 1080p`, resolution: '1080p', sizeBytes: 1 },
+        denSource: {
+          sourceOptionId: `source_${item}`,
+          contentRef: `content_${item}`,
+          readiness: 'ready',
+          actions: ['play'],
+        },
+      },
+    ],
+    denSourcePresentation: { version: 1, minimumClientVersion: 1, interfaceLocale: 'en-US' },
+  });
+  const neutralAnswer = (legacy, item, selection = { mode: 'automatic' }) => {
+    const sessionId = `session_${item}_${++sessionNumber}`;
+    sessions.set(sessionId, item);
+    return {
+      v: 1,
+      availability: 'ready',
+      allowedActions: ['close', 'renew', 'replace', 'retry', 'select_tracks'],
+      sessionId,
+      continuityId: `continuity_${item}`,
+      receiptId: `receipt_${sessionId}`,
+      selection,
+      delivery: { kind: 'remote', format: 'hls', url: legacy.url },
+      tracks: {
+        audio: [],
+        subtitles: [],
+        selection: { audio: { active: 'automatic' }, subtitle: { active: 'off' } },
+      },
+      ...(legacy.publicBase ? { publicBase: legacy.publicBase } : {}),
+      ...(legacy.lanBase ? { lanBase: legacy.lanBase } : {}),
+      ...(legacy.castOrigin ? { castOrigin: legacy.castOrigin } : {}),
+    };
+  };
+  const neutral = (r) => {
+    const request = r.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/playback/capabilities'))
+      return r.fulfill({ json: { v: 1, playbackSessions: 1, minimumClientVersion: 1 } });
+    const stream = decodeURIComponent(path).match(
+      /\/stream\/(?:movie|series)\/[^/:]+(?::\d+:([0-9]+))?\.json$/,
+    );
+    if (stream) return r.fulfill({ json: sourceAnswer(stream[1] ? `e${stream[1]}` : 'film') });
+    const operation = path.match(
+      /\/playback\/sessions(?:\/([^/]+)\/(replace|retry|renew|close|tracks))?$/,
+    );
+    if (!operation) return r.fulfill({ status: 404, json: { error: 'not_found' } });
+    const body = request.postDataJSON();
+    if (operation[2] === 'close') return r.fulfill({ json: { v: 1, availability: 'closed' } });
+    const previous = operation[1];
+    const item = previous ? sessions.get(previous) : contentItem(body.contentRef);
+    if (!item) return r.fulfill({ status: 404, json: { error: 'not_found' } });
+    if (operation[2] === 'renew' || operation[2] === 'tracks') {
+      const legacy = answer(bodyFor(item, body));
+      return r.fulfill({ json: neutralAnswer(legacy, item) });
+    }
+    const fixtureBody = bodyFor(item, body, operation[2] === 'replace' ? previous : undefined);
+    asked.playback.push(fixtureBody);
+    asked.playbackKeys.push(body.requestId);
+    return r.fulfill({ json: neutralAnswer(answer(fixtureBody), item, body.selection) });
+  };
   await page.route('https://image.tmdb.org/**', (r) => r.fulfill({ status: 404, body: '' }));
   // Casting is offered from a page on a direct den-remux route, as at home: Den Remux there answers its health.
   await page.route('**/routes', (r) =>
@@ -199,25 +275,11 @@ async function open(browserType, { cast, answer = torboxAnswer, libraryQuery = [
     const path = new URL(request.url()).pathname;
     if (path === `${HEARTH.base}/manifest.json`)
       return r.fulfill({ json: { id: 'com.den.hearth', version: '1.0.0', resources: ['stream'] } });
-    if (path === `${HEARTH.base}/playback` && request.method() === 'OPTIONS')
-      return r.fulfill({ status: 204 });
-    if (path === `${HEARTH.base}/playback`) {
-      const body = request.postDataJSON();
-      asked.playback.push(body);
-      asked.playbackKeys.push(request.headers()['idempotency-key']);
-      return r.fulfill({ json: answer(body) });
-    }
-    return r.fulfill({ status: 404, json: { error: 'not_found' } });
+    return neutral(r);
   });
   // Visitor activity has no profile library whose service configuration can replace the fixture's explicit Scout
   // endpoint. Exercise the same managed playback answer there instead of letting it escape the network guard.
-  await page.route(`${ORIGIN}/den/fixture/playback`, (r) => {
-    const request = r.request();
-    const body = request.postDataJSON();
-    asked.playback.push(body);
-    asked.playbackKeys.push(request.headers()['idempotency-key']);
-    return r.fulfill({ json: answer(body) });
-  });
+  await page.route(`${ORIGIN}/den/fixture/**`, neutral);
   await page.route(`${ORIGIN}/den/fixture/subtitles/**`, (r) =>
     r.fulfill({ json: { subtitles: [] } }),
   );

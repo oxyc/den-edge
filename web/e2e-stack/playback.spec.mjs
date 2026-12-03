@@ -7,10 +7,10 @@
 // Each case is a failure a viewer met, and fails on the code before its fix:
 //   1. a member's Den Remux play is committed (den-edge #1114: the commit lacked the receipt, 409, playback_commit_failed)
 //   2. a direct TorBox answer carrying a receipt stays TorBox's stream (den-edge #1114: read as a Remux session)
-//  2b. that stream's receipt, closed part-way, carries where it got to and reaches den-edge (den-edge #1122: ended empty)
+//  2b. that stream's neutral close, closed part-way, finalizes through Hearth
 //   3. a TorBox stream paused past a heartbeat sends nothing but GETs to TorBox's CDN (405s on every pause)
 //   4. a TorBox stream cast to a receiver plays there (Hearth: 409 torbox_item_not_found once the page's session ended)
-//   5. a Den Remux stream cast to a receiver is handed off once, and the page's session ends at the public listener (den-edge #1124)
+//   5. a Den Remux stream cast to a receiver is handed off once through neutral replacement (den-edge #1124)
 //   6. every flow: no console error, no failed request, and nothing but media GETs to an origin that is not Den's
 // and the flows of the playback scenario matrix: an iPhone on Den Remux, resuming, and the next episode.
 import { test, expect, chromium, webkit, devices } from '@playwright/test';
@@ -23,6 +23,7 @@ const MOVIE = 1002;
 const SERIES = 2002;
 const CHROME_MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
+const SOURCE_NAME = '1080p • WEB-DL • 1.2 GB';
 /** Answers that are the service's designed "nothing here" for a fixture title, not failures. */
 const DESIGNED_MISSES = [
   /^\/atlas\//, // no atlas in this stack
@@ -75,6 +76,7 @@ test.afterEach(async () => {
  * media listener (this run's fronts) or TorBox's CDN, and one for anywhere else is refused. `seen` keeps what the page
  * did for the invariants (`clean`). `refuse`: the Cast receiver refuses every LOAD. `blockCastAutoplay`: its local
  * video refuses the first `play()` exactly as iPhone WebKit can after a slow cross-origin session setup.
+ * `holdReplacementManifest`: the second managed playlist waits until its test releases it.
  */
 let deviceCount = 0;
 async function household({
@@ -82,6 +84,7 @@ async function household({
   clock = false,
   refuse = false,
   blockCastAutoplay = false,
+  holdReplacementManifest = false,
 } = {}) {
   const browser = iphone
     ? await webkit.launch()
@@ -129,6 +132,15 @@ async function household({
         return play.call(this);
       };
     }, stack.castOrigin);
+  if (holdReplacementManifest)
+    await context.addInitScript(() => {
+      window.__denMediaPlayCalls = 0;
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        window.__denMediaPlayCalls += 1;
+        return play.call(this);
+      };
+    });
   const trail = [];
   const seen = {
     requests: [],
@@ -183,7 +195,12 @@ async function household({
   });
   const ours = [EDGE, stack.publicBase, stack.castOrigin, `https://${CDN_HOST}`];
   const address = `198.51.100.${(deviceCount += 1)}`;
-  await context.route('**/*', (route) => {
+  let cdnManifests = 0;
+  let releaseReplacementManifest = () => {};
+  const replacementManifest = new Promise((release) => {
+    releaseReplacementManifest = release;
+  });
+  await context.route('**/*', async (route) => {
     const url = route.request().url();
     if (url.startsWith('blob:') || url.startsWith('data:')) return route.continue();
     const { origin, pathname } = new URL(url);
@@ -198,11 +215,30 @@ async function household({
       return route.fulfill({ contentType: 'text/javascript', body: castSdk({ refuse }) });
     // Each browser is a device of its own at an address of its own (den-edge trusts this run's loopback as its proxy),
     // as a household's are: per-address budgets are then each device's, not one shared by every flow in the file.
-    if (origin === EDGE)
-      return route.continue({
-        headers: { ...route.request().headers(), 'x-forwarded-for': address },
-      });
-    if (ours.includes(origin)) return route.continue();
+    if (origin === EDGE) {
+      const request = route.request();
+      const headers = { ...request.headers(), 'x-forwarded-for': address };
+      // The stack reaches Edge over loopback, but its XFF address deliberately models a household device away from
+      // home. Production's public hostname makes Web ask for remote delivery; make that same one-variable distinction
+      // here so Edge's remote grant and Hearth's delivery admission are exercised together.
+      if (
+        request.method() === 'POST' &&
+        /\/playback\/sessions$/.test(pathname) &&
+        request.postDataJSON()?.delivery === 'lan'
+      )
+        return route.continue({
+          headers,
+          postData: JSON.stringify({ ...request.postDataJSON(), delivery: 'remote' }),
+        });
+      return route.continue({ headers });
+    }
+    if (ours.includes(origin)) {
+      if (origin === `https://${CDN_HOST}` && pathname.endsWith('/index.m3u8')) {
+        cdnManifests += 1;
+        if (holdReplacementManifest && cdnManifests === 2) await replacementManifest;
+      }
+      return route.continue();
+    }
     seen.foreign.push(`${route.request().method()} ${url}`);
     return route.abort('blockedbyclient');
   });
@@ -210,7 +246,7 @@ async function household({
   if (clock) await page.clock.install();
   opened.push({ browser, context, trail });
   await stack.pair(page);
-  return { page, seen };
+  return { page, seen, releaseReplacementManifest };
 }
 
 /**
@@ -289,11 +325,27 @@ async function pressCast(page) {
   await button.click();
 }
 
-/** Every playback operation the page asked for (`POST /den/<config>/playback`), with its body, from `from` on. */
+/** Every neutral start, replacement or retry the page asked for, with its opaque body, from `from` on. */
 const playbacks = (seen, from = 0) =>
   seen.requests
     .slice(from)
-    .filter((r) => r.method === 'POST' && /^\/den\/[^/]+\/playback$/.test(new URL(r.url).pathname));
+    .filter(
+      (r) =>
+        r.method === 'POST' &&
+        /^\/den\/[^/]+\/playback\/sessions(?:\/[^/]+\/(?:replace|retry))?$/.test(
+          new URL(r.url).pathname,
+        ),
+    );
+
+/** Neutral control requests the page sent for a session, from `from` on. */
+const sessionControls = (seen, action, method, from = 0) =>
+  seen.requests
+    .slice(from)
+    .filter(
+      (request) =>
+        request.method === method &&
+        new RegExp(`/playback/sessions/[^/]+/${action}$`).test(new URL(request.url).pathname),
+    );
 
 /** The cast page's own button, pressed: Chrome's device list, where the stub's one receiver is chosen. */
 async function castToReceiver(page) {
@@ -340,14 +392,17 @@ test.describe('the regressions of 2026-10-29 to 11-08', () => {
     await play(page);
 
     // den-edge's answer to the operation, with its relay's own lines: a commit Hearth refused is logged before it.
-    const answered = await stack.edge.waitFor(/^POST \/den\/:config\/playback \d{3} /, logFrom);
+    const answered = await stack.edge.waitFor(
+      /^POST \/den\/:config\/playback\/sessions \d{3} /,
+      logFrom,
+    );
     const relayed = stack.edge
       .lines()
       .slice(logFrom)
-      .filter((l) => /^event=relay|^POST \/den\/:config\/playback/.test(l));
+      .filter((l) => /^event=relay|^POST \/den\/:config\/playback\/sessions/.test(l));
     expect(answered, relayed.join('\n')).toMatch(/ 200 /);
     await playingPast(castFrame(page).locator('video'), 2);
-    await expect(page.getByTestId('playback-source')).toHaveText('Den Remux');
+    await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
     expect(playbacks(seen)).toHaveLength(1);
     // den-edge opened the public listener, and Hearth took the commit of the operation it had answered.
     expect(stack.listener.length).toBeGreaterThan(listenerFrom);
@@ -359,14 +414,14 @@ test.describe('the regressions of 2026-10-29 to 11-08', () => {
     clean(seen, { edgeFrom });
   });
 
-  test('2. a direct TorBox answer with a receipt: TorBox’s stream, its subtitles, Cast offered, and the receipt ended on close', async () => {
+  test('2. a direct TorBox answer: TorBox’s stream, its subtitles, Cast offered, and the neutral session closed', async () => {
     stack.torbox.managed = true;
     const edgeFrom = stack.edge.lines().length;
     const { page, seen } = await household();
     await play(page);
 
     await playingPast(video(page), 2);
-    await expect(page.getByTestId('playback-source')).toHaveText('TorBox');
+    await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
     expect(playbacks(seen)).toHaveLength(1);
     // The dock's Audio & subtitles button: its page lists TorBox's subtitles under Subtitles.
     await showsSubtitles(page, 'Off');
@@ -377,56 +432,43 @@ test.describe('the regressions of 2026-10-29 to 11-08', () => {
     await page.keyboard.press('Escape');
     await expect(castFrame(page).locator('#cast')).toBeVisible({ timeout: 30_000 });
 
-    // Closing the player ends the receipt at Hearth, through den-edge, which logs Hearth's answer.
-    const logFrom = stack.edge.lines().length;
+    const closing = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        /\/playback\/sessions\/[^/]+\/close$/.test(new URL(request.url()).pathname),
+    );
     await closePlayer(page);
-    await stack.edge.waitFor(/^(POST|DELETE) \/den 204 .*at=playback\/receipt/, logFrom);
+    expect(JSON.parse((await closing).postData() ?? '{}')).toMatchObject({
+      requestId: expect.any(String),
+      v: 1,
+    });
     clean(seen, { edgeFrom });
   });
 
-  test('2b. a TorBox stream closed part-way: its receipt carries where it got to, and Hearth delivers it to den-edge', async () => {
+  test('2b. a TorBox stream closed part-way: its neutral close finalizes through Hearth', async () => {
     stack.torbox.managed = true;
     const edgeFrom = stack.edge.lines().length;
     const { page, seen } = await household();
     await play(page);
     await playingPast(video(page), 3);
-    await expect(page.getByTestId('playback-source')).toHaveText('TorBox');
+    await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
 
-    const ended = page.waitForRequest((r) =>
-      /^\/den\/_receipt\/[\w-]{43}(\/end)?$/.test(new URL(r.url()).pathname),
+    const logFrom = stack.edge.lines().length;
+    const closed = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        /\/playback\/sessions\/[^/]+\/close$/.test(new URL(request.url()).pathname),
     );
     await closePlayer(page);
-    const end = await ended;
-    // A beacon's Blob body is not visible to the request; the page's own record of it is (`household`).
-    const handle = await page
-      .waitForFunction(
-        () => {
-          const sent = window.__beacons.find((b) =>
-            new URL(b.url, location.href).pathname.startsWith('/den/_receipt/'),
-          );
-          return sent && sent.body !== null ? { body: sent.body } : null;
-        },
-        undefined,
-        { timeout: 15_000 },
-      )
-      .catch(() => null);
-    const beacon = handle ? await handle.jsonValue() : { body: end.postData() };
-    expect(
-      JSON.parse(beacon.body || 'null'),
-      `the receipt end (${end.method()}) carries where it got to`,
-    ).toMatchObject({
-      positionSeconds: expect.any(Number),
-      durationSeconds: expect.any(Number),
+    const request = await closed;
+    expect(JSON.parse(request.postData() ?? '{}')).toMatchObject({
+      requestId: expect.any(String),
+      v: 1,
     });
-    await expect
-      .poll(
-        () =>
-          stack.exchanges.find(
-            (r) => r.label === 'report' && r.path === '/playback/receipts/callback',
-          )?.status,
-        { message: 'Hearth delivered the sealed receipt to den-edge', timeout: 30_000 },
-      )
-      .toBe(200);
+    await stack.edge.waitFor(
+      /^POST \/den\/:config\/playback\/sessions\/:id\/:action 200 /,
+      logFrom,
+    );
     clean(seen, { edgeFrom });
   });
 
@@ -474,12 +516,12 @@ test.describe('the regressions of 2026-10-29 to 11-08', () => {
     const refused = stack.edge
       .lines()
       .slice(edgeFrom)
-      .filter((l) => /^POST \/den\/:config\/playback [45]\d\d/.test(l));
+      .filter((l) => /^POST \/den\/:config\/playback\/sessions [45]\d\d/.test(l));
     expect(refused, 'playback operations refused during the handoff').toEqual([]);
     clean(seen, { edgeFrom });
   });
 
-  test('5. a Den Remux stream cast to a receiver: one handoff, and the page’s session ended at the public listener', async () => {
+  test('5. a Den Remux stream cast to a receiver: one neutral replacement owns the handoff and finalization', async () => {
     stack.torbox.managed = false;
     const edgeFrom = stack.edge.lines().length;
     const { page, seen } = await household();
@@ -492,36 +534,24 @@ test.describe('the regressions of 2026-10-29 to 11-08', () => {
     });
     await play(page);
     await playingPast(castFrame(page).locator('video'), 2);
-    await expect(page.getByTestId('playback-source')).toHaveText('Den Remux');
+    await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
 
-    const before = playbacks(seen).length;
-    const endsFrom = stack.exchanges.length;
+    const handoffFrom = seen.requests.length;
     const loaded = await castToReceiver(page);
     expect((await receiverGet(loaded.url)).status).toBe(200);
-    // The session the page played is ended where it lives, on the public listener's own origin, and answered: a
-    // `DELETE` of the session, or its `POST …/end` twin (which a receipt's end uses). Not the receiver's session.
-    const receiverSession = new URL(loaded.url).pathname.replace(/\/master\.m3u8$/, '');
-    await expect
-      .poll(
-        () =>
-          stack.exchanges
-            .slice(endsFrom)
-            .find(
-              (r) =>
-                r.label === 'public' &&
-                !r.path.startsWith(receiverSession) &&
-                ((r.method === 'POST' && /\/end$/.test(r.path)) ||
-                  (r.method === 'DELETE' && /^\/remux\/s\/[^/]+\/[^/]+$/.test(r.path))),
-            )?.status,
-        {
-          message: 'the page’s session was ended at the public listener and answered',
-          timeout: 30_000,
-        },
-      )
-      .toBeLessThan(300);
-    // One playback operation for the handoff, not a request → selected → replacement → request loop.
+    // One neutral replacement owns both the old underlying-session finalization and the receiver delivery. The
+    // browser never calls a signed public-media end URL itself.
     await receiverPlayedFor(page, 3);
-    expect(playbacks(seen).length - before).toBe(1);
+    const handoffs = playbacks(seen, handoffFrom);
+    expect(handoffs).toHaveLength(1);
+    expect(new URL(handoffs[0].url).pathname).toMatch(/\/playback\/sessions\/[^/]+\/replace$/);
+    expect(
+      seen.requests.filter(
+        (request) =>
+          new URL(request.url).origin === stack.publicBase &&
+          (request.method === 'DELETE' || /\/end$/.test(new URL(request.url).pathname)),
+      ),
+    ).toEqual([]);
     expect(await castWindow(page).evaluate(() => window.loads.length)).toBe(1);
     clean(seen, { edgeFrom });
   });
@@ -551,16 +581,41 @@ test.describe('Cast of a TorBox stream', () => {
     stack.torbox.managed = true;
     const edgeFrom = stack.edge.lines().length;
     const publicFrom = stack.exchanges.length;
-    const { page, seen } = await household();
+    const { page, seen, releaseReplacementManifest } = await household({
+      holdReplacementManifest: true,
+    });
     await play(page);
     await playingPast(video(page), 2);
-    await expect(page.getByTestId('playback-source')).toHaveText('TorBox');
-    // TorBox's English track, which TorBox burns into a stream of its own: a second ask, by index.
+    const playCalls = await page.evaluate(() => window.__denMediaPlayCalls);
+    await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
+    // The English track is selected by its opaque neutral handle, never by a provider index.
     await showsSubtitles(page, 'Off');
     await revealControls(page);
     await subtitlesButton(page).click();
     await subtitleChoice(page, /English/).click();
-    await expect.poll(() => playbacks(seen).some((r) => asked(r).subtitleTrack === 0)).toBe(true);
+    await expect.poll(() => sessionControls(seen, 'tracks', 'PUT').length).toBeGreaterThan(0);
+    const trackUpdate = asked(sessionControls(seen, 'tracks', 'PUT').at(-1));
+    expect(trackUpdate).toMatchObject({
+      audio: expect.any(String),
+      subtitle: expect.stringMatching(/^subtitle_/),
+      requestId: expect.any(String),
+      v: 1,
+    });
+    expect(trackUpdate).not.toHaveProperty('subtitleTrack');
+    await expect
+      .poll(
+        () =>
+          seen.requests.filter(
+            (request) =>
+              new URL(request.url).hostname === CDN_HOST &&
+              new URL(request.url).pathname.endsWith('/index.m3u8'),
+          ).length,
+      )
+      .toBe(2);
+    // A slower runner can leave the replacement manifest behind MEDIA_ATTACHED. Hosted Chromium buffered that
+    // replacement in full but stayed paused, so playback must wait for the manifest that makes the source ready.
+    expect(await page.evaluate(() => window.__denMediaPlayCalls)).toBe(playCalls);
+    releaseReplacementManifest();
     await playingPast(video(page), 1);
 
     const from = seen.requests.length;
@@ -569,7 +624,7 @@ test.describe('Cast of a TorBox stream', () => {
     await receiverPlayedFor(page, 3);
     const cast = playbacks(seen, from).map(asked);
     expect(cast.filter((r) => r.player === 'cast')).toHaveLength(1);
-    expect(cast.find((r) => r.player === 'cast')).toMatchObject({ subtitleTrack: 0 });
+    expect(cast.find((r) => r.player === 'cast')).not.toHaveProperty('subtitleTrack');
     expect(cast.some((r) => r.directFailed)).toBe(false);
     expect(await castWindow(page).evaluate(() => window.loads.length)).toBe(1);
     expect(await castWindow(page).evaluate(() => window.calls)).toEqual([]);
@@ -587,14 +642,12 @@ test.describe('Cast of a TorBox stream', () => {
     const { page, seen } = await household({ refuse: true });
     await play(page);
     await playingPast(video(page), 2);
-    await expect(page.getByTestId('playback-source')).toHaveText('TorBox');
+    await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
 
     const from = seen.requests.length;
     await pressCast(page);
     await expect(
-      page.getByText(
-        'The Chromecast couldn’t play this TorBox release, so it’s playing here again.',
-      ),
+      page.getByText('The Chromecast couldn’t play this source, so it’s playing here again.'),
     ).toBeVisible({ timeout: 30_000 });
     await playingPast(video(page), 0);
     const after = playbacks(seen, from).map(asked);
@@ -602,7 +655,7 @@ test.describe('Cast of a TorBox stream', () => {
     expect(after.some((r) => r.directFailed)).toBe(false);
     expect(await castWindow(page).evaluate(() => window.loads.length)).toBe(2);
     expect(await castWindow(page).evaluate(() => window.calls)).toEqual([]);
-    await expect(page.getByTestId('playback-source')).toHaveText('TorBox');
+    await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
     // No Den Remux session was made for it.
     expect(stack.exchanges.slice(publicFrom).filter((r) => r.path.startsWith('/remux/s/'))).toEqual(
       [],
@@ -629,7 +682,7 @@ test.describe('the playback scenario matrix', () => {
       playbacks(seen),
       'the autoplay prompt did not reject or re-request the release',
     ).toHaveLength(1);
-    await expect(page.getByTestId('playback-source')).toHaveText('Den Remux');
+    await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
     expect(
       stack.exchanges.some(
         (r) => r.label === 'public' && r.path.endsWith('master.m3u8') && r.status === 200,
@@ -643,6 +696,8 @@ test.describe('the playback scenario matrix', () => {
     const edgeFrom = stack.edge.lines().length;
     const { page, seen } = await household();
     const film = await play(page);
+    await expect.poll(() => playbacks(seen).length).toBeGreaterThan(0);
+    const firstStart = asked(playbacks(seen).at(-1));
     // Past the player's "not worth resuming" start (Player.svelte `seekToStart`, more than 5 s).
     await playingPast(video(page), 12);
     const left = await video(page).evaluate((v) => v.currentTime);
@@ -679,13 +734,15 @@ test.describe('the playback scenario matrix', () => {
       )
     ).jsonValue();
     expect(resumed, `reaching ${left.toFixed(1)}s, where it was left`).toBe('jumped');
-    // One operation, asking Hearth to start where it was left.
+    // One operation for the same opaque content. Resume position is local library state and is applied by the
+    // player after the neutral session opens; it is not a provider-shaped `startAt` field.
     const resumes = playbacks(seen, from);
     expect(resumes).toHaveLength(1);
-    expect(
-      Math.abs(asked(resumes[0]).startAt - left),
-      'the operation’s startAt',
-    ).toBeLessThanOrEqual(1);
+    expect(asked(resumes[0])).toMatchObject({
+      contentRef: firstStart.contentRef,
+      selection: { mode: 'automatic' },
+    });
+    expect(asked(resumes[0])).not.toHaveProperty('startAt');
     clean(seen, { edgeFrom });
   });
 
@@ -695,10 +752,19 @@ test.describe('the playback scenario matrix', () => {
     const { page, seen } = await household();
     await play(page, `/tv/${(lastSeries += 1)}`);
     await playingPast(video(page), 2);
+    const firstContentRef = asked(playbacks(seen).at(-1)).contentRef;
     const from = seen.requests.length;
     await video(page).evaluate((v) => (v.currentTime = v.duration - 1));
     await expect.poll(() => playbacks(seen, from).length, { timeout: 60_000 }).toBeGreaterThan(0);
-    expect(JSON.parse(playbacks(seen, from)[0].body)).toMatchObject({ season: 1, episode: 2 });
+    const next = asked(playbacks(seen, from)[0]);
+    expect(next).toMatchObject({
+      contentRef: expect.stringMatching(/^content_/),
+      continuityId: expect.stringMatching(/^continuity_/),
+      selection: { mode: 'automatic' },
+    });
+    expect(next.contentRef).not.toBe(firstContentRef);
+    expect(next).not.toHaveProperty('season');
+    expect(next).not.toHaveProperty('episode');
     await playingPast(video(page), 1);
     clean(seen, { edgeFrom });
   });

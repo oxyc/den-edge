@@ -1765,6 +1765,33 @@ describe('sendHeartbeat', () => {
     });
     expect(calls).toEqual([]);
   });
+
+  it('sends nothing to a neutral delivery capability', () => {
+    const calls: string[] = [];
+    sendHeartbeat(
+      {
+        ...session,
+        playlist: 'https://video.example/media.m3u8',
+        neutral: {
+          sessionId: 'session_opaque',
+          continuityId: 'continuity_opaque',
+          allowedActions: ['close'],
+          audioHandles: [],
+          subtitleHandles: [],
+          selectedAudio: 'automatic',
+          selectedSubtitle: 'off',
+          close: () => {},
+          selectTracks: async () => null,
+          renew: async () => null,
+        },
+      },
+      async (input) => {
+        calls.push(String(input));
+        return new Response(null, { status: 204 });
+      },
+    );
+    expect(calls).toEqual([]);
+  });
 });
 
 describe('describeRelease', () => {

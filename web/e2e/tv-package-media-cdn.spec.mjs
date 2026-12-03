@@ -49,26 +49,49 @@ test('packaged HLS can use a distinct media CDN without leaking library headers'
     if (path.startsWith('/skipdb/')) return route.fulfill({ status: 404, headers: cors, json: {} });
     if (path.startsWith('/den/config/subtitles/'))
       return route.fulfill({ headers: cors, json: { subtitles: [] } });
-    if (path === '/den/~deadbeef/playback')
+    if (path === '/den/~deadbeef/stream/movie/tt42.json')
       return route.fulfill({
-        status: 201,
         headers: cors,
         json: {
-          url: `${MEDIA}/hls/master.m3u8`,
-          release: { label: 'Distinct CDN fixture', filename: 'cdn.mkv', size: 1 },
-          session: {
-            id: 'packaged-cdn',
-            playlist: `${MEDIA}/hls/master.m3u8`,
-            duration: 60,
-            audioTrack: 0,
-            audioTracks: [],
-            endUrl: `${SERVICE}/den/~deadbeef/playback`,
-            heartbeatUrl: `${SERVICE}/den/~deadbeef/playback/heartbeat`,
-            reportUrl: `${SERVICE}/den/~deadbeef/playback/report`,
+          streams: [
+            {
+              title: 'cdn.mkv',
+              name: 'Distinct CDN fixture',
+              url: '/den/p/source-ticket',
+              behaviorHints: { filename: 'cdn.mkv' },
+              attributes: { sizeBytes: 1 },
+              denSource: {
+                sourceOptionId: 'source-cdn',
+                contentRef: 'content-cdn',
+                readiness: 'ready',
+                actions: ['play'],
+              },
+            },
+          ],
+        },
+      });
+    if (path === '/den/~deadbeef/playback/sessions')
+      return route.fulfill({
+        headers: cors,
+        json: {
+          v: 1,
+          availability: 'ready',
+          allowedActions: ['close'],
+          sessionId: 'packaged-cdn',
+          continuityId: 'continuity-cdn',
+          selection: { mode: 'automatic' },
+          delivery: { kind: 'remote', url: `${MEDIA}/hls/master.m3u8` },
+          tracks: {
+            audio: [],
+            subtitles: [],
+            selection: {
+              audio: { active: null, requested: 'automatic', fallback: false },
+              subtitle: { active: null, requested: 'off', fallback: false },
+            },
           },
         },
       });
-    if (path.endsWith('/end') || request.method() === 'DELETE') {
+    if (path.endsWith('/close') || request.method() === 'DELETE') {
       ended.push(path);
       return route.fulfill({ status: 204, headers: cors });
     }
@@ -112,14 +135,14 @@ test('packaged HLS can use a distinct media CDN without leaking library headers'
   });
   await expect(video).toHaveCount(0);
   await expect.poll(() => ended.length).toBe(1);
-  expect(ended).toEqual(['/den/~deadbeef/playback/end']);
+  expect(ended).toEqual(['/den/~deadbeef/playback/sessions/packaged-cdn/close']);
   violations.push(...(await page.evaluate(() => globalThis.__tvCspViolations)));
   expect(mediaRequests.some(({ url }) => url.endsWith('/hls/master.m3u8'))).toBe(true);
   expect(mediaRequests.some(({ url }) => url.endsWith('/hls/init.mp4'))).toBe(true);
   expect(mediaRequests.some(({ url }) => /\/hls\/seg\d+\.m4s$/.test(url))).toBe(true);
   expect(mediaControlRequests).toEqual([]);
   expect(
-    serviceRequests.find(({ url }) => url.endsWith('/den/~deadbeef/playback'))?.headers[
+    serviceRequests.find(({ url }) => url.endsWith('/den/~deadbeef/playback/sessions'))?.headers[
       'x-den-grant'
     ],
   ).toBe('deadbeef:fixture-secret');

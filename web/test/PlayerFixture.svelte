@@ -69,6 +69,7 @@
   let picked = $state<string[]>([]);
   // A guest's page names its host's install as its own (`/den/~<gid>`), as the app does for a grant.
   const scoutInstall = query.get('scout') ?? 'http://scout.test/config';
+  const scoutBase = scoutInstall.startsWith('/den/') ? scoutInstall : '/scout/config';
   // That guest holds the grant (`<gid>:<secret>`), as the app's GuestGrants hands it to the relay.
   const grant = query.get('grant')?.split(':');
   if (grant?.length === 2) rememberGrant(grant[0]!, grant[1]!);
@@ -123,7 +124,7 @@
     filename={query.get('filename') ?? undefined}
     {content}
     region="US"
-    scout={{ install: scoutInstall, base: '/scout/config' }}
+    scout={{ install: scoutInstall, base: scoutBase }}
     releaseAuthority={[
       'fixture:owner',
       'fixture-library',

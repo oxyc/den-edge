@@ -17,6 +17,7 @@ import {
   denLifecycleMedia,
   lanHttpMedia,
   managedMedia,
+  neutralMedia,
   signedMedia,
   type PlayingMedia,
 } from './media';
@@ -43,6 +44,8 @@ interface Media {
   subtitle?: string;
   image?: string;
   currentTime?: number;
+  /** Preserve the parent's deliberate pause when replaceable neutral delivery URLs are renewed. */
+  paused?: boolean;
   subtitleLanguage?: string | null;
   /** TorBox's selected position, used when its HLS exposes several same-language renditions. */
   subtitleIndex?: number;
@@ -50,6 +53,8 @@ interface Media {
   subtitleTrack?: { language: string; name: string; url: string };
   /** Externally managed media has no Den lifecycle endpoint; this URL is the only capability handed to Cast. */
   external?: boolean;
+  /** Hearth selected this opaque delivery; the parent retains all lifecycle controls. */
+  neutral?: boolean;
   /** Hearth's opaque terminal lifecycle capability. */
   lifecycleUrl?: string;
   /**
@@ -163,6 +168,7 @@ interface CastGlobals {
         };
         LoadRequest: new (info: unknown) => {
           currentTime?: number;
+          autoplay?: boolean;
           activeTrackIds?: number[];
           customData?: unknown;
         };
@@ -802,7 +808,8 @@ async function loadLocal(load: LoadMessage, url: string): Promise<void> {
   playing = {
     url,
     external: media.external === true,
-    ...(!media.external && (media.lifecycleUrl || url !== media.url)
+    neutral: media.neutral === true,
+    ...(!media.external && !media.neutral && (media.lifecycleUrl || url !== media.url)
       ? { lifecycleUrl: media.lifecycleUrl ?? media.url }
       : {}),
   };
@@ -867,7 +874,7 @@ async function loadLocal(load: LoadMessage, url: string): Promise<void> {
     video.src = url;
     local.watcher = watchPlayback({
       video,
-      reportUrl: media.external ? undefined : reportUrlOf(url),
+      reportUrl: media.external || media.neutral ? undefined : reportUrlOf(url),
     });
     // A native player takes a start position once it knows the stream; set before that it is ignored.
     local.loadedMetadata = () => {
@@ -887,7 +894,7 @@ async function loadLocal(load: LoadMessage, url: string): Promise<void> {
       local.watcher = watchPlayback({
         video,
         hls: { instance, Hls },
-        reportUrl: media.external ? undefined : reportUrlOf(url),
+        reportUrl: media.external || media.neutral ? undefined : reportUrlOf(url),
       });
       let recovered = false;
       instance.on(Hls.Events.ERROR, (_event, data) => {
@@ -942,7 +949,7 @@ async function loadLocal(load: LoadMessage, url: string): Promise<void> {
   }
   if (!ownsLocal(local)) return;
   describeToSystem(media);
-  await playLocal(load);
+  if (media.paused !== true) await playLocal(load);
 }
 
 /**
@@ -1131,7 +1138,8 @@ async function loadCast(load: LoadMessage | undefined = current): Promise<void> 
   const requested = {
     url,
     external: media.external === true,
-    ...(!media.external && (media.lifecycleUrl || url !== media.url)
+    neutral: media.neutral === true,
+    ...(!media.external && !media.neutral && (media.lifecycleUrl || url !== media.url)
       ? { lifecycleUrl: media.lifecycleUrl ?? media.url }
       : {}),
   };
@@ -1141,7 +1149,7 @@ async function loadCast(load: LoadMessage | undefined = current): Promise<void> 
   if (media.external) {
     info.hlsSegmentFormat = chrome.media.HlsSegmentFormat.TS;
     info.hlsVideoSegmentFormat = chrome.media.HlsVideoSegmentFormat.MPEG2_TS;
-  } else {
+  } else if (!media.neutral) {
     info.hlsSegmentFormat = chrome.media.HlsSegmentFormat.FMP4;
     info.hlsVideoSegmentFormat = chrome.media.HlsVideoSegmentFormat.FMP4;
   }
@@ -1161,6 +1169,7 @@ async function loadCast(load: LoadMessage | undefined = current): Promise<void> 
   }
   const request = new chrome.media.LoadRequest(info);
   request.currentTime = Math.max(0, media.currentTime ?? 0);
+  request.autoplay = media.paused !== true;
   request.customData = {
     interfaceLanguage: media.interfaceLanguage ?? 'en',
     denLoad: { id: load.id, generation: load.generation },
@@ -1511,7 +1520,11 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
     return;
   applyInterfaceLanguage(message.media.interfaceLanguage);
   if (
-    (message.media.external ? !managedMedia(message.media.url) : !signedMedia(message.media.url)) ||
+    (message.media.neutral
+      ? !neutralMedia(message.media.url)
+      : message.media.external
+        ? !managedMedia(message.media.url)
+        : !signedMedia(message.media.url)) ||
     (message.media.subtitleIndex !== undefined &&
       (!message.media.external ||
         !Number.isSafeInteger(message.media.subtitleIndex) ||

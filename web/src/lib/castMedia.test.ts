@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { denLifecycleMedia, lanHttpMedia, managedMedia, signedMedia } from '../../cast/src/media';
+import {
+  denLifecycleMedia,
+  lanHttpMedia,
+  managedMedia,
+  neutralMedia,
+  signedMedia,
+} from '../../cast/src/media';
 
 const path = `/remux/s/${'A'.repeat(22)}/${'b'.repeat(22)}/master.m3u8`;
 
@@ -84,6 +90,20 @@ describe('managed media URLs the Cast sender accepts', () => {
   });
 });
 
+describe('neutral Hearth media URLs the Cast sender accepts', () => {
+  it('takes an opaque credential-free HTTPS delivery without naming its provider', () => {
+    expect(neutralMedia('https://media.example/session/master.m3u8?bearer=opaque')).toBe(true);
+    expect(neutralMedia('https://203.0.113.7:8443/session/master.m3u8')).toBe(true);
+  });
+
+  it('refuses credentials, fragments, local names and insecure remote delivery', () => {
+    expect(neutralMedia('https://user:secret@media.example/session/master.m3u8')).toBe(false);
+    expect(neutralMedia('https://media.example/session/master.m3u8#secret')).toBe(false);
+    expect(neutralMedia('https://localhost/session/master.m3u8')).toBe(false);
+    expect(neutralMedia('http://media.example/session/master.m3u8')).toBe(false);
+  });
+});
+
 describe('Cast media lifecycle ownership during replacements', () => {
   const direct = {
     url: 'https://video.eu.tb-cdn.io/stream/master.m3u8?scrobbling_enabled=false',
@@ -102,6 +122,17 @@ describe('Cast media lifecycle ownership during replacements', () => {
     ...lanRemux,
     lifecycleUrl: `https://media.example/den/_receipt/${'A'.repeat(43)}`,
   };
+
+  it('never derives lifecycle controls from a neutral delivery URL', () => {
+    expect(
+      denLifecycleMedia({
+        url: 'https://media.example/session/master.m3u8?bearer=opaque',
+        external: false,
+        neutral: true,
+        lifecycleUrl: remux.url,
+      }),
+    ).toBeNull();
+  });
 
   it('does not turn the old managed URL into a Den endpoint while Remux is preparing', () => {
     const playing = direct;

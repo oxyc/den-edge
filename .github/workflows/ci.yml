@@ -479,7 +479,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Playback through the real den-edge (this commit) and the real den-hearth (its latest release), with fakes only at the
+  # Playback through the real den-edge (this commit) and the exact merged den-hearth neutral-playback foundation,
+  # with fakes only at the
   # outside edges (`web/e2e-stack/`). Each repo's own suite fakes the other, which is how every member play through the
   # relay failed from 2026-10-29 with both green. It never takes a reused verdict (see `scope`), a failure here fails
   # this run, and `scripts/release.sh` tags only a main commit whose run succeeded.
@@ -493,25 +494,19 @@ jobs:
       hearth: ${{ steps.hearth.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # den-hearth's latest release, the one the box runs. Until a release has the e2e build, its main, or a pull
-      # request's paired den-hearth branch of the same name.
-      - name: Check out den-hearth's latest release
+      # The coordinated cutover lands before its Hearth release. Pin the merged source/session foundation so this
+      # gate cannot silently exercise the provider-shaped v1.7.85 frontend contract or drift with later main work.
+      - name: Check out den-hearth's neutral playback foundation
         id: hearth
-        env:
-          PAIRED: ${{ github.head_ref }}
         run: |
           set -euo pipefail
+          foundation=9e3afeb9819def9dac371ee8671df203af752a61
           git clone --quiet --filter=blob:none https://github.com/oxyc/den-hearth.git den-hearth
-          has() { git -C den-hearth cat-file -e "$1:crates/hearth/src/stub.rs" 2>/dev/null; }
-          ref=$(git -C den-hearth for-each-ref --count=1 --sort=-v:refname --format='%(refname:short)' 'refs/tags/v*')
-          if [ -z "$ref" ] || ! has "$ref"; then
-            echo "::warning::no den-hearth release has the stub-upstreams e2e build yet"
-            ref=origin/main
-            if ! has "$ref" && [ -n "$PAIRED" ] && has "origin/$PAIRED"; then ref="origin/$PAIRED"; fi
-          fi
-          has "$ref" || { echo "::error::no den-hearth ref has the stub-upstreams e2e build"; exit 1; }
-          git -C den-hearth checkout --quiet "$ref"
-          echo "tag=${ref#origin/}@$(git -C den-hearth rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          git -C den-hearth fetch --quiet origin "$foundation"
+          git -C den-hearth cat-file -e "$foundation:crates/hearth/src/stub.rs"
+          git -C den-hearth cat-file -e "$foundation:crates/hearth/src/playback/neutral.rs"
+          git -C den-hearth checkout --quiet "$foundation"
+          echo "tag=neutral-foundation@$(git -C den-hearth rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable

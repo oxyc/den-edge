@@ -83,6 +83,57 @@ it('preserves unknown readiness and only trusts supplied display metadata', () =
   expect(sources[1]!.cached).toBeUndefined();
   expect(sources[1]!.probed).toBe(false);
 });
+it('keeps Hearth-localized source presentation and opaque playback bindings', async () => {
+  const hearth = { install: 'http://lan:8090/den/config', base: '/den/config' };
+  const hearthRoutes = { den: [{ url: 'http://lan:8090/den' }] };
+  let asked = '';
+  const network = (async (input) => {
+    asked = String(input);
+    return Response.json({
+      streams: [
+        {
+          ...raw,
+          url: 'http://lan:8090/den/p/ticket',
+          name: 'Hemmets server',
+          description: 'Bäst kvalitet, tillgänglig nu',
+          denSource: {
+            sourceOptionId: 'source_opaque',
+            contentRef: 'content_opaque',
+            readiness: 'ready',
+            actions: ['play'],
+          },
+        },
+      ],
+    });
+  }) as typeof fetch;
+
+  const result = await fetchSourceList(
+    hearth,
+    'tt1',
+    hearthRoutes,
+    undefined,
+    undefined,
+    undefined,
+    network,
+    false,
+    false,
+    false,
+    'sv-SE',
+  );
+  expect(asked).toBe(
+    '/den/config/stream/movie/tt1.json?denInterfaceLocale=sv-SE&denSourcePresentationClient=1',
+  );
+  expect(result.sources?.[0]).toMatchObject({
+    name: 'Hemmets server',
+    description: 'Bäst kvalitet, tillgänglig nu',
+    denSource: {
+      sourceOptionId: 'source_opaque',
+      contentRef: 'content_opaque',
+      readiness: 'ready',
+      actions: ['play'],
+    },
+  });
+});
 it('maps only the bounded case-insensitive structured source badge contract', () => {
   const sourceValues = ['remux', 'BLURAY', 'WebDl', 'WEB-dl', 'web', 'HdTv'];
   const sources = parseSources(

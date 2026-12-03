@@ -8,6 +8,7 @@ import { sharedInstallOf, validInstallSegment, type GrantAddon } from './grants'
 import { isLanURL } from './prefs';
 import { relayFetch } from './relayFetch';
 import { within, type Routes } from './routes';
+import { PLAYBACK_CLIENT_VERSION, playbackHeaders } from './playback';
 
 export interface Addon {
   /** The install URL as the library holds it, without `/manifest.json`: what den-remux takes. */
@@ -131,15 +132,46 @@ async function readManifest(
   }
 }
 
-/** A live, deliberately uncached probe of Hearth's runtime/default-off playback route. */
+/** A live, deliberately uncached probe of Hearth's neutral playback contract. */
 async function hasPlayback(base: string, fetchImpl: typeof fetch): Promise<boolean> {
   try {
-    const response = await fetchImpl(`${base}/playback`, {
-      method: 'OPTIONS',
+    const locale = globalThis.document?.documentElement.lang || 'en-US';
+    const response = await fetchImpl(`${base}/playback/capabilities`, {
+      headers: playbackHeaders(locale),
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
     });
-    return response.status === 204;
+    const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    if (response.status === 426) {
+      if (!__DEN_TV__ && body?.action === 'reload') {
+        const key = 'den.playback-sessions-v1.reload';
+        try {
+          if (globalThis.sessionStorage?.getItem(key) !== '1') {
+            globalThis.sessionStorage?.setItem(key, '1');
+            globalThis.location?.reload?.();
+          }
+        } catch {
+          globalThis.location?.reload?.();
+        }
+      }
+      // The route exists. Keep the neutral boundary so a repeated refusal is rendered by the playback adapter
+      // instead of silently crossing back into the retired provider-specific operation.
+      return body?.action === 'reload' || body?.action === 'update_required';
+    }
+    if (!response.ok) return false;
+    try {
+      globalThis.sessionStorage?.removeItem('den.playback-sessions-v1.reload');
+    } catch {
+      // Capability remains usable when storage is unavailable.
+    }
+    return (
+      body?.v === 1 &&
+      body?.playbackSessions === 1 &&
+      typeof body.minimumClientVersion === 'number' &&
+      Number.isSafeInteger(body.minimumClientVersion) &&
+      body.minimumClientVersion > 0 &&
+      body.minimumClientVersion <= PLAYBACK_CLIENT_VERSION
+    );
   } catch {
     return false;
   }
@@ -161,9 +193,8 @@ export async function findAddon(
 
 /**
  * The stream source used by playback: legacy Scout, or the combined Den addon. The latter opts the browser into
- * Hearth-owned playback only when its configured playback route answers the live capability probe with exactly 204.
- * A concealed 404, any other answer, or a failed probe keeps the existing Remux client, so shipping these bytes does
- * not turn the feature on.
+ * Hearth-owned playback only when its configured playback route answers the versioned capability probe. A concealed
+ * 404, an unsupported minimum, or a failed probe keeps the existing Remux client.
  */
 export async function findScout(
   plugins: string[],

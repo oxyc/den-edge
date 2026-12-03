@@ -25,7 +25,7 @@ export function newEdge({ devices = 2, host = 'Oskar', profiles = false } = {}) 
     /** Every `/lib` request: library id, action and wire; `refused` counts the 426s for an older wire. */
     libraryRequests: [],
     refused: 0,
-    /** Guest Hearth capability probes, retained so specs can prove the grant—not library membership—authorized it. */
+    /** Guest Hearth capability requests, retained so specs can prove the grant—not library membership—authorized it. */
     playbackProbes: [],
     /** Pairing sessions by sid: the relay's four slots, as pairing v1 uses them. */
     pairs: new Map(),
@@ -297,9 +297,11 @@ export async function routeGuestEdge(page, edge, origin = E2E_ORIGIN) {
       return route.fulfill({
         json: { id: 'com.den.hearth', name: 'Hearth', version: '1.0.0', resources: ['stream'] },
       });
-    if (path === `/den/~${GID}/playback` && request.method() === 'OPTIONS') {
+    if (path === `/den/~${GID}/playback/capabilities` && request.method() === 'GET') {
       edge.playbackProbes.push({ url: request.url(), headers: request.headers() });
-      return route.fulfill({ status: 204 });
+      return route.fulfill({
+        json: { v: 1, playbackSessions: 1, minimumClientVersion: 1 },
+      });
     }
     return route.fulfill({ status: 404, json: {} });
   });

@@ -1,7 +1,7 @@
 // The browser-side outside edges of the stack e2e: Google's Cast sender and TMDB.
 
 /**
- * Google's Cast sender, with one receiver on the network (as `cast-one-tap.spec.mjs` stubs it). The receiver keeps
+ * Google's Cast sender, with one receiver on the network (as the neutral playback stack fixture stubs it). The receiver keeps
  * every LOAD on `window.loads` and every session end on `window.calls` (`stop` or `leave`), and plays a load on, a
  * quarter second at a time, as the real one reports. With `refuse`, it refuses every LOAD.
  */
