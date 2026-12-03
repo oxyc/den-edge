@@ -257,7 +257,6 @@
 
   $effect(() => {
     const target = element;
-    selectedSubtitle;
     if (!target) return;
     const selected = tracks.find((track) => track.value === selectedSubtitle);
     if (avplay) {
@@ -305,9 +304,9 @@
 
   $effect(() => {
     if (!__DEN_TV__ || !playerRoot) return;
-    session;
+    const currentSession = session;
     queueMicrotask(() => {
-      const target = session
+      const target = currentSession
         ? playerRoot?.querySelector<HTMLElement>('.tv-play-pause')
         : playerRoot?.querySelector<HTMLElement>('.sources button:not(:disabled)');
       target?.focus({ preventScroll: true });
@@ -420,7 +419,7 @@
         </div>
       {/each}
       {#if !answer.sources.length}<p>No sources were returned.</p>{/if}
-      {#each answer.externalActions as action}
+      {#each answer.externalActions as action (action)}
         {#if action.kind === 'external' && action.url}
           <a href={action.url} target="_blank" rel="noreferrer">{action.label}</a>
         {:else if action.kind === 'content' && action.identity}

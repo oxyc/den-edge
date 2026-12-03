@@ -169,7 +169,7 @@
         {#if description}<p class="overview">{description}</p>{/if}
         <div class="actions">
           <button type="button" onclick={toggleSaved}>{saved ? 'Saved' : 'Save'}</button>
-          {#each metadata.links ?? [] as link}
+          {#each metadata.links ?? [] as link (link)}
             {#if link.action.kind === 'external'}
               <a href={link.action.url} target="_blank" rel="noreferrer">{link.label}</a>
             {:else if link.action.kind === 'content'}

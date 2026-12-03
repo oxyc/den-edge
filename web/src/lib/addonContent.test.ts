@@ -29,7 +29,7 @@ describe('provider-neutral addon content', () => {
 
   it('sends the exact projection context beside each operation with the v1 capability headers', async () => {
     const fetchImpl = vi.fn<typeof fetch>(
-      async (_input, init) =>
+      async (_input, _init) =>
         new Response(JSON.stringify({ items: [{ identity, name: 'Mañana' }] }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
