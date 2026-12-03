@@ -452,8 +452,12 @@ export async function completeAddonJourney(
     timeout: 30_000,
   });
   await page.getByRole('button', { name: ADDON_VIDEO.id }).click();
-  if (remote) await page.keyboard.press('Enter');
-  else await page.getByRole('button', { name: 'HTTPS stream' }).click();
+  if (remote) {
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.textContent?.trim()))
+      .toBe('HTTPS stream');
+    await page.keyboard.press('Enter');
+  } else await page.getByRole('button', { name: 'HTTPS stream' }).click();
   await expect.poll(() => routed.playbacks.length).toBe(hlsPlayback + 1);
   await expect
     .poll(() => page.locator('.player video').evaluate((element) => element.currentTime))
