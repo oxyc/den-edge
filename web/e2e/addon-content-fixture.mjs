@@ -445,15 +445,28 @@ export async function completeAddonJourney(
     element.dispatchEvent(new Event('timeupdate'));
   });
   await progressBatch;
-  const closeBatch = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      new URL(response.url()).pathname.endsWith('/batch') &&
-      response.ok(),
-  );
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await closeBatch;
-  await page.reload();
+  if (remote) {
+    const closeBatch = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/batch') &&
+        response.ok(),
+    );
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await closeBatch;
+    await page.reload();
+  } else {
+    const inactiveBatch = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/batch') &&
+        response.ok(),
+    );
+    await page.goBack();
+    await inactiveBatch;
+    await expect(page.locator('.player')).toHaveCount(0);
+    await page.goForward();
+  }
   await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible({
     timeout: 30_000,
   });
@@ -468,6 +481,10 @@ export async function completeAddonJourney(
   await expect
     .poll(() => page.locator('.player video').evaluate((element) => element.currentTime))
     .toBeGreaterThanOrEqual(19);
+  if (!remote)
+    await expect
+      .poll(() => video.evaluate((element) => !element.muted && element.volume > 0))
+      .toBe(true);
 
   const catalogRead = routed.reads.find(
     ({ operation, body }) => operation === 'catalog' && body.request.arguments.search === 'sur',

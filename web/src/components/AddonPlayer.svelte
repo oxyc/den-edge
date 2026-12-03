@@ -26,6 +26,7 @@
     stateScope,
     model,
     addonState,
+    active,
     onclose,
   }: {
     playback: string;
@@ -36,6 +37,7 @@
     stateScope: string | null;
     model: LibraryModel | null;
     addonState?: Immutable<NonNullable<SettingsView['addonState']>>;
+    active: boolean;
     onclose: () => void;
   } = $props();
 
@@ -322,6 +324,10 @@
     saveProgress();
     onclose();
   }
+
+  $effect(() => {
+    if (!active) closePlayer();
+  });
 
   function closeOnBack(event: KeyboardEvent) {
     if (__DEN_TV__) return;

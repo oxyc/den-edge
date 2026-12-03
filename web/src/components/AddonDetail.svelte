@@ -222,6 +222,7 @@
     {stateScope}
     {model}
     {addonState}
+    {active}
     onclose={() => (player = undefined)}
   />
 {/if}
