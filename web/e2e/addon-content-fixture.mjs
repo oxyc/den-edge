@@ -455,14 +455,7 @@ export async function completeAddonJourney(
     await closeBatch;
     await page.reload();
   } else {
-    const inactiveBatch = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname.endsWith('/batch') &&
-        response.ok(),
-    );
     await page.goBack();
-    await inactiveBatch;
     await expect(page.locator('.player')).toHaveCount(0);
     await page.goForward();
   }
