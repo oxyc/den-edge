@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import DetailMedia from './DetailMedia.svelte';
   import { stableViewportHeight } from '../lib/stableViewportHeight';
   import type { Routes } from '../lib/routes';
@@ -48,8 +48,8 @@
   import { whenIdle } from '../lib/idle';
   import { observeNearViewport } from '../lib/nearViewport';
   import { yieldTask } from '../lib/taskYield';
-  import type { LibraryModel, LibraryModelLease } from '../lib/libraryModel.svelte';
-  import type { DownloadsView } from '../lib/libraryServiceProtocol';
+  import type { LibraryModel } from '../lib/libraryModel.svelte';
+  import type { HearthJobsStore } from '../lib/hearthJobs.svelte';
   import type { ContentServiceClientPort } from '../lib/contentServiceClient';
   import type { ContentTitleExtrasField, OptionalContent } from '../lib/contentServiceProtocol';
   import type { Warning } from '../lib/contentWarnings';
@@ -99,6 +99,7 @@
     seed,
     still,
     model,
+    jobs,
     address,
     playRequest,
     trailerRequested = false,
@@ -208,6 +209,7 @@
      */
     still?: string;
     model?: LibraryModel | null;
+    jobs?: HearthJobsStore | null;
   } = $props();
 
   /** The backdrop the hero will end up using, where the page that linked here knew it. */
@@ -314,13 +316,13 @@
   }
   /**
    * A scout shared through a grant answers no `/stream` or `/play` (den-edge refuses both on its `~<gid>` base), so
-   * the release list and downloads are not offered: a guest plays through den-remux alone.
+   * the legacy release list is not offered; durable Hearth downloads are gated strictly by `jobs.canMutate`.
    */
   const guestScout = $derived(!!scout && !!sharedInstallOf(scout.install));
-  const downloadLease: LibraryModelLease<DownloadsView> | undefined = untrack(() =>
-    model?.downloads(),
-  );
-  onDestroy(() => downloadLease?.release());
+  $effect(() => {
+    if (!active || !jobs) return;
+    return jobs.observe();
+  });
   // Away from home a play asks den-remux for a session that fits the link. Timing it while this page is read lets the
   // first play's request carry it, rather than start a session only to measure and start another. Given up on when
   // the page stops being the active one — which pressing Play does.
@@ -1005,18 +1007,36 @@
   async function queueEpisode(episode: Episode) {
     const d = untrack(() => detail),
       picked = untrack(() => displayedSeason);
-    if (!d || !model || guestScout || !d.imdbId || picked === null) return;
+    if (!d || !jobs || !jobs.canMutate || picked === null) return;
     if (!(await entitled())) {
       notify?.('This title isn’t available on this profile.');
       return;
     }
-    const result = await downloadEpisode(model, d.imdbId, picked, episode, d.title);
+    const result = await downloadEpisode(jobs, d.title.id, picked, episode.number);
     if (result === 'ready') notify?.('This episode is already ready to play.');
-    else if (result === 'searching')
-      notify?.('No release yet. Den keeps searching and starts it when one turns up.');
-    else if (result === 'waiting') notify?.('Den will start this episode once it airs.');
+    else if (result === 'wanted')
+      notify?.('Waiting for a release. Den will start this episode when one is available.');
     else if (result === 'uncertain')
       notify?.('Couldn’t start that download. Try again in a moment.');
+  }
+
+  let movieDownloading = $state(false);
+  async function queueMovie() {
+    const d = untrack(() => detail);
+    if (!d || !jobs || !jobs.canMutate || movieDownloading) return;
+    if (!(await entitled())) {
+      notify?.('This title isn’t available on this profile.');
+      return;
+    }
+    movieDownloading = true;
+    try {
+      await jobs.startFilm(d.title.id);
+      notify?.('Download queued.');
+    } catch {
+      notify?.('Couldn’t start that download. Try again in a moment.');
+    } finally {
+      movieDownloading = false;
+    }
   }
 
   /** "Check for sources again": scout rebuilds the episode's list past its caches, and the toast says what it found. */
@@ -1041,27 +1061,6 @@
       );
     else if (result === 0) notify?.('Still nothing for this episode.');
     else notify?.(result === 1 ? 'Found 1 source.' : `Found ${result} sources.`);
-  }
-
-  async function seasonEpisodesForDownload(
-    picked: number,
-    signal: AbortSignal,
-  ): Promise<Episode[] | null> {
-    try {
-      const answer = await content.query(
-        { kind: 'season', title: { type: 'tv', id: ref.id }, season: picked },
-        signal,
-      );
-      return answer.episodes.state === 'ready'
-        ? withAiring(
-            answer.episodes.value,
-            picked,
-            untrack(() => airing),
-          )
-        : null;
-    } catch {
-      return null;
-    }
   }
 
   const seasonEpisodeNumbers = (picked: number) =>
@@ -1297,14 +1296,11 @@
         <div class="hero-actions" data-spatial-section>
           {#snippet tvSeasonDownload()}
             <SeasonDownload
-              model={model!}
+              jobs={jobs!}
               allowed={entitled}
               title={d.title}
-              imdb={d.imdbId!}
               season={displayedSeason ?? d.seasons.find((item) => item.number > 0)?.number ?? 1}
-              episodes={seasonEpisodes ?? undefined}
               choices={d.seasons.filter((item) => item.number > 0)}
-              episodesFor={seasonEpisodesForDownload}
             />
           {/snippet}
           <TitleActions
@@ -1355,11 +1351,8 @@
             {blocked}
             {restricted}
             extraAction={__DEN_TV__ &&
-            model &&
-            scout &&
-            !guestScout &&
+            jobs?.canMutate &&
             !restricted &&
-            d.imdbId &&
             d.seasons.some((item) => item.number > 0)
               ? tvSeasonDownload
               : undefined}
@@ -1467,6 +1460,7 @@
       <div class="title-sources" hidden={restricted}>
         <TitleSources
           model={model ?? undefined}
+          jobs={jobs ?? undefined}
           allowed={entitled}
           bind:this={sourcesPanel}
           imdb={ref.type === 'tv' && !sourceCoord ? undefined : d.imdbId}
@@ -1481,6 +1475,29 @@
           onplay={onplayhere
             ? (filename) => onplayhere(d.title, sourceCoord?.season, sourceCoord?.episode, filename)
             : undefined}
+        />
+      </div>
+    {:else if guestScout && ref.type === 'movie' && jobs?.canMutate && !restricted}
+      {@const movieJob = jobs.findForTitle('movie', d.title.id)}
+      <div class="title-sources">
+        <Button
+          variant="secondary"
+          icon="download"
+          label={movieJob?.state === 'completed'
+            ? 'Ready to play'
+            : movieJob?.state === 'active'
+              ? 'Downloading'
+              : movieJob?.state === 'queued' || movieJob?.state === 'wanted'
+                ? 'Queued'
+                : movieDownloading
+                  ? 'Starting…'
+                  : 'Download'}
+          disabled={movieDownloading ||
+            movieJob?.state === 'queued' ||
+            movieJob?.state === 'wanted' ||
+            movieJob?.state === 'active' ||
+            movieJob?.state === 'completed'}
+          onclick={() => void queueMovie()}
         />
       </div>
     {/if}
@@ -1521,14 +1538,12 @@
           />
           <!-- Beside the seasons rather than under the episodes: it downloads the season being shown, and at the
              foot of a two-dozen-episode list it was both out of sight and not obviously about this season. -->
-          {#if !__DEN_TV__ && model && scout && !guestScout && d.imdbId && displayedSeason !== null && seasonEpisodes}
+          {#if !__DEN_TV__ && jobs?.canMutate && !restricted && displayedSeason !== null}
             <SeasonDownload
-              {model}
+              {jobs}
               allowed={entitled}
               title={d.title}
-              imdb={d.imdbId}
               season={displayedSeason}
-              episodes={seasonEpisodes}
               disabled={seasonLoading}
               compact
             />
@@ -1573,20 +1588,15 @@
             >
               {#each seasonEpisodes as e, index (e.number)}
                 {@const episodeDownload =
-                  displayedSeason === null
+                  displayedSeason === null || !jobs
                     ? undefined
-                    : downloadLease?.snapshot.value?.items.find(
-                        (item) =>
-                          item.title.type === d.title.type &&
-                          item.title.id === d.title.id &&
-                          item.season === displayedSeason &&
-                          item.episode === e.number,
-                      )}
+                    : jobs.findForTitle(d.title.type, d.title.id, displayedSeason, e.number)}
                 {@const episodeDownloadState = episodeDownload
-                  ? episodeDownload.status.phase === 'ready'
+                  ? episodeDownload.state === 'completed'
                     ? 'ready'
-                    : episodeDownload.status.phase === 'queued' ||
-                        episodeDownload.status.phase === 'downloading'
+                    : episodeDownload.state === 'queued' ||
+                        episodeDownload.state === 'wanted' ||
+                        episodeDownload.state === 'active'
                       ? 'downloading'
                       : undefined
                   : undefined}
@@ -1622,7 +1632,7 @@
                   onrecheck={model && scout && !guestScout && d.imdbId
                     ? () => void recheckEpisodeSources(e)
                     : undefined}
-                  ondownload={model && scout && !guestScout && d.imdbId
+                  ondownload={jobs?.canMutate && !restricted
                     ? () => void queueEpisode(e)
                     : undefined}
                   downloadState={episodeDownloadState}

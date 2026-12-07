@@ -32,6 +32,7 @@ const DESIGNED_MISSES = [
   /^\/skipdb\//,
   /^\/capabilities\/profiles$/, // profiles are off on this name
   /^\/den\/[^/]+\/activity\/capabilities$/, // older Hearth stacks predate activity-events-v1
+  /^\/den\/[^/]+\/jobs$/, // older Hearth stacks or legacy phase return 404 for hearth-jobs-v1
 ];
 
 let stack;

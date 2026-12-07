@@ -99,12 +99,8 @@ class FakeService {
         result: { kind: 'parental-pin.verify', matches: query.pin === '1234' },
         version: version(6),
       };
-    if (query.kind === 'download.refresh')
-      return { result: { kind: 'download.refresh', refreshed: true }, version: version(6) };
     if (query.kind === 'download.sources')
       return { result: { kind: 'download.sources', sources: [] }, version: version(6) };
-    if (query.kind === 'download.artwork')
-      return { result: { kind: 'download.artwork', stillPath: null }, version: version(6) };
     if (query.kind === 'retained.services.get')
       return {
         result: { kind: 'retained.services', value: retainedServicesValue() },
@@ -317,11 +313,6 @@ const connectionsValue = (): LibrarySelectionValue => ({
   },
 });
 
-const downloadsValue = (): LibrarySelectionValue => ({
-  kind: 'downloads',
-  items: [],
-});
-
 const simklValue = (): LibrarySelectionValue => ({
   kind: 'simkl',
   connected: true,
@@ -448,13 +439,6 @@ it('opens only Home-critical roots and keeps history and downloads lazy', async 
   ]);
   expect(service.observations.at(-1)).toEqual({ kind: 'foreground-ready' });
   simkl.release();
-
-  const downloads = model.downloads();
-  expect(service.subscriptions.at(-1)?.selection).toEqual({ kind: 'downloads' });
-  service.publish({ kind: 'downloads' }, downloadsValue(), 6);
-  expect(downloads.snapshot.value).toEqual({ kind: 'downloads', items: [] });
-  downloads.release();
-  expect(service.subscriptions.at(-1)?.stopped).toBe(true);
 
   const before = model.continueWatching;
   service.status({ kind: 'reconnecting', version: version(4) });
@@ -841,7 +825,6 @@ it('forwards semantic commands and active observations without UI policy', async
   const model = new LibraryModel(service, options);
   await model.ready;
   const title = { type: 'tv' as const, id: 11 };
-  const episode = { ...title, season: 2, episode: 3 };
 
   const result = await model.setReaction(title, 'love', 'operation-1');
   expect(result).toMatchObject({
@@ -882,37 +865,6 @@ it('forwards semantic commands and active observations without UI policy', async
     'server.patch',
     'device.heartbeat',
     'device.remove',
-  ]);
-  const downloadTitle = { target: episode, name: 'Episode Three' };
-  const downloadRelease = {
-    identity: 'release-one',
-    label: 'Release One',
-  };
-  await model.enqueueDownload(downloadTitle, downloadRelease, 3, 'download-one');
-  await model.tryDownloadRelease(episode, 'release-two', 'download-two');
-  await model.removeDownload(episode, 'download-remove');
-  expect(service.commands.slice(-3)).toEqual([
-    {
-      command: {
-        kind: 'download.enqueue',
-        title: downloadTitle,
-        release: downloadRelease,
-        candidates: 3,
-      },
-      operationId: 'download-one',
-    },
-    {
-      command: {
-        kind: 'download.release.try',
-        target: episode,
-        identity: 'release-two',
-      },
-      operationId: 'download-two',
-    },
-    {
-      command: { kind: 'download.remove', target: episode },
-      operationId: 'download-remove',
-    },
   ]);
   await model.observeLifecycle({ visible: true, online: true, playbackActive: false });
   await model.foregroundReady();

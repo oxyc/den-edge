@@ -6,10 +6,8 @@ import {
   type AssistantGrantView,
   type ContinueItem,
   type ConnectionsView,
-  type DownloadReleaseDescriptor,
   type DownloadTarget,
   type DownloadTitleDescriptor,
-  type DownloadViewItem,
   type HistoryItem,
   type HistoryFilter,
   type HistoryPage,
@@ -440,20 +438,6 @@ function downloadTitle(value: unknown): value is DownloadTitleDescriptor {
   );
 }
 
-function downloadRelease(value: unknown): value is DownloadReleaseDescriptor {
-  return (
-    record(value) &&
-    exact(value, ',identity,label,sizeBytes,cached,') &&
-    boundedText(value.identity, 4_096) &&
-    boundedText(value.label, 4_096) &&
-    optional(
-      value.sizeBytes,
-      (candidate): candidate is number => integer(candidate) && candidate > 0,
-    ) &&
-    optional(value.cached, bool)
-  );
-}
-
 const reaction = (value: unknown) =>
   value === 'seen' || value === 'dislike' || value === 'like' || value === 'love';
 const standing = (value: unknown) =>
@@ -836,26 +820,6 @@ function command(value: unknown): value is LibraryCommand {
         isRetainedBillboard(value.value) &&
         value.scope.kind === value.value.kind
       );
-    case 'download.enqueue':
-      return (
-        exact(value, ',kind,title,release,candidates,') &&
-        downloadTitle(value.title) &&
-        downloadRelease(value.release) &&
-        optional(
-          value.candidates,
-          (candidate): candidate is number => integer(candidate) && candidate > 0,
-        )
-      );
-    case 'download.want':
-      return exact(value, ',kind,title,') && downloadTitle(value.title);
-    case 'download.remove':
-      return exact(value, ',kind,target,') && downloadTarget(value.target);
-    case 'download.release.try':
-      return (
-        exact(value, ',kind,target,identity,') &&
-        downloadTarget(value.target) &&
-        boundedText(value.identity, 4_096)
-      );
     default:
       return false;
   }
@@ -876,7 +840,6 @@ function selection(value: unknown): value is LibrarySelection {
     case 'recovery':
     case 'runtime':
     case 'profiles':
-    case 'downloads':
       return exact(value, ',kind,');
     case 'title':
       return exact(value, ',kind,title,') && titleRef(value.title);
@@ -942,8 +905,6 @@ function query(value: unknown): value is LibraryQuery {
           text(ticket) && /^[0-9a-f]{8}\.[A-Za-z0-9_-]{22}$/.test(ticket),
       )
     );
-  if (value.kind === 'download.refresh')
-    return exact(value, ',kind,target,') && optional(value.target, downloadTarget);
   if (value.kind === 'source.wait')
     return (
       exact(value, ',kind,elapsedMs,attempt,onlineRestored,retryAfterMs,jitter,') &&
@@ -976,8 +937,6 @@ function query(value: unknown): value is LibraryQuery {
       optional(value.fresh, bool) &&
       optional(value.early, bool)
     );
-  if (value.kind === 'download.artwork')
-    return exact(value, ',kind,target,') && downloadTarget(value.target);
   if (
     value.kind === 'preferences.raw' ||
     value.kind === 'retained.services.get' ||
@@ -1471,111 +1430,6 @@ function historyPage(value: unknown): value is HistoryPage {
   );
 }
 
-function download(value: unknown): value is DownloadViewItem {
-  const release = (candidate: unknown): candidate is Omit<DownloadReleaseDescriptor, 'url'> =>
-    record(candidate) &&
-    exact(candidate, ',identity,label,sizeBytes,cached,') &&
-    boundedText(candidate.identity, 4_096) &&
-    boundedText(candidate.label, 4_096) &&
-    optional(candidate.sizeBytes, (item): item is number => integer(item) && item > 0) &&
-    optional(candidate.cached, bool);
-  const status = value && record(value) ? value.status : undefined;
-  const downloadFetch = (
-    candidate: unknown,
-  ): candidate is NonNullable<DownloadViewItem['status']['fetch']> =>
-    record(candidate) &&
-    exact(candidate, ',state,seeds,peers,service,') &&
-    optional(
-      candidate.state,
-      (item): item is string =>
-        item === 'queued' ||
-        item === 'fetching' ||
-        item === 'downloading' ||
-        item === 'stalled' ||
-        item === 'failed',
-    ) &&
-    optional(candidate.seeds, (item): item is number => integer(item) && item >= 0) &&
-    optional(candidate.peers, (item): item is number => integer(item) && item >= 0) &&
-    optional(candidate.service, (item): item is string => boundedText(item, 256));
-  return (
-    record(value) &&
-    exact(
-      value,
-      ',content,title,name,imdbId,season,episode,posterPath,stillPath,queuedAt,queuedBy,release,alternate,status,tried,candidates,announced,',
-    ) &&
-    text(value.content) &&
-    titleRef(value.title) &&
-    boundedText(value.name, 1_024) &&
-    optional(value.imdbId, (candidate): candidate is string => boundedText(candidate, 128)) &&
-    optional(value.season, integer) &&
-    optional(value.episode, integer) &&
-    (value.season === undefined) === (value.episode === undefined) &&
-    (value.season === undefined || value.title.type === 'tv') &&
-    optional(value.posterPath, (candidate): candidate is string => boundedText(candidate, 2_048)) &&
-    optional(value.stillPath, (candidate): candidate is string => boundedText(candidate, 2_048)) &&
-    integer(value.queuedAt) &&
-    value.queuedAt >= 0 &&
-    record(value.queuedBy) &&
-    exact(value.queuedBy, ',device,name,isSelf,') &&
-    boundedText(value.queuedBy.device, 256) &&
-    bool(value.queuedBy.isSelf) &&
-    optional(value.queuedBy.name, (candidate): candidate is string =>
-      boundedText(candidate, 256),
-    ) &&
-    optional(value.release, release) &&
-    optional(value.alternate, release) &&
-    record(status) &&
-    exact(
-      status,
-      ',state,phase,fraction,progressAt,etaSeconds,bytesPerSecond,fetch,service,until,stalled,',
-    ) &&
-    (status.state === 'starting' ||
-      status.state === 'fetching' ||
-      status.state === 'not-started' ||
-      status.state === 'refused' ||
-      status.state === 'paused' ||
-      status.state === 'unreachable' ||
-      status.state === 'ready' ||
-      status.state === 'no-working-release' ||
-      status.state === 'awaiting-air' ||
-      status.state === 'release-gone') &&
-    (status.phase === 'queued' ||
-      status.phase === 'downloading' ||
-      status.phase === 'trouble' ||
-      status.phase === 'ready') &&
-    optional(
-      status.fraction,
-      (candidate): candidate is number => finite(candidate) && candidate >= 0 && candidate <= 1,
-    ) &&
-    optional(
-      status.progressAt,
-      (candidate): candidate is number => integer(candidate) && candidate >= 0,
-    ) &&
-    optional(
-      status.etaSeconds,
-      (candidate): candidate is number => finite(candidate) && candidate >= 0,
-    ) &&
-    optional(
-      status.bytesPerSecond,
-      (candidate): candidate is number => finite(candidate) && candidate >= 0,
-    ) &&
-    optional(status.fetch, downloadFetch) &&
-    optional(status.service, (candidate): candidate is string => boundedText(candidate, 256)) &&
-    optional(
-      status.until,
-      (candidate): candidate is number => integer(candidate) && candidate >= 0,
-    ) &&
-    bool(status.stalled) &&
-    integer(value.tried) &&
-    value.tried >= 0 &&
-    optional(
-      value.candidates,
-      (candidate): candidate is number => integer(candidate) && candidate > 0,
-    ) &&
-    bool(value.announced)
-  );
-}
-
 function preferencesView(value: unknown): boolean {
   if (
     !record(value) ||
@@ -1942,8 +1796,6 @@ function selectionValue(value: unknown): value is LibrarySelectionValue {
         unique(value.pluginManifestUrls) &&
         nullable(value.privateRemuxUrl, webUrl)
       );
-    case 'downloads':
-      return exact(value, ',kind,items,') && list(value.items, download);
     default:
       return false;
   }
@@ -2176,8 +2028,6 @@ function queryResult(value: unknown): value is LibraryQueryResult {
       LIBRARY_SERVICE_WIRE_LIMITS.historyDetailEpisodes
     );
   }
-  if (value.kind === 'download.refresh')
-    return exact(value, ',kind,refreshed,') && bool(value.refreshed);
   if (value.kind === 'source.wait')
     return (
       exact(value, ',kind,phase,nextMs,retryInMs,') &&
@@ -2267,11 +2117,6 @@ function queryResult(value: unknown): value is LibraryQueryResult {
       (value.failure === undefined || value.sources === null || value.outcome?.list === 'retained')
     );
   }
-  if (value.kind === 'download.artwork')
-    return (
-      exact(value, ',kind,stillPath,') &&
-      (value.stillPath === null || boundedText(value.stillPath, 2_048))
-    );
   if (value.kind === 'preferences.raw')
     return exact(value, ',kind,values,') && storedPreferenceValues(value.values);
   if (value.kind === 'retained.services')

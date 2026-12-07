@@ -283,8 +283,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Couldn’t load': 'No se pudo cargar',
   'Couldn’t load the episodes. Nothing was marked Seen.':
     'No se pudieron cargar los episodios. No se marcó ninguno como visto.',
-  'Couldn’t remove that download. Try again.':
-    'No se pudo quitar esa descarga. Inténtalo de nuevo.',
   'Couldn’t cancel that download. Try again.':
     'No se pudo cancelar la descarga. Inténtalo de nuevo.',
   'Couldn’t cancel that recovery code setup. Check your connection and try again.':
@@ -423,14 +421,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'En un teléfono u ordenador vinculado a este hogar, abre Den › Descargas.',
   'Downloads ›': 'Descargas ›',
   'Downloads are managed by the Owner.': 'Las descargas son gestionadas por el Propietario.',
-  'Downloads couldn’t be opened. Try again.':
-    'No se pudieron abrir las descargas. Inténtalo de nuevo.',
-  'Downloads couldn’t be refreshed. Try again.':
-    'No se pudieron actualizar las descargas. Inténtalo de nuevo.',
   'Downloads live in your library, which this browser can’t keep.':
     'Las descargas se encuentran en su biblioteca, que este navegador no puede conservar.',
-  'Downloads may be out of date. The last available queue is shown.':
-    'Las descargas pueden estar desactualizadas. Se muestra la última cola disponible.',
   Drama: 'Drama',
   Dreamlike: 'De ensueño',
   'Drugs/Alcohol': 'Drogas/Alcohol',
@@ -693,8 +685,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'No age limit': 'Sin límite de edad',
   'No assistant is connected.': 'No hay ningún asistente conectado.',
   'No credits available yet.': 'Aún no hay créditos disponibles.',
-  'No downloads yet. Download a title from its Sources to see it here.':
-    'Aún no hay descargas. Descargue un título de sus Fuentes para verlo aquí.',
   'No matches.': 'Sin coincidencias.',
   'No one by that name.': 'Nadie con ese nombre.',
   'No one matches these picks. Take one out above.':
@@ -1304,8 +1294,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Your addons live in your Apple TV’s library. Link this browser to it under Connections, and you can invite guests from here.':
     'Tus complementos viven en la biblioteca de tu Apple TV. Vincula este navegador a él en Conexiones y podrás invitar a invitados desde aquí.',
   'Your current code stops working.': 'Tu código actual deja de funcionar.',
-  'Your debrid fetches these — you can close Den, they keep going.':
-    'Su debrid los recupera; puede cerrar Den, continúan.',
   'Your devices, your library, and joining another':
     'Tus dispositivos, tu biblioteca y unirte a otro',
   'Your doesthedogdie.com API key': 'Su clave API de Doesthedogdie.com',
@@ -1476,17 +1464,9 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'La lista cambió mientras la mirabas. Revísala de nuevo antes de aprobar.',
   'Removed from your SIMKL watchlist.': 'Quitado de tu lista de SIMKL.',
   'Download failed': 'Descarga fallida',
-  'Download stalled': 'Descarga detenida',
-  'Download paused': 'Descarga en pausa',
-  'Download refused': 'Descarga rechazada',
   Queued: 'En cola',
   'Service unavailable': 'Servicio no disponible',
   'Release unavailable': 'Versión no disponible',
-  'Waiting for it to air': 'Esperando su emisión',
-  'No working release yet': 'Aún no hay una versión que funcione',
-  'Searching for a release': 'Buscando una versión',
-  'Searching now': 'Buscando ahora',
-  'another device': 'otro dispositivo',
   'TorBox did not start—refreshing…': 'TorBox no se inició; actualizando…',
   'TorBox stopped—refreshing…': 'TorBox se detuvo; actualizando…',
   'Trying TorBox without Den subtitles…': 'Probando TorBox sin subtítulos Den…',
@@ -1507,4 +1487,29 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Update Den to use activity sharing.': 'Actualiza Den para usar esta opción.',
   'Update Den to change activity sharing.': 'Actualiza Den para cambiar esta opción.',
   'Couldn’t save activity sharing.': 'No se pudo guardar el ajuste.',
+  'Starting…': 'Iniciando…',
+  'Waiting for a release': 'Esperando un lanzamiento',
+  Cancelled: 'Cancelado',
+  'Downloads keep going on your server — you can close Den.':
+    'Las descargas siguen en tu servidor: puedes cerrar Den.',
+  'Downloads aren’t available on this server yet.':
+    'Las descargas aún no están disponibles en este servidor.',
+  'No downloads yet. Start a download from any title to see it here.':
+    'Aún no hay descargas. Inicia una desde cualquier título para verla aquí.',
+  'Reload Den to manage downloads.': 'Recarga Den para gestionar descargas.',
+  'Update Den to manage downloads on this device.':
+    'Actualiza Den para gestionar descargas en este dispositivo.',
+  'Downloads are temporarily read-only while the server upgrades.':
+    'Las descargas son de solo lectura mientras el servidor se actualiza.',
+  'Downloads are temporarily read-only while the server finishes upgrading.':
+    'Las descargas son de solo lectura mientras el servidor termina de actualizarse.',
+  'Download status changed. Refreshed.': 'El estado de la descarga cambió. Actualizado.',
+  'Couldn’t retry that download. Try again.':
+    'No se pudo reintentar esa descarga. Inténtalo de nuevo.',
+  'Couldn’t cancel that season download. Try again.':
+    'No se pudo cancelar la descarga de esa temporada. Inténtalo de nuevo.',
+  'Couldn’t reach downloads. Try again.': 'No se pudo acceder a las descargas. Inténtalo de nuevo.',
+  'Cancel episode': 'Cancelar episodio',
+  'Cancel season': 'Cancelar temporada',
+  'Reload Den to start downloads.': 'Recarga Den para iniciar descargas.',
 };

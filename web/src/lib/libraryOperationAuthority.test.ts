@@ -32,7 +32,7 @@ function base() {
     command: vi.fn(async () => ({
       outcome: 'applied' as const,
       delivery: 'queued' as const,
-      affected: [{ kind: 'downloads' as const }],
+      affected: [{ kind: 'overview' as const }],
     })),
     task: vi.fn(async () => ({
       result: { kind: 'history.import' as const, written: 1, total: 1, complete: true },
@@ -187,9 +187,8 @@ describe('DurableOperationAuthority', () => {
     const stored = storedLog();
     const first = base();
     const command = {
-      kind: 'download.enqueue' as const,
-      title: { target: { type: 'movie' as const, id: 1 }, name: 'One' },
-      release: { identity: 'release-1', label: 'One' },
+      kind: 'watchlist.add' as const,
+      title: { type: 'movie' as const, id: 1 },
     };
     await new DurableOperationAuthority(first, stored.log).command(command, 'operation-1');
 
@@ -201,7 +200,7 @@ describe('DurableOperationAuthority', () => {
     expect(replayed).toEqual({
       outcome: 'applied',
       delivery: 'queued',
-      affected: [{ kind: 'downloads' }],
+      affected: [{ kind: 'overview' }],
     });
     expect(replacement.command).not.toHaveBeenCalled();
   });
@@ -248,7 +247,7 @@ describe('DurableOperationAuthority', () => {
     vi.mocked(authority.command).mockResolvedValueOnce({
       outcome: 'applied',
       delivery: 'queued',
-      affected: Array.from({ length: 10_000 }, () => ({ kind: 'downloads' as const })),
+      affected: Array.from({ length: 10_000 }, () => ({ kind: 'overview' as const })),
     });
     await expect(
       new DurableOperationAuthority(authority, stored.log).command(

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { downloadEpisode, downloadSeason, recheckEpisode } from './seasonDownloads.svelte';
+import type { HearthJobsStore } from './hearthJobs.svelte';
 import type { LibraryModel } from './libraryModel.svelte';
-import type { DownloadViewItem } from './libraryServiceProtocol';
 
 const episodes = [
   { number: 1, name: 'One', airDate: '2020-01-01' },
@@ -18,190 +18,49 @@ const source = {
   probed: false,
 };
 
-function model(resolve = vi.fn(async () => [source])) {
-  const items: DownloadViewItem[] = [];
-  const release = vi.fn();
-  const library = {
-    downloads: vi.fn(() => ({ snapshot: { value: { kind: 'downloads', items } }, release })),
-    downloadSources: vi.fn(async () => ({
-      result: { kind: 'download.sources', sources: await resolve() },
-      version: {},
-    })),
-    enqueueDownload: vi.fn(async (requested) => {
-      items.push({
-        content: `tv:7:${requested.target.season}:${requested.target.episode}`,
-        title: { type: 'tv', id: 7 },
-        name: 'Series',
-        season: requested.target.season,
-        episode: requested.target.episode,
-        queuedAt: 1,
-        queuedBy: { device: 'self', isSelf: true },
-        release: { identity: 'one', label: 'One' },
-        status: { state: 'starting', phase: 'queued', stalled: false },
-        tried: 1,
-        announced: false,
-      });
-    }),
-  };
-  return { library: library as unknown as LibraryModel, release, resolve };
-}
-
-describe('semantic season downloads', () => {
+describe('season downloads and episode airing recheck', () => {
   it('keeps refresh admission separate from an empty or nonempty source verdict', async () => {
-    const { library } = model();
-    (library as unknown as { downloadSources: unknown }).downloadSources = vi
-      .fn()
-      .mockResolvedValueOnce({
-        result: { kind: 'download.sources', sources: [source], fresh: 'limited' },
-        version: {},
-      })
-      .mockResolvedValueOnce({
-        result: { kind: 'download.sources', sources: [], fresh: 'rebuilt' },
-        version: {},
-      });
+    const library = {
+      downloadSources: vi
+        .fn()
+        .mockResolvedValueOnce({
+          result: { kind: 'download.sources', sources: [source], fresh: 'limited' },
+          version: {},
+        })
+        .mockResolvedValueOnce({
+          result: { kind: 'download.sources', sources: [], fresh: 'rebuilt' },
+          version: {},
+        }),
+    } as unknown as LibraryModel;
     await expect(recheckEpisode(library, 'tt1', 1, episodes[0]!, title)).resolves.toBe('limited');
     await expect(recheckEpisode(library, 'tt1', 1, episodes[0]!, title)).resolves.toBe(0);
   });
 
-  it('queues the service-ranked identity without receiving a ticket', async () => {
-    const { library } = model();
-    await expect(downloadEpisode(library, 'tt1', 1, episodes[1]!, title)).resolves.toBe('queued');
-    expect(library.enqueueDownload).toHaveBeenCalledWith(
-      expect.objectContaining({ target: { type: 'tv', id: 7, season: 1, episode: 2 } }),
-      source,
-      1,
+  it('submits one durable Hearth episode intent and reports its projected state', async () => {
+    const startEpisode = vi.fn(
+      async (_id: number, _season: number, _ep: number, _signal?: AbortSignal) => null,
     );
-    expect(
-      JSON.stringify((library.enqueueDownload as ReturnType<typeof vi.fn>).mock.calls),
-    ).not.toContain('/scout/');
-  });
-
-  it('coalesces concurrent runs and makes a repeated completed run idempotent', async () => {
-    const { library, resolve } = model();
-    const first: Array<{ checked: number; running: boolean }> = [];
-    const second: Array<{ checked: number; running: boolean }> = [];
-    await Promise.all([
-      downloadSeason(library, 'tt1', 1, episodes, title, (job) => first.push(job)),
-      downloadSeason(library, 'tt1', 1, episodes, title, (job) => second.push(job)),
-    ]);
-    expect(resolve).toHaveBeenCalledTimes(2);
-    expect(library.enqueueDownload).toHaveBeenCalledTimes(2);
-    expect(first.at(-1)).toMatchObject({ checked: 2, queued: 2, running: false });
-    expect(second.at(-1)).toMatchObject({ checked: 2, queued: 2, running: false });
-
-    await downloadSeason(library, 'tt1', 1, episodes, title, () => {});
-    expect(resolve).toHaveBeenCalledTimes(2);
-    expect(library.enqueueDownload).toHaveBeenCalledTimes(2);
-  });
-
-  it('settles errors, releases its lease, and keeps checking the season', async () => {
-    let call = 0;
-    const { library, release } = model(
-      vi.fn(async () => {
-        if (call++ === 0) throw new Error('provider down');
-        return [source];
+    let current: { state: string } | undefined;
+    const jobs = {
+      findForTitle: vi.fn(() => current),
+      startEpisode: vi.fn(async (id: number, season: number, ep: number, signal?: AbortSignal) => {
+        await startEpisode(id, season, ep, signal);
+        current = { state: 'wanted' };
+        return null;
       }),
-    );
-    const updates: Array<{ uncertain: number; queued: number; running: boolean }> = [];
-    await expect(
-      downloadSeason(library, 'tt1', 1, episodes, title, (job) => updates.push(job)),
-    ).resolves.toBeUndefined();
-    expect(updates.at(-1)).toMatchObject({ uncertain: 1, queued: 1, running: false });
-    expect(release).toHaveBeenCalledOnce();
+    } as unknown as HearthJobsStore;
+
+    await expect(downloadEpisode(jobs, 7, 1, 2)).resolves.toBe('wanted');
+    expect(startEpisode).toHaveBeenCalledWith(7, 1, 2, undefined);
   });
 
-  it('leaves every episode of a sparse season as a download that keeps trying', async () => {
-    const season = [
-      { number: 1, name: 'One', airDate: '2020-01-01' },
-      { number: 2, name: 'Two', airDate: '2020-01-08' },
-      { number: 3, name: 'Three', airDate: '2020-01-15' },
-      { number: 4, name: 'Four', airDate: '2020-01-22' },
-      { number: 5, name: 'Five', airDate: '2999-01-01' },
-    ];
-    const listed: Record<number, unknown[]> = {
-      1: [{ ...source, identity: 'e1', cached: true }],
-      2: [{ ...source, identity: 'e2', seeders: 3 }],
-      3: [],
-      4: [{ ...source, identity: 'e4', seeders: 0 }],
-    };
-    const { library } = model();
-    let asking = 0;
-    (library as unknown as { downloadSources: unknown }).downloadSources = vi.fn(
-      async (requested: { target: { episode: number } }) => {
-        asking = requested.target.episode;
-        return { result: { kind: 'download.sources', sources: listed[asking] }, version: {} };
-      },
-    );
-    const wanted: Array<{ target: { episode: number }; airDate?: number }> = [];
-    (library as unknown as { wantDownload: unknown }).wantDownload = vi.fn(async (requested) => {
-      wanted.push(requested);
-    });
-    const updates: Array<Record<string, number | boolean>> = [];
-    await downloadSeason(library, 'tt6623682', 2, season, title, (job) => updates.push({ ...job }));
-
-    expect(updates.at(-1)).toMatchObject({
-      total: 5,
-      checked: 5,
-      ready: 1,
-      queued: 1,
-      searching: 2,
-      waiting: 1,
-      uncertain: 0,
-      running: false,
-    });
-    expect(library.enqueueDownload).toHaveBeenCalledTimes(1);
-    expect(wanted.map(({ target }) => target.episode)).toEqual([3, 4, 5]);
-    expect(wanted[2]!.airDate).toBe(Date.parse('2999-01-01T00:00:00Z'));
-    // An unaired episode has nothing to search for yet.
-    expect(library.downloadSources).toHaveBeenCalledTimes(4);
-  });
-
-  it('asks for an episode due within a week, and waits for its air date when nothing is out', async () => {
-    const soon = new Date();
-    soon.setDate(soon.getDate() + 2);
-    const day = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`;
-    const { library } = model();
-    (library as unknown as { downloadSources: unknown }).downloadSources = vi.fn(async () => ({
-      result: { kind: 'download.sources', sources: [] },
-      version: {},
-    }));
-    (library as unknown as { wantDownload: unknown }).wantDownload = vi.fn(async () => {});
-    const updates: Array<Record<string, number | boolean>> = [];
-    await downloadSeason(
-      library,
-      'tt1',
-      2,
-      [{ number: 1, name: 'Soon', airDate: day }],
-      title,
-      (job) => updates.push({ ...job }),
-    );
-    expect(library.downloadSources).toHaveBeenCalledOnce();
-    expect(updates.at(-1)).toMatchObject({ waiting: 1, searching: 0, running: false });
-  });
-
-  it('stops publishing to an observer that has been cancelled', async () => {
-    let finish!: () => void;
-    const gate = new Promise<void>((resolve) => (finish = resolve));
-    const { library } = model(
-      vi.fn(async () => {
-        await gate;
-        return [source];
-      }),
-    );
+  it('submits one durable Hearth season intent without looping over episodes client-side', async () => {
+    const startSeason = vi.fn(async () => null);
+    const jobs = { startSeason } as unknown as HearthJobsStore;
     const controller = new AbortController();
-    const updates: number[] = [];
-    const running = downloadSeason(
-      library,
-      'tt1',
-      1,
-      [episodes[0]!],
-      title,
-      (job) => updates.push(job.checked),
-      controller.signal,
-    );
-    controller.abort();
-    finish();
-    await running;
-    expect(updates).toEqual([0]);
+
+    await downloadSeason(jobs, 7, 2, controller.signal);
+    expect(startSeason).toHaveBeenCalledTimes(1);
+    expect(startSeason).toHaveBeenCalledWith(7, 2, controller.signal);
   });
 });

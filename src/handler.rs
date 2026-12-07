@@ -588,7 +588,8 @@ fn preflight() -> Response {
              x-den-exclusive-attempt, x-den-successor-token, x-den-grant, \
              x-den-wire, x-den-wire-min, x-den-generation, idempotency-key, \
              x-den-playback-sessions, x-den-read-resources, x-den-addon-activity, \
-             x-den-library-wire, x-den-client, x-den-client-version, x-den-interface-locale",
+             x-den-library-wire, x-den-client, x-den-client-version, \
+             x-den-client-generation, x-den-interface-locale",
         ),
     );
     headers.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
@@ -1071,6 +1072,38 @@ pub(crate) fn den_activity_route(path: &str) -> Option<&'static str> {
     }
 }
 
+/// A configured or virtual combined-Den install's durable Hearth jobs routes (`hearth-jobs-v1`).
+/// Keep the route set closed so only declared read, target-resolve, and command routes are relayed.
+pub(crate) fn den_jobs_route(path: &str) -> Option<&'static str> {
+    let rest = path.strip_prefix("/den/")?;
+    let (config, operation) = rest.split_once('/')?;
+    if config.is_empty() || config.contains('/') {
+        return None;
+    }
+    if operation == "jobs" {
+        return Some("/den/:config/jobs");
+    }
+    let tail = operation.strip_prefix("jobs/")?;
+    if tail == "targets/resolve" {
+        return Some("/den/:config/jobs/targets/resolve");
+    }
+    let (collection, id) = tail.split_once('/')?;
+    let valid_id = !id.is_empty()
+        && id.len() <= 128
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+        && id != "."
+        && id != "..";
+    if !valid_id {
+        return None;
+    }
+    match collection {
+        "commands" => Some("/den/:config/jobs/commands/:id"),
+        "requests" => Some("/den/:config/jobs/requests/:id"),
+        "jobs" => Some("/den/:config/jobs/jobs/:id"),
+        _ => None,
+    }
+}
+
 /// A stable label per route, so a key in a path never becomes a metric label or a log field.
 pub fn route_label(path: &str) -> &'static str {
     if let Some(rest) = path.strip_prefix("/reel/") {
@@ -1084,6 +1117,9 @@ pub fn route_label(path: &str) -> &'static str {
     }
     if let Some(activity) = den_activity_route(path) {
         return activity;
+    }
+    if let Some(jobs) = den_jobs_route(path) {
+        return jobs;
     }
     match path {
         "/health" => "/health",

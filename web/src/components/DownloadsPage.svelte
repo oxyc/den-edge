@@ -1,151 +1,112 @@
-<!-- Everything the household has asked the debrid to fetch, from any device (den-spec library-v4 §17): the TV's
-     Downloads shelf as a page. Each card is the title's poster with how far it has got; under it, what the debrid is
-     doing, and Cancel (in flight: dropped at the debrid too) or Remove (only the card). -->
+<!-- Household durable downloads owned by Hearth (hearth-jobs-v1). Clients only observe Hearth state and
+     submit explicitly advertised Retry / Cancel commands; closing Den never interrupts execution. -->
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import DownloadStatus from './DownloadStatus.svelte';
-  import DownloadAlternatives from './DownloadAlternatives.svelte';
   import DownloadPosterCard from './DownloadPosterCard.svelte';
-  import type { LibraryModel, LibraryModelLease } from '../lib/libraryModel.svelte';
-  import type { DownloadTitleDescriptor, DownloadViewItem } from '../lib/libraryServiceProtocol';
-  import { downloadIsInFlight } from '../lib/downloadLifecycle';
-  import { viewHeadline } from '../lib/downloadStatus';
+  import { addonContentHref } from '../lib/addonContent';
+  import {
+    HearthJobsConflictError,
+    HearthJobsCutoverInProgressError,
+    HearthJobsUpdateRequiredError,
+    type HearthDownloadItem,
+  } from '../lib/hearthJobs';
+  import type { HearthJobsStore } from '../lib/hearthJobs.svelte';
+  import { jobHeadline, jobPhase } from '../lib/downloadStatus';
   import type { Title } from '../lib/library';
   import { titleHref } from '../lib/route';
   import { i18n } from '../lib/i18n.svelte';
 
-  let { model, active = true }: { model?: LibraryModel; active?: boolean } = $props();
-  let lease = $state<LibraryModelLease<import('../lib/libraryServiceProtocol').DownloadsView>>();
-  onMount(() => {
-    lease = model?.downloads();
-    return () => lease?.release();
-  });
+  let { jobs, active = true }: { jobs?: HearthJobsStore; active?: boolean } = $props();
 
-  /** The clock the status lines read, ticked while the page is showing so "No progress for 14 min" keeps time. */
-  let now = $state(Date.now());
   $effect(() => {
-    if (!active) return;
-    const timer = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(timer);
+    if (!active || !jobs) return;
+    return jobs.observe();
   });
 
-  const titleOf = (download: DownloadViewItem): Title => ({
-    type: download.title.type,
-    id: download.title.id,
+  const titleOf = (download: HearthDownloadItem): Title => ({
+    type: download.tmdbTitle?.type ?? (download.target.kind === 'film' ? 'movie' : 'tv'),
+    id: download.tmdbTitle?.id ?? 0,
     title: download.name,
-    posterPath: download.posterPath,
-  });
-  const descriptorOf = (download: DownloadViewItem): DownloadTitleDescriptor => ({
-    target:
-      download.title.type === 'movie'
-        ? { ...download.title, type: 'movie' }
-        : {
-            ...download.title,
-            type: 'tv',
-            season: download.season!,
-            episode: download.episode!,
-          },
-    name: download.name,
-    ...(download.imdbId ? { imdbId: download.imdbId } : {}),
-    ...(download.posterPath ? { posterPath: download.posterPath } : {}),
-    ...(download.stillPath ? { stillPath: download.stillPath } : {}),
+    ...(download.poster?.startsWith('/')
+      ? { posterPath: download.poster }
+      : download.poster
+        ? { posterUrl: download.poster }
+        : {}),
   });
 
-  const selection = $derived(lease?.snapshot);
-  const selectionFailed = $derived(selection?.connection === 'failed');
-  const selectionHasValue = $derived(selection?.value !== undefined);
-  const list = $derived((selection?.value?.items ?? []) as DownloadViewItem[]);
-  let recoveredArtwork = $state(new Map<string, string | null>());
-  const artworkPending = new SvelteSet<string>();
-  $effect(() => {
-    const service = model;
-    const missing = list.filter(
-      (download) =>
-        download.title.type === 'tv' &&
-        !download.stillPath &&
-        !recoveredArtwork.has(download.content) &&
-        !artworkPending.has(download.content),
-    );
-    if (!service || !missing.length) return;
-    for (const download of missing) artworkPending.add(download.content);
-    void Promise.all(
-      missing.map(async (download) => {
-        const target = descriptorOf(download).target;
-        try {
-          const { result } = await service.downloadArtwork(target);
-          return [
-            download.content,
-            result.kind === 'download.artwork' ? result.stillPath : null,
-          ] as const;
-        } catch {
-          return [download.content, null] as const;
-        }
-      }),
-    ).then((found) => {
-      for (const [content] of found) artworkPending.delete(content);
-      recoveredArtwork = new Map([...recoveredArtwork, ...found]);
-    });
-  });
-  const rows = $derived(list.map((download) => ({ download, title: titleOf(download) })));
+  const hrefOf = (download: HearthDownloadItem): string | undefined => {
+    if (download.tmdbTitle) {
+      return titleHref({
+        type: download.tmdbTitle.type,
+        id: download.tmdbTitle.id,
+        title: download.name,
+        ...(download.season !== undefined ? { season: download.season } : {}),
+      });
+    }
+    if (download.content) {
+      return addonContentHref(download.content, download.descriptor?.video);
+    }
+    return undefined;
+  };
+
+  const inProgress = $derived(jobs?.inProgress ?? []);
+  const completed = $derived(jobs?.completed ?? []);
+  const list = $derived(jobs?.items ?? []);
   const groups = $derived(
     [
       {
         title: 'In progress',
-        items: rows.filter(
-          ({ download }) => !download.announced && download.status.state !== 'ready',
-        ),
+        items: inProgress.map((download) => ({ download, title: titleOf(download) })),
       },
       {
         title: 'Recently downloaded',
-        items: rows.filter(
-          ({ download }) => download.announced || download.status.state === 'ready',
-        ),
+        items: completed.map((download) => ({ download, title: titleOf(download) })),
       },
-    ].filter((group) => group.items.length),
+    ].filter((group) => group.items.length > 0),
   );
-  let refreshAttempt = 0;
-  let refreshing = $state(false);
-  let refreshFailed = $state(false);
-  async function refresh(userInitiated = true) {
-    const service = model;
-    if (!service || (userInitiated && refreshing)) return;
-    const attempt = ++refreshAttempt;
-    refreshing = true;
-    refreshFailed = false;
-    try {
-      await service.refreshDownloads();
-    } catch {
-      if (attempt === refreshAttempt && model === service) refreshFailed = true;
-    } finally {
-      if (attempt === refreshAttempt) refreshing = false;
-    }
-  }
 
-  /** Asked once as the page shows, then by the library's own refresh: it opens on fresh figures. */
-  $effect(() => {
-    if (!active || !model) return;
-    void refresh(false);
-    return () => {
-      refreshAttempt++;
-      refreshing = false;
-    };
-  });
   let busy = $state<string | null>(null);
   let message = $state('');
 
-  async function drop(download: DownloadViewItem) {
-    // The row may be replaced while this command is in flight. Name any refusal for the operation the user actually
-    // activated, not for a later projection of the same durable download.
-    const cancel = downloadIsInFlight(download.status.state);
-    busy = download.content;
+  async function retryJob(download: HearthDownloadItem) {
+    if (!jobs || !download.canRetry || !jobs.canMutate) return;
+    busy = download.key;
     message = '';
     try {
-      await model?.removeDownload(descriptorOf(download).target);
-    } catch {
-      message = cancel
-        ? 'Couldn’t cancel that download. Try again.'
-        : 'Couldn’t remove that download. Try again.';
+      await jobs.retry(download);
+    } catch (error) {
+      if (error instanceof HearthJobsUpdateRequiredError) {
+        message = 'Reload Den to manage downloads.';
+      } else if (error instanceof HearthJobsCutoverInProgressError) {
+        message = 'Downloads are temporarily read-only while the server upgrades.';
+      } else if (error instanceof HearthJobsConflictError) {
+        message = 'Download status changed. Refreshed.';
+      } else {
+        message = 'Couldn’t retry that download. Try again.';
+      }
+    } finally {
+      busy = null;
+    }
+  }
+
+  async function cancelJob(download: HearthDownloadItem, wholeRequest = false) {
+    if (!jobs || !download.canCancel || !jobs.canMutate) return;
+    busy = download.key;
+    message = '';
+    try {
+      await jobs.cancel(download, wholeRequest);
+    } catch (error) {
+      if (error instanceof HearthJobsUpdateRequiredError) {
+        message = 'Reload Den to manage downloads.';
+      } else if (error instanceof HearthJobsCutoverInProgressError) {
+        message = 'Downloads are temporarily read-only while the server upgrades.';
+      } else if (error instanceof HearthJobsConflictError) {
+        message = 'Download status changed. Refreshed.';
+      } else {
+        message = wholeRequest
+          ? 'Couldn’t cancel that season download. Try again.'
+          : 'Couldn’t cancel that download. Try again.';
+      }
     } finally {
       busy = null;
     }
@@ -153,83 +114,107 @@
 </script>
 
 <h1>{i18n.phrase('Downloads')}</h1>
-<p class="note">{i18n.phrase('Your debrid fetches these — you can close Den, they keep going.')}</p>
+<p class="note">{i18n.phrase('Downloads keep going on your server — you can close Den.')}</p>
 {#if message}<p class="note" role="status">{i18n.phrase(message)}</p>{/if}
 
-{#if selectionFailed}
+{#if jobs?.updateRequired}
   <div class="selection-failure" role="alert">
     <p>
       {i18n.phrase(
-        selectionHasValue
-          ? 'Downloads may be out of date. The last available queue is shown.'
-          : 'Downloads couldn’t be opened. Try again.',
+        __DEN_TV__
+          ? 'Update Den to manage downloads on this device.'
+          : 'Reload Den to manage downloads.',
       )}
     </p>
-    <button
-      type="button"
-      class="control"
-      data-tv-focus-key="downloads-selection-retry"
-      onclick={() => lease?.rebind()}>{i18n.phrase('Try again')}</button
-    >
+    {#if !__DEN_TV__}
+      <button
+        type="button"
+        class="control"
+        data-tv-focus-key="downloads-reload"
+        onclick={() => location.reload()}>{i18n.phrase('Reload')}</button
+      >
+    {/if}
   </div>
-{:else if !selectionHasValue}
-  <p class="note" role="status">{i18n.phrase('Opening downloads…')}</p>
-{:else if refreshFailed}
+{:else if jobs?.cutoverInProgress}
+  <div class="selection-failure" role="status">
+    <p>{i18n.phrase('Downloads are temporarily read-only while the server finishes upgrading.')}</p>
+  </div>
+{:else if !jobs || jobs.availability === 'unavailable'}
+  <p class="note">
+    {i18n.phrase('Downloads aren’t available on this server yet.')}
+  </p>
+{:else if jobs.error}
   <div class="selection-failure" role="alert">
-    <p>{i18n.phrase('Downloads couldn’t be refreshed. Try again.')}</p>
+    <p>{i18n.phrase(jobs.error)}</p>
     <button
       type="button"
       class="control"
       data-tv-focus-key="downloads-refresh-retry"
-      disabled={refreshing}
-      onclick={() => void refresh()}>{i18n.phrase('Try again')}</button
+      disabled={jobs.loading}
+      onclick={() => void jobs.refresh()}>{i18n.phrase('Try again')}</button
     >
   </div>
+{:else if jobs.availability === 'idle' && !list.length}
+  <p class="note" role="status">{i18n.phrase('Opening downloads…')}</p>
+{:else if !list.length}
+  <p class="note">
+    {i18n.phrase('No downloads yet. Start a download from any title to see it here.')}
+  </p>
 {/if}
 
-{#if selectionHasValue && !list.length}
-  <p class="note">
-    {i18n.phrase('No downloads yet. Download a title from its Sources to see it here.')}
-  </p>
-{:else if list.length}
+{#if list.length}
   {#each groups as group (group.title)}
     <section>
       <h2>{i18n.phrase(group.title)}</h2>
       <ul class="grid" data-spatial-grid>
-        {#each group.items as row (row.download.content)}
+        {#each group.items as row (row.download.key)}
           {@const { download, title } = row}
-          {@const state = download.status.state}
-          <li data-download={download.content}>
+          <li data-download={download.jobId} data-reference={download.referenceId}>
             <DownloadPosterCard
               {download}
               {title}
-              stillPath={recoveredArtwork.get(download.content) ?? undefined}
-              badge={download.status.fraction
-                ? `${Math.floor(download.status.fraction * 100)}%`
+              badge={download.fraction !== undefined && download.state === 'active'
+                ? `${Math.floor(download.fraction * 100)}%`
                 : undefined}
-              progress={state === 'ready' ? 1 : download.status.fraction}
-              downloadBadge={{ state: download.status.phase, label: viewHeadline(download) }}
-              href={titleHref(title)}
+              progress={download.fraction}
+              downloadBadge={{ state: jobPhase(download), label: jobHeadline(download) }}
+              href={hrefOf(download)}
               menu={false}
               {active}
             />
-            <DownloadStatus {download} {now} />
-            {#if state !== 'ready'}
-              {#if model}<DownloadAlternatives
-                  {download}
-                  title={descriptorOf(download)}
-                  {model}
-                />{/if}
+            <DownloadStatus {download} />
+            {#if jobs?.canMutate && (download.canRetry || download.canCancel)}
+              <div class="actions">
+                {#if download.canRetry}
+                  <button
+                    type="button"
+                    class="control"
+                    disabled={busy === download.key}
+                    onclick={() => void retryJob(download)}>{i18n.phrase('Retry')}</button
+                  >
+                {/if}
+                {#if download.canCancel}
+                  <button
+                    type="button"
+                    class="control"
+                    disabled={busy === download.key}
+                    onclick={() => void cancelJob(download, false)}
+                    >{i18n.phrase(
+                      download.requestKind === 'season' ? 'Cancel episode' : 'Cancel download',
+                    )}</button
+                  >
+                  {#if download.requestKind === 'season'}
+                    <button
+                      type="button"
+                      class="control"
+                      disabled={busy === download.key}
+                      onclick={() => void cancelJob(download, true)}
+                      >{i18n.phrase('Cancel season')}</button
+                    >
+                  {/if}
+                {/if}
+              </div>
             {/if}
-            <button
-              type="button"
-              class="control"
-              disabled={busy === download.content}
-              onclick={() => void drop(download)}
-              >{i18n.phrase(
-                downloadIsInFlight(download.status.state) ? 'Cancel download' : 'Remove',
-              )}</button
-            >
           </li>
         {/each}
       </ul>
@@ -258,50 +243,51 @@
   }
 
   section + section {
-    margin-top: 34px;
+    margin-top: 32px;
   }
 
   h2 {
     margin: 0 0 14px;
     font-size: 18px;
+    font-weight: 600;
   }
 
-  /* Search's and the Watchlist's grid, so a page of posters looks the same wherever it is. */
   .grid {
-    /* PosterCard widens a landscape row card by 1.45× relative to the portrait rhythm. Here the grid track is
-       already the final card width, so compensate instead of overflowing a phone viewport. */
-    --card-w: calc(100% / 1.45);
-
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(clamp(220px, 70vw, 300px), 1fr));
-    gap: 24px 14px;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 24px 18px;
+    list-style: none;
     margin: 0;
     padding: 0;
-    list-style: none;
   }
 
   li {
-    display: grid;
-    align-content: start;
+    display: flex;
+    flex-direction: column;
     gap: 6px;
-    min-width: 0;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
   }
 
   .control {
-    justify-self: start;
+    align-self: flex-start;
     min-height: 36px;
-    margin-top: 4px;
-    padding: 6px 14px;
-    border: 1px solid #ffffff24;
-    border-radius: 999px;
-    background: #ffffff15;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #ffffff0c;
     color: var(--fg);
     font-size: 13px;
     cursor: pointer;
   }
 
   .control:disabled {
-    opacity: 0.5;
+    color: var(--muted);
     cursor: default;
   }
 

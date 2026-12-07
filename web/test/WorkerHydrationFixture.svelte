@@ -165,12 +165,6 @@
           const { result } = await model.downloadSources(title, true);
           if (result.kind !== 'download.sources' || !result.sources?.[0])
             throw new Error('download source was not found');
-          await model.enqueueDownload(
-            title,
-            result.sources[0],
-            result.sources.length,
-            'seed-download',
-          );
           await model.removePlugin(
             `${location.origin}/scout/fixture-install/manifest.json`,
             'remove-seed-plugin',

@@ -6,8 +6,20 @@ import { homeFromColumns } from './libraryColumns';
 import { applyOps, projectDocument } from './libraryV4';
 import { syncPolicy } from './syncCore';
 import { ensureSyncPolicy } from './syncLoader';
-import { startRow } from './downloadRows';
 import { isDocument, type DocumentRow, type Row, type SettingsRow, type TitleRow } from './wire';
+
+const legacyDownloadRow = (
+  name: string,
+  url: string,
+  at: [number, number, string],
+): SettingsRow => ({
+  kind: 'set',
+  schema: 2,
+  name: `download:${name}`,
+  values: {
+    release: { value: { string: JSON.stringify({ identity: name, label: name, url }) }, at },
+  },
+});
 
 beforeAll(async () => ensureSyncPolicy());
 
@@ -106,18 +118,10 @@ it('marks every disliked title, and only those, with the dislike weight a page r
 it('does not retain raw download rows or release capabilities in the Home view', () => {
   const stamp = (value: number): [number, number, string] => [value, 0, 'aaaaaaaaaaaaaaaa'];
   const downloads = Array.from({ length: 100 }, (_, index) =>
-    startRow(
-      undefined,
-      {
-        release: {
-          identity: `release-${index}`,
-          label: `Release ${index}`,
-          url: `https://private.example/download/${index}?token=secret-${index}`,
-        },
-        title: { mediaType: 'movie', mediaId: index + 1, title: `Title ${index}` },
-      },
-      () => stamp(index + 1),
-      index + 1,
+    legacyDownloadRow(
+      `movie:${index + 1}:-1:-1`,
+      `https://private.example/download/${index}?token=secret-${index}`,
+      stamp(index + 1),
     ),
   );
 
@@ -232,17 +236,7 @@ it('reads the exact full-fold Home view from the held v4 documents', () => {
       },
     } satisfies DocumentRow,
   ];
-  stored.push(
-    startRow(
-      undefined,
-      {
-        release: { identity: 'r', label: 'Release', url: 'https://example.invalid/r' },
-        title: { mediaType: 'tv', mediaId: 40, season: 1, episode: 5, title: 'Forty' },
-      },
-      () => stamp(now - 100),
-      now - 100,
-    ),
-  );
+  stored.push(legacyDownloadRow('tv:40:1:5', 'https://example.invalid/r', stamp(now - 100)));
   const projected = (held: Row[]) =>
     held.flatMap((row) => (isDocument(row) ? projectDocument(row, now) : [row]));
   const fullFold = (rows: Row[]) => selectHomeLibraryView(applyLog(emptyLibrary(), rows), rows);

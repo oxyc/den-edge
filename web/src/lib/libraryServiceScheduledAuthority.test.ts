@@ -112,7 +112,7 @@ describe('ScheduledLibraryServiceAuthority', () => {
     await scheduled.observe({ kind: 'foreground-ready' });
     await vi.advanceTimersByTimeAsync(0);
     expect(background.run).toHaveBeenCalledTimes(1);
-    expect(events).toContainEqual({ kind: 'changed', affected: [{ kind: 'downloads' }] });
+    expect(events).toContainEqual({ kind: 'changed', affected: [{ kind: 'all' }] });
 
     await scheduled.observe(lifecycle({ online: false }));
     await vi.advanceTimersByTimeAsync(VISIBLE_REFRESH_MS * 2);

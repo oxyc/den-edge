@@ -42,6 +42,95 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// Hearth jobs cutover phase (den-spec hearth-jobs-v1 §1).
+/// `Legacy` leaves legacy queue writes open; `Freezing` blocks mutations with 503 while Hearth converts;
+/// `Active` retires legacy `/wanted` and `DELETE /p/*` with 410 and gates stale clients with 426.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobsPhase {
+    Legacy,
+    Freezing,
+    Active,
+}
+
+impl JobsPhase {
+    pub fn from_env() -> Self {
+        match env_opt("DEN_JOBS_PHASE").as_deref() {
+            Some("freezing") => Self::Freezing,
+            Some("active") => Self::Active,
+            _ => Self::Legacy,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobsGateRoute {
+    Jobs,
+    TargetResolve,
+    LegacyQueue,
+    LibraryBatch,
+}
+
+/// Enforce the hearth-jobs-v1 client-generation and cutover-phase gate before mutating or relaying.
+pub fn jobs_gate_response(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+    route: JobsGateRoute,
+    mutation: bool,
+) -> Option<axum::response::Response> {
+    use axum::http::{
+        header::{CACHE_CONTROL, CONTENT_TYPE},
+        StatusCode,
+    };
+    use axum::response::IntoResponse;
+
+    if state.jobs_phase == JobsPhase::Legacy && state.jobs_min_client_generation == 0 {
+        return None;
+    }
+    let reply = |status: StatusCode, body: serde_json::Value| {
+        (
+            status,
+            [(CONTENT_TYPE, "application/json"), (CACHE_CONTROL, "no-store")],
+            body.to_string(),
+        )
+            .into_response()
+    };
+    let client_kind = headers.get("x-den-client").and_then(|v| v.to_str().ok()).unwrap_or("web");
+    let generation = headers
+        .get("x-den-client-generation")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    let min_gen = state.jobs_min_client_generation;
+    if mutation && min_gen > 0 && generation < min_gen {
+        let body = if client_kind == "native" {
+            serde_json::json!({
+                "error": "client_update_required",
+                "minimumClientGeneration": min_gen
+            })
+        } else {
+            serde_json::json!({
+                "error": "client_reload_required",
+                "minimumClientGeneration": min_gen,
+                "reload": true
+            })
+        };
+        return Some(reply(StatusCode::UPGRADE_REQUIRED, body));
+    }
+    if state.jobs_phase == JobsPhase::Freezing && mutation {
+        return Some(reply(
+            StatusCode::SERVICE_UNAVAILABLE,
+            serde_json::json!({ "error": "jobs_cutover_in_progress" }),
+        ));
+    }
+    if state.jobs_phase == JobsPhase::Active && route == JobsGateRoute::LegacyQueue {
+        return Some(reply(
+            StatusCode::GONE,
+            serde_json::json!({ "error": "legacy_jobs_retired" }),
+        ));
+    }
+    None
+}
+
 pub struct AppState {
     pub store: store::Store,
     /// Held across every read-modify-write on the store, so an inbox append, a drain and a versioned write
@@ -345,6 +434,10 @@ pub struct AppState {
     /// The unified Den playback surface and guest-owned Den installs (env `DEN_PLAYBACK_ENABLED`). The feature is
     /// built dormant: an operator must explicitly enable Edge as well as Hearth before any new route is exposed.
     pub den_playback_enabled: bool,
+    /// Hearth jobs cutover phase (`DEN_JOBS_PHASE`: legacy, freezing, active).
+    pub jobs_phase: JobsPhase,
+    /// Minimum `x-den-client-generation` admitted for household mutations during/after jobs cutover.
+    pub jobs_min_client_generation: u64,
     /// The authorization server for Den's MCP connector (`oauth.rs`; env `OAUTH_ISSUER`, `OAUTH_SIGNING_KEY`).
     /// `None` turns `/oauth/…` and `/mcp` off.
     pub oauth: Option<oauth::OAuth>,
@@ -496,6 +589,8 @@ impl AppState {
             remux_edge_secret: None,
             device_log: None,
             den_playback_enabled: false,
+            jobs_phase: JobsPhase::Legacy,
+            jobs_min_client_generation: 0,
             oauth: None,
         }
     }
@@ -661,6 +756,9 @@ async fn main() {
     state.device_log =
         device_log::DeviceLog::from_env(env_opt("DEVICE_LOG_UPSTREAM"), env_opt("DEVICE_LOG_TOKEN"));
     state.den_playback_enabled = env_flag("DEN_PLAYBACK_ENABLED", false);
+    state.jobs_phase = JobsPhase::from_env();
+    state.jobs_min_client_generation = env_number("DEN_JOBS_MIN_CLIENT_GENERATION")
+        .unwrap_or(if state.jobs_phase == JobsPhase::Legacy { 0 } else { 1 });
     state.segments_key = env_opt("SEGMENTS_KEY");
     // The box's https client, no longer TMDB's alone: `/warnings/` forwards the content warnings with it, for
     // a browser that cannot ask doesthedogdie itself. Built whether or not a key is lent — gated on the TMDB

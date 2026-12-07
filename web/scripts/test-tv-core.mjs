@@ -64,6 +64,16 @@ const nativeOnly = new Set([
   'retry',
   'profile_household_audit',
   'profile_policy_normalize_legacy',
+  'download_merge',
+  'download_status',
+  'download_next',
+  'download_prune',
+  'download_lease',
+  'download_race',
+  'download_retry',
+  'download_escalate',
+  'download_cancel_safe',
+  'rank_releases',
 ]);
 let count = 0;
 for (const file of ['policy-v1.json', 'policy-v4.json', 'profiles-v1.json']) {

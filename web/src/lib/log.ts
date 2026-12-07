@@ -4,6 +4,7 @@
 
 import { blankEpisode, blankTitle } from './actions';
 import { exclusive } from './exclusive';
+import { handleJobsUpgradeRequired, WEB_JOBS_CLIENT_GENERATION } from './hearthJobs';
 import { householdScoped } from './householdScope';
 import { resetAssistantRows } from './libraryAssistantAuthority';
 import { PRE_V4_BACKUP_ERROR } from './libraryErrors';
@@ -318,6 +319,8 @@ const RETRYABLE_REFUSALS = new Set([
   'rewrite_in_progress',
   'generation_changed',
   'upgrade_required',
+  'client_reload_required',
+  'client_update_required',
 ]);
 
 interface Batch {
@@ -4306,7 +4309,16 @@ export class LibraryLog {
       return code;
     }
     if (RETRYABLE_REFUSALS.has(code ?? '')) {
-      if (code === 'upgrade_required') this.upgradeRequired = this.wireMin;
+      if (
+        code === 'upgrade_required' ||
+        code === 'client_reload_required' ||
+        code === 'client_update_required'
+      ) {
+        this.upgradeRequired = this.wireMin;
+        if (code === 'client_reload_required' || code === 'client_update_required') {
+          handleJobsUpgradeRequired({ error: code, reload: code === 'client_reload_required' });
+        }
+      }
       this.refusal = code ?? String(res.status);
       return code;
     }
@@ -4351,8 +4363,17 @@ export class LibraryLog {
     if (init.signal?.aborted) stop();
     else init.signal?.addEventListener('abort', stop, { once: true });
     let res: Response;
+    const headers = path.endsWith('/batch')
+      ? {
+          'x-den-client': 'web',
+          'x-den-client-generation': String(WEB_JOBS_CLIENT_GENERATION),
+          ...(init.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers)
+            ? init.headers
+            : {}),
+        }
+      : init.headers;
     try {
-      res = await this.fetchImpl(path, { ...init, signal: controller.signal });
+      res = await this.fetchImpl(path, { ...init, headers, signal: controller.signal });
     } catch (error) {
       detach();
       throw error;

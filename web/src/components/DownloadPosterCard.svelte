@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DownloadViewItem } from '../lib/libraryServiceProtocol';
+  import type { HearthDownloadItem } from '../lib/hearthJobs';
   import type { Title } from '../lib/library';
   import PosterCard from './PosterCard.svelte';
 
@@ -16,8 +16,7 @@
     active: _active = true,
     onscreen,
   }: {
-    download:
-      DownloadViewItem | { title: { season?: number; episode?: number; stillPath?: string } };
+    download: HearthDownloadItem;
     title: Title;
     caption?: string;
     progress?: number;
@@ -31,18 +30,12 @@
     onscreen?: boolean;
   } = $props();
 
-  const viewDownload = $derived('status' in download ? (download as DownloadViewItem) : undefined);
-  const rowDownload = $derived(
-    !viewDownload
-      ? (download as { title: { season?: number; episode?: number; stillPath?: string } })
-      : undefined,
+  const stillPath = $derived(download.still ?? recoveredStill);
+  const coordinate = $derived(
+    download.season === undefined || download.episode === undefined
+      ? undefined
+      : `S${download.season} E${download.episode}`,
   );
-  const season = $derived(viewDownload?.season ?? rowDownload?.title.season);
-  const episode = $derived(viewDownload?.episode ?? rowDownload?.title.episode);
-  const stillPath = $derived(
-    viewDownload?.stillPath ?? rowDownload?.title.stillPath ?? recoveredStill,
-  );
-  const coordinate = $derived(season === undefined ? undefined : `S${season} E${episode}`);
 </script>
 
 <PosterCard

@@ -1,220 +1,261 @@
-import type { ClockStore } from './clockStore';
 import type { ContentReader } from './contentAuthority';
-import {
-  DownloadCoordinator,
-  downloadPollDelay,
-  downloadPollable,
-  raceKey,
-} from './downloadCoordinator';
-import { DownloadCoordinatorDriver } from './downloadCoordinatorDriver';
 import type { LibraryLog } from './log';
-import type { DownloadTarget } from './libraryServiceProtocol';
-import { contentKeyOf, downloadName } from './downloadRows';
-import { downloadStill, type SeasonLoader } from './downloadArtwork';
 import { readPlugins } from './prefs';
 import { relayFetch } from './relayFetch';
 import { fetchRoutes, type Routes } from './routes';
-import { sendWanted } from './hearthWanted';
 import { DEN, DEN_IDS, findAddon, SCOUT, type Addon } from './scout';
-import { cancelSource, fetchSourceList, prepareSource, scoutTicket } from './titleSources';
+import type { SourceAnswer } from './sourceAnswer';
+import { syncPolicy } from './syncCore';
+import { fetchSourceList, type TitleSource } from './titleSources';
+
+type SourceReply = Awaited<ReturnType<typeof fetchSourceList>>['reply'];
 
 export type DownloadContent = Pick<ContentReader, 'identifiers' | 'season'>;
 
+export interface SourceLookupTitle {
+  mediaType: 'movie' | 'tv';
+  mediaId: number;
+  imdbId?: string;
+  season?: number;
+  episode?: number;
+  title: string;
+  originalLanguage?: string;
+}
+
+export interface SourceOutcome {
+  result:
+    | 'live'
+    | 'partial'
+    | 'stale_held'
+    | 'degraded'
+    | 'confirmed_empty'
+    | 'failed_retryable'
+    | 'no_imdb';
+  scope: 'source' | 'service' | null;
+  list: 'new' | 'retained' | 'none';
+  caveat: {
+    stale_since: number | null;
+    missing: number;
+    late: number;
+    failed_addons: number;
+  } | null;
+  may_mark_unavailable: boolean;
+  actions: readonly string[];
+}
+
+export interface DownloadSourceSnapshot {
+  sources: TitleSource[] | null;
+  answer?: SourceAnswer;
+  fresh?: 'rebuilt' | 'limited';
+  outcome?: SourceOutcome;
+  retryAfterMs?: number;
+  failure?: 'not-configured' | 'unmatched' | 'unreachable';
+}
+
+export interface SourceLookupPort {
+  sourcesForTitle(
+    title: SourceLookupTitle,
+    refresh?: boolean,
+    fresh?: boolean,
+    early?: boolean,
+    signal?: AbortSignal,
+  ): Promise<DownloadSourceSnapshot>;
+}
+
 interface Providers {
   scout: Addon | null;
-  den: Addon | null;
   routes: Routes;
 }
 
-export interface DownloadBackgroundWork {
-  /** Runs only after foreground readiness while visible and online. */
-  run(current: () => boolean): Promise<boolean>;
-  nextDelay(now: number): number | undefined;
-  listen?(listener: () => void): () => void;
+interface SourceCacheEntry {
+  expiresAt: number;
+  snapshot: DownloadSourceSnapshot;
 }
 
-/** Worker-side provider discovery and download lifecycle. No provider request starts in the constructor. */
-export class DownloadServiceRuntime implements DownloadBackgroundWork {
-  readonly q: DownloadCoordinator;
-  private readonly d: DownloadCoordinatorDriver;
+interface PendingSourceLookup {
+  active: number;
+  plain?: Promise<DownloadSourceSnapshot>;
+  publishedFreshGeneration: number;
+}
+
+const SOURCE_SNAPSHOT_MS = 60_000;
+const SOURCE_SNAPSHOT_LIMIT = 32;
+
+const sourceKey = (title: SourceLookupTitle, early: boolean) =>
+  `${title.mediaType}:${title.mediaId}:${title.season ?? -1}:${title.episode ?? -1}:${early ? 'early' : 'full'}`;
+
+export type SourceResolver = (
+  title: SourceLookupTitle,
+  fresh: boolean,
+  early: boolean,
+  signal?: AbortSignal,
+) => Promise<{
+  sources: TitleSource[] | null;
+  answer?: SourceAnswer;
+  fresh?: 'rebuilt' | 'limited';
+  imdb?: 'resolved' | 'missing' | 'lookup_failed';
+  reply?: SourceReply;
+  retryAfterMs?: number;
+  failure?: 'not-configured' | 'unmatched' | 'unreachable';
+}>;
+
+/**
+ * Worker-side read-only source lookup for `TitleSources` and airing rechecks.
+ * Durable downloads live exclusively on Hearth (`hearth-jobs-v1`); this runtime owns zero background scheduling.
+ */
+export class SourceLookupRuntime implements SourceLookupPort {
   #providers?: Promise<Providers>;
-  #resolved?: Providers;
   #providerInput?: string;
-  readonly #seasonLoader: SeasonLoader;
-  readonly #listeners = new Set<() => void>();
-  #changeQueued = false;
-  #providersUnavailable = false;
+  readonly #sourceCache = new Map<string, SourceCacheEntry>();
+  readonly #sourcePending = new Map<string, PendingSourceLookup>();
+  #sourceGeneration = 0;
 
   constructor(
     readonly log: LibraryLog,
-    clock: ClockStore,
-    changed: () => void,
     readonly content: DownloadContent,
     readonly fetchImpl: typeof fetch = relayFetch,
-    seasonLoader?: SeasonLoader,
-  ) {
-    this.#seasonLoader =
-      seasonLoader ??
-      (async (seriesId, season) => {
-        const result = await this.content.season(seriesId, season);
-        return result.kind === 'found' ? result.value : null;
+    private readonly now: () => number = () => Date.now(),
+    private readonly resolveOverride?: SourceResolver,
+  ) {}
+
+  async sourcesForTitle(
+    title: SourceLookupTitle,
+    refresh = false,
+    fresh = false,
+    early = false,
+    signal?: AbortSignal,
+  ): Promise<DownloadSourceSnapshot> {
+    const key = sourceKey(title, early);
+    const now = this.now();
+    const cached = this.#sourceCache.get(key);
+    if (!refresh && !fresh && cached && cached.expiresAt > now) return cached.snapshot;
+    let pending = this.#sourcePending.get(key);
+    if (!fresh && pending?.plain && !signal) return pending.plain;
+    if (!pending) {
+      pending = { active: 0, publishedFreshGeneration: 0 };
+      this.#sourcePending.set(key, pending);
+    }
+    const freshGeneration = fresh ? ++this.#sourceGeneration : 0;
+    pending.active++;
+    const run: Promise<DownloadSourceSnapshot> = (
+      this.resolveOverride
+        ? this.resolveOverride(title, fresh, early, signal)
+        : this.#resolve(title, fresh, early, signal)
+    )
+      .then(({ sources, answer, fresh: admission, imdb, reply, retryAfterMs, failure }) => {
+        signal?.throwIfAborted();
+        const prior = early ? (this.#sourceCache.get(key) ?? cached)?.snapshot : undefined;
+        const outcome =
+          early && imdb
+            ? syncPolicy<SourceOutcome>({
+                op: 'source_outcome',
+                imdb,
+                ...(reply ? { replies: [reply] } : {}),
+                ...(prior?.sources?.length
+                  ? {
+                      prior: {
+                        count: prior.sources.length,
+                        caveat: prior.outcome?.caveat ?? null,
+                      },
+                    }
+                  : {}),
+              })
+            : undefined;
+        const decidedSources =
+          outcome?.list === 'retained'
+            ? prior?.sources
+            : outcome?.list === 'none'
+              ? imdb === 'resolved' && !failure
+                ? []
+                : null
+              : sources;
+        const snapshot: DownloadSourceSnapshot = {
+          sources: decidedSources ?? null,
+          ...(answer ? { answer } : {}),
+          ...(admission ? { fresh: admission } : {}),
+          ...(outcome ? { outcome } : {}),
+          ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+          ...(failure ? { failure } : {}),
+        };
+        if (admission === 'limited') {
+          return {
+            ...((this.#sourceCache.get(key) ?? cached)?.snapshot ?? snapshot),
+            fresh: 'limited' as const,
+          };
+        }
+        if (fresh) {
+          if (pending.publishedFreshGeneration > freshGeneration) return snapshot;
+          pending.publishedFreshGeneration = freshGeneration;
+        } else if (pending.publishedFreshGeneration) {
+          return snapshot;
+        }
+        this.#sourceCache.delete(key);
+        const { fresh: _, ...retained } = snapshot;
+        this.#sourceCache.set(key, {
+          expiresAt: this.now() + SOURCE_SNAPSHOT_MS,
+          snapshot: retained,
+        });
+        while (this.#sourceCache.size > SOURCE_SNAPSHOT_LIMIT) {
+          const oldest = this.#sourceCache.keys().next().value;
+          if (!oldest) break;
+          this.#sourceCache.delete(oldest);
+        }
+        return snapshot;
+      })
+      .finally(() => {
+        if (!pending) return;
+        pending.active--;
+        if (pending.plain === run) pending.plain = undefined;
+        if (pending.active === 0 && this.#sourcePending.get(key) === pending) {
+          this.#sourcePending.delete(key);
+        }
       });
-    this.q = new DownloadCoordinator(
-      log,
-      clock,
-      {
-        prepare: (url, queue, prefetch) => prepareSource(url, queue, fetchImpl, prefetch),
-        cancel: (url, reannounce) => cancelSource(url, reannounce, fetchImpl),
-        ticket: (url) => {
-          if (url.startsWith('/scout/') || url.startsWith('/den/')) return url;
-          const current = this.#resolved;
-          // Foreign tickets are renewed by identity. Never block a synchronous policy decision on discovery.
-          return current?.scout ? scoutTicket(url, current.scout, current.routes) : null;
-        },
-        resolve: async (title, fresh, early, signal) => {
-          const { scout, routes } = await this.#getProviders();
-          if (!scout) return { sources: null, failure: 'not-configured' };
-          const identifier = title.imdbId
-            ? null
-            : await this.content.identifiers({ type: title.mediaType, id: title.mediaId });
-          const imdb =
-            title.imdbId ??
-            (identifier?.kind === 'found'
-              ? identifier.value.imdbId
-              : identifier?.kind === 'missing'
-                ? null
-                : undefined);
-          if (imdb === null)
-            return { sources: null, imdb: 'missing' as const, failure: 'unmatched' as const };
-          if (imdb === undefined)
-            return {
-              sources: null,
-              imdb: 'lookup_failed' as const,
-              failure: 'unreachable' as const,
-            };
-          const found = await fetchSourceList(
-            scout,
-            imdb,
-            routes,
-            title.season,
-            title.episode,
-            signal,
-            fetchImpl,
-            fresh,
-            early,
-          );
-          return found.sources === null
-            ? { ...found, imdb: 'resolved' as const, failure: 'unreachable' as const }
-            : { ...found, imdb: 'resolved' as const };
-        },
-        wanted: (items, den) => sendWanted((den as Addon).base, items, fetchImpl),
-      },
-      {
-        changed: () => {
-          changed();
-          if (this.#changeQueued) return;
-          this.#changeQueued = true;
-          queueMicrotask(() => {
-            this.#changeQueued = false;
-            for (const listener of this.#listeners) listener();
-          });
-        },
-      },
+    if (!fresh && !signal) pending.plain = run;
+    return run;
+  }
+
+  async #resolve(
+    title: SourceLookupTitle,
+    fresh: boolean,
+    early: boolean,
+    signal?: AbortSignal,
+  ): Promise<{
+    sources: TitleSource[] | null;
+    answer?: SourceAnswer;
+    fresh?: 'rebuilt' | 'limited';
+    imdb?: 'resolved' | 'missing' | 'lookup_failed';
+    reply?: SourceReply;
+    retryAfterMs?: number;
+    failure?: 'not-configured' | 'unmatched' | 'unreachable';
+  }> {
+    const { scout, routes } = await this.#getProviders();
+    if (!scout) return { sources: null, failure: 'not-configured' };
+    const identifier = title.imdbId
+      ? null
+      : await this.content.identifiers({ type: title.mediaType, id: title.mediaId });
+    const imdb =
+      title.imdbId ??
+      (identifier?.kind === 'found'
+        ? identifier.value.imdbId
+        : identifier?.kind === 'missing'
+          ? null
+          : undefined);
+    if (imdb === null) return { sources: null, imdb: 'missing', failure: 'unmatched' };
+    if (imdb === undefined) return { sources: null, imdb: 'lookup_failed', failure: 'unreachable' };
+    const found = await fetchSourceList(
+      scout,
+      imdb,
+      routes,
+      title.season,
+      title.episode,
+      signal,
+      this.fetchImpl,
+      fresh,
+      early,
     );
-    this.d = new DownloadCoordinatorDriver(this.q);
-  }
-
-  async run(current: () => boolean = () => true): Promise<boolean> {
-    let scout: Addon | null;
-    let den: Addon | null;
-    try {
-      ({ scout, den } = await this.#getProviders());
-    } catch (error) {
-      this.#providersUnavailable = true;
-      throw error;
-    }
-    this.#providersUnavailable = !scout;
-    if (!scout || !current()) return false;
-    const before = this.#digest();
-    const wrote = await this.d.run({ current }, den);
-    return wrote || before !== this.#digest();
-  }
-
-  nextDelay(now = Date.now()): number | undefined {
-    const coordinator = this.q;
-    const downloads = coordinator.list().filter((download) => {
-      const state = coordinator.status(download, now).state;
-      return downloadPollable(state);
-    });
-    // An unasked download is due immediately only when a pass can actually ask Scout. Without a configured or
-    // reachable provider, returning zero makes the authority run maintenance and this no-op again without pause.
-    // Fall back to its ordinary visible cadence; a plugin-row change is then observed before the next attempt.
-    if (!downloads.length || this.#providersUnavailable) return undefined;
-    return Math.min(
-      ...downloads.map((download) => {
-        const asked = coordinator.asked.get(download.name);
-        return asked ? Math.max(0, downloadPollDelay(asked.quiet) - (now - asked.at)) : 0;
-      }),
-    );
-  }
-
-  listen(listener: () => void): () => void {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  }
-
-  async refresh(target?: DownloadTarget): Promise<boolean> {
-    const before = this.#digest();
-    const name = target
-      ? downloadName(
-          contentKeyOf({
-            mediaType: target.type,
-            mediaId: target.id,
-            ...(target.type === 'tv' ? { season: target.season, episode: target.episode } : {}),
-            title: '',
-          }),
-        )
-      : undefined;
-    const wrote = await this.d.run({
-      force: true,
-      ...(name ? { names: new Set([name]) } : {}),
-    });
-    return wrote || before !== this.#digest();
-  }
-
-  async artwork(target: DownloadTarget): Promise<string | null> {
-    if (target.type !== 'tv') return null;
-    try {
-      return (
-        (await downloadStill(
-          {
-            mediaType: 'tv',
-            mediaId: target.id,
-            season: target.season,
-            episode: target.episode,
-            title: '',
-          },
-          this.#seasonLoader,
-        )) ?? null
-      );
-    } catch {
-      return null;
-    }
-  }
-
-  #digest(): string {
-    const coordinator = this.q;
-    return JSON.stringify(
-      coordinator
-        .list()
-        .map((download) => [
-          download.name,
-          coordinator.status(download),
-          download.race.entries.map(
-            (entry) => coordinator.ea.get(raceKey(download.name, entry.identity)) ?? null,
-          ),
-        ]),
-    );
+    return found.sources === null
+      ? { ...found, imdb: 'resolved', failure: 'unreachable' }
+      : { ...found, imdb: 'resolved' };
   }
 
   async #getProviders(): Promise<Providers> {
@@ -225,16 +266,12 @@ export class DownloadServiceRuntime implements DownloadBackgroundWork {
     const request = (async () => {
       const routes = await fetchRoutes(this.fetchImpl);
       const legacy = await findAddon(plugins, routes, SCOUT, this.fetchImpl);
-      // Hearth, which searches on for the wanted downloads while this page is closed. Without a legacy Scout it is
-      // also the source service, as playback takes it (`findScout`).
       const den = await findAddon(plugins, routes, { ...DEN, id: DEN_IDS }, this.fetchImpl);
-      return { scout: legacy ?? den, den, routes };
+      return { scout: legacy ?? den, routes };
     })();
     this.#providers = request;
     try {
-      const found = await request;
-      if (this.#providers === request) this.#resolved = found;
-      return found;
+      return await request;
     } catch (error) {
       if (this.#providers === request) this.#providers = undefined;
       throw error;

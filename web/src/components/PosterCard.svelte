@@ -110,7 +110,13 @@
   const poster = $derived(
     title.posterPath ? `https://image.tmdb.org/t/p/w342${title.posterPath}` : title.posterUrl,
   );
-  const still = $derived(stillPath ? `https://image.tmdb.org/t/p/w500${stillPath}` : undefined);
+  const still = $derived(
+    stillPath
+      ? /^https?:\/\//i.test(stillPath)
+        ? stillPath
+        : `https://image.tmdb.org/t/p/w500${stillPath}`
+      : undefined,
+  );
   /**
    * The one picture that did not load, if any.
    *
@@ -131,7 +137,9 @@
     still && still !== failed ? still : poster && poster !== failed ? poster : undefined,
   );
   const stillSrcset = $derived(
-    stillPath && art === still ? landscapeStillSrcset(stillPath) : undefined,
+    stillPath && !/^https?:\/\//i.test(stillPath) && art === still
+      ? landscapeStillSrcset(stillPath)
+      : undefined,
   );
   const portraitFallback = $derived(landscape && !!poster && art === poster);
   /** Far or retained-hidden cards keep their geometry but draw no poster; one shared observer activates nearby art. */

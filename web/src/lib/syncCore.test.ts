@@ -75,6 +75,17 @@ describe('shared Rust WASM sync policy', () => {
     'retry',
     'profile_household_audit',
     'profile_policy_normalize_legacy',
+    // Legacy client-owned download scheduler ops were removed from client den-core builds (hearth-jobs-v1).
+    'download_merge',
+    'download_status',
+    'download_next',
+    'download_prune',
+    'download_lease',
+    'download_race',
+    'download_retry',
+    'download_escalate',
+    'download_cancel_safe',
+    'rank_releases',
   ]);
   // recovery_derive is the one case that is not a few microseconds of policy: the den-spec vector is a real
   // Argon2id at 64 MiB (the cost is the point of the code, and a weaker vector would not be the contract), about

@@ -1738,6 +1738,7 @@ pub fn allowed(addon: &str, method: &Method, rest: &str) -> bool {
             let playback = crate::handler::den_playback_route(&format!("/den/guest{rest}"));
             let read_resource = crate::handler::den_read_route(&format!("/den/guest{rest}"));
             let activity_route = crate::handler::den_activity_route(&format!("/den/guest{rest}"));
+            let jobs_route = crate::handler::den_jobs_route(&format!("/den/guest{rest}"));
             (read && matches!(rest, "/configure" | "/configure/" | "/config-key" | "/manifest.json"))
                 || matches!(
                     (playback, method),
@@ -1753,6 +1754,19 @@ pub fn allowed(addon: &str, method: &Method, rest: &str) -> bool {
                     activity_route,
                     Some("/den/:config/activity/settings" | "/den/:config/activity/events")
                 ) && *method == Method::POST)
+                || matches!(
+                    (jobs_route, method),
+                    (Some("/den/:config/jobs"), &Method::GET | &Method::HEAD | &Method::POST)
+                        | (Some("/den/:config/jobs/targets/resolve"), &Method::POST)
+                        | (
+                            Some(
+                                "/den/:config/jobs/commands/:id"
+                                    | "/den/:config/jobs/requests/:id"
+                                    | "/den/:config/jobs/jobs/:id",
+                            ),
+                            &Method::GET | &Method::HEAD,
+                        )
+                )
                 || (*method == Method::POST && matches!(rest, "/availability" | "/validate"))
                 || (read
                     && (under("/stream")
@@ -2768,6 +2782,15 @@ mod tests {
             assert!(!allowed("den", &get, &format!("/activity/{operation}")), "{operation}");
         }
         assert!(!allowed("den", &get, "/activity/capabilities"));
+        assert!(allowed("den", &get, "/jobs"));
+        assert!(allowed("den", &post, "/jobs"));
+        assert!(allowed("den", &post, "/jobs/targets/resolve"));
+        assert!(!allowed("den", &get, "/jobs/targets/resolve"));
+        assert!(allowed("den", &get, "/jobs/commands/cmd_1"));
+        assert!(!allowed("den", &post, "/jobs/commands/cmd_1"));
+        assert!(allowed("den", &get, "/jobs/requests/req_1"));
+        assert!(allowed("den", &get, "/jobs/jobs/job_1"));
+        assert!(!allowed("den", &get, "/jobs/jobs/.."));
         assert!(!allowed("den", &post, "/activity/capabilities"));
         assert!(!allowed("den", &post, "/activity/unknown"));
         assert!(!allowed("den", &post, "/read/configure"));

@@ -1,11 +1,7 @@
 import type { ClockStore } from '../src/lib/clockStore';
 import { ContentAuthority } from '../src/lib/contentAuthority';
 import type { ContentServiceClientPort } from '../src/lib/contentServiceClient';
-import {
-  DownloadCoordinator,
-  type DownloadCoordinatorEffects,
-} from '../src/lib/downloadCoordinator';
-import { DownloadCoordinatorDriver } from '../src/lib/downloadCoordinatorDriver';
+import { SourceLookupRuntime, type SourceResolver } from '../src/lib/downloadServiceRuntime';
 import { LibraryLogAuthority } from '../src/lib/libraryLogAuthority';
 import { LibraryModel } from '../src/lib/libraryModel.svelte';
 import { legacyProfileSession } from '../src/lib/profileSession.svelte';
@@ -16,7 +12,6 @@ import {
   type LibrarySelectionScope,
 } from '../src/lib/libraryServiceCore';
 import type {
-  DownloadTarget,
   LibraryCommand,
   LibraryObservation,
   LibraryQuery,
@@ -30,7 +25,6 @@ import type {
 import type { LibrarySelectionSnapshot } from '../src/lib/libraryServiceSupervisor';
 import type { LibraryLog } from '../src/lib/log';
 import type { Vault } from '../src/lib/localVault';
-import { cancelSource, prepareSource } from '../src/lib/titleSources';
 import type { Stamp } from '../src/lib/wire';
 import { fixtureContentService } from './contentService';
 
@@ -50,7 +44,6 @@ class FixtureService {
     lastItems: [] as { id: number; seen: number }[],
   };
   readonly #subscriptions = new Map<number, FixtureSubscription>();
-  readonly downloadsSelection = { attempts: 0 };
   readonly historyImports = {
     attempts: 0,
     applications: 0,
@@ -89,8 +82,6 @@ class FixtureService {
     private readonly openFailureMessage = 'fixture library service did not start',
     private readonly failHistoryDetails = false,
     private readonly settingsGate?: Promise<void>,
-    private downloadsSelectionFailures = 0,
-    private readonly downloadsSelectionGate?: Promise<void>,
     private loseHistoryImportReplyOnce = false,
     private readonly historyImportReplyGate?: Promise<void>,
     private loseRecoveryConfirmReplyOnce = false,
@@ -205,7 +196,6 @@ class FixtureService {
         gate.noteStarted();
         await gate.reply;
       }
-      if (query.kind === 'download.refresh') await this.publish([{ kind: 'downloads' }]);
       if (historyDetails && result.kind === 'history.episodes') {
         this.historyDetails.successes++;
         this.historyDetails.lastItems = result.items.map(({ title, seen }) => ({
@@ -279,14 +269,10 @@ class FixtureService {
     listener: (snapshot: LibrarySelectionSnapshot) => void,
   ) {
     const id = ++this.#nextSubscription;
-    const downloads = selection.kind === 'downloads';
-    if (downloads) this.downloadsSelection.attempts++;
-    const failed = downloads && this.downloadsSelectionFailures > 0;
-    if (failed) this.downloadsSelectionFailures--;
     const subscription: FixtureSubscription = {
       selection,
       listener,
-      failed,
+      failed: false,
     };
     this.#subscriptions.set(id, subscription);
     if (this.#ready) void this.#publishOne(subscription);
@@ -324,10 +310,6 @@ class FixtureService {
     return counts;
   }
 
-  failDownloadsSelection() {
-    this.failSelection('downloads');
-  }
-
   failSelection(kind: LibrarySelection['kind']) {
     for (const subscription of this.#subscriptions.values()) {
       if (subscription.selection.kind !== kind) continue;
@@ -353,7 +335,6 @@ class FixtureService {
   async #publishOne(subscription: FixtureSubscription) {
     const { selection, listener } = subscription;
     if (selection.kind === 'settings') await this.settingsGate;
-    if (selection.kind === 'downloads') await this.downloadsSelectionGate;
     if (subscription.failed) return this.#emitSelectionFailure(subscription);
     const value = await this.authority.select(selection);
     const held = this.#heldSelections.get(selection.kind);
@@ -408,10 +389,10 @@ export interface FixtureLibraryServiceOptions {
   device?: string;
   /** Enables the administrative queries Settings owns without exposing a production session/log escape hatch. */
   libraryKey?: string;
-  effects?: Partial<DownloadCoordinatorEffects>;
-  refreshDownloads?: (target?: DownloadTarget) => Promise<boolean>;
+  effects?: {
+    resolve?: SourceResolver;
+  };
   refreshDownloadSources?: boolean;
-  downloadArtwork?: (target: DownloadTarget) => Promise<string | null>;
   /** Page fixture only: expose one startup failure, then let its Retry action recover normally. */
   failOpenOnce?: boolean;
   /** Page fixture only: the production failure text whose visible handoff the page should exercise. */
@@ -422,10 +403,6 @@ export interface FixtureLibraryServiceOptions {
   failHistoryDetails?: boolean;
   /** Page fixture only: let other root snapshots publish while policy Settings stays authoritative-but-held. */
   settingsGate?: Promise<void>;
-  /** Downloads page fixture only: fail this many fresh lazy-selection subscriptions until the page rebinds. */
-  downloadsSelectionFailures?: number;
-  /** Downloads page fixture only: hold its real lazy selection at the service protocol boundary. */
-  downloadsSelectionGate?: Promise<void>;
   /** Settings fixture only: commit one history import, then reject before its semantic reply reaches the page. */
   loseHistoryImportReplyOnce?: boolean;
   /** Settings fixture only: hold a committed history import's semantic reply. */
@@ -452,16 +429,12 @@ export function fixtureLibraryService({
   device = 'aaaaaaaaaaaaaaaa',
   libraryKey,
   effects = {},
-  refreshDownloads,
   refreshDownloadSources,
-  downloadArtwork,
   failOpenOnce,
   openFailureMessage,
   openGate,
   failHistoryDetails,
   settingsGate,
-  downloadsSelectionFailures,
-  downloadsSelectionGate,
   loseHistoryImportReplyOnce,
   historyImportReplyGate,
   loseRecoveryConfirmReplyOnce,
@@ -491,21 +464,6 @@ export function fixtureLibraryService({
     },
   };
 
-  const fixtureState: { service?: FixtureService } = {};
-  const coordinator = new DownloadCoordinator(
-    log,
-    clock,
-    {
-      prepare:
-        effects.prepare ?? ((url, queue, prefetch) => prepareSource(url, queue, fetch, prefetch)),
-      cancel: effects.cancel ?? ((url, reannounce) => cancelSource(url, reannounce, fetch)),
-      resolve: effects.resolve ?? (async () => ({ sources: null, failure: 'not-configured' })),
-      ticket: effects.ticket ?? ((url) => (url.startsWith('/scout/') ? url : null)),
-      ...(effects.wanted ? { wanted: effects.wanted } : {}),
-    },
-    { changed: () => void fixtureState.service?.publish([{ kind: 'downloads' }]) },
-  );
-  const driver = new DownloadCoordinatorDriver(coordinator);
   const vaultValues = new Map<string, Uint8Array>();
   const vault: Vault = {
     get: async (key) => vaultValues.get(key),
@@ -516,19 +474,23 @@ export function fixtureLibraryService({
       for (const key of vaultValues.keys()) if (key.startsWith(prefix)) vaultValues.delete(key);
     },
   };
+  const contentAuthority = new ContentAuthority({
+    tmdb: () => 'fixture-key',
+    omdb: () => undefined,
+    contentWarnings: () => undefined,
+  });
+  const sources = new SourceLookupRuntime(
+    log,
+    contentAuthority,
+    fetch,
+    () => Date.now(),
+    effects.resolve ?? (async () => ({ sources: null, failure: 'not-configured' })),
+  );
   const authority = new LibraryLogAuthority(log, clock, {
     mode: 'local',
-    downloads: coordinator,
-    content: new ContentAuthority({
-      tmdb: () => 'fixture-key',
-      omdb: () => undefined,
-      contentWarnings: () => undefined,
-    }),
+    sources,
+    content: contentAuthority,
     ...(libraryKey ? { libraryKey, vault } : {}),
-    refreshDownloads:
-      refreshDownloads ??
-      (async () => driver.run({ force: true }, effects.wanted ? effects : null)),
-    downloadArtwork,
   });
   const fixtureService = new FixtureService(
     authority,
@@ -538,8 +500,6 @@ export function fixtureLibraryService({
     openFailureMessage,
     failHistoryDetails,
     settingsGate,
-    downloadsSelectionFailures,
-    downloadsSelectionGate,
     loseHistoryImportReplyOnce,
     historyImportReplyGate,
     loseRecoveryConfirmReplyOnce,
@@ -548,7 +508,6 @@ export function fixtureLibraryService({
     loseParentalPinReplyOnce,
     parentalPinReplyGate,
   );
-  fixtureState.service = fixtureService;
   const model = new LibraryModel(fixtureService as ConstructorParameters<typeof LibraryModel>[0], {
     libraryKey: libraryKey ?? 'fixture',
     mode: 'local',
@@ -559,9 +518,7 @@ export function fixtureLibraryService({
   return {
     model,
     session,
-    coordinator,
     historyDetails: fixtureService.historyDetails,
-    downloadsSelection: fixtureService.downloadsSelection,
     historyImports: fixtureService.historyImports,
     recoveryTasks: fixtureService.recoveryTasks,
     commandKinds: fixtureService.commandKinds,

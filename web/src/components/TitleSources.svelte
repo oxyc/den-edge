@@ -1,18 +1,22 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import Loading from './Loading.svelte';
   import Button from './Button.svelte';
   import ButtonIcon from './ButtonIcon.svelte';
   import ChipSelect from './ChipSelect.svelte';
   import DownloadStatus from './DownloadStatus.svelte';
-  import type { LibraryModel, LibraryModelLease } from '../lib/libraryModel.svelte';
+  import {
+    HearthJobsCutoverInProgressError,
+    HearthJobsUpdateRequiredError,
+    isHearthJobInProgress,
+  } from '../lib/hearthJobs';
+  import type { HearthJobsStore } from '../lib/hearthJobs.svelte';
+  import type { LibraryModel } from '../lib/libraryModel.svelte';
   import type {
     DownloadSourceAnswer,
     DownloadSourceOutcome,
     DownloadSourceOption,
     DownloadTitleDescriptor,
-    DownloadsView,
-    DownloadViewItem,
     SourceWaitAnswer,
   } from '../lib/libraryServiceProtocol';
   import { ageOf } from '../lib/titleSources';
@@ -31,6 +35,7 @@
     still,
     onplay,
     model,
+    jobs,
     allowed = async () => true,
     episodes,
     onepisode,
@@ -43,7 +48,7 @@
     /** Another episode of `season` chosen here: its sources are shown instead. */
     onepisode?: (episode: number) => void;
     active: boolean;
-    /** The title these are sources of: what a download is written down as, for every device to show. */
+    /** The title these are sources of. */
     title?: {
       type: 'movie' | 'tv';
       id: number;
@@ -54,16 +59,14 @@
     /** The episode's still, for a download of one. */
     still?: string;
     onplay?: (filename: string) => void;
-    /** Library-owned download commands/view. Detail supplies this during the final integration cutover. */
+    /** Library model for source listing/rechecking. */
     model?: LibraryModel;
+    /** Hearth durable-jobs store for starting and observing downloads. */
+    jobs?: HearthJobsStore;
     /** The active profile's policy check, asked again where a download starts. */
     allowed?: () => Promise<boolean>;
   } = $props();
-  let downloadLease = $state<LibraryModelLease<DownloadsView>>();
-  onMount(() => {
-    downloadLease = model?.downloads();
-    return () => downloadLease?.release();
-  });
+  let submitting = $state(false);
   let sources = $state<DownloadSourceOption[] | null | undefined>();
   let sourceGeneration = 0;
   /** What scout said about the list: whether empty means none exist, and whether it is old or short. */
@@ -94,62 +97,48 @@
         }
       : undefined,
   );
-  /** The release a Download starts with: the TV's first pick (den-core `rank_releases`). */
+  /** The first playback source, used to decide whether this title needs a download to play. */
   const best = $derived(sources?.[0]);
-  /** This title's or episode's download, from the library: whichever device started it. */
+  /** This title's or episode's durable Hearth download, whichever device started it. */
   const current = $derived(
-    title
-      ? (downloadLease?.snapshot.value?.items.find(
-          (item) =>
-            item.title.type === title.type &&
-            item.title.id === title.id &&
-            item.season === season &&
-            item.episode === episode,
-        ) as DownloadViewItem | undefined)
-      : undefined,
+    title && jobs ? jobs.findForTitle(title.type, title.id, season, episode) : undefined,
   );
-  /** The download of `source`, when the one in the library is of this release. */
-  const jobOf = (source: DownloadSourceOption) =>
-    current && current.release?.identity === source.identity ? current : undefined;
-  const stateOf = (source: DownloadSourceOption) => jobOf(source)?.status.state;
-  /** Everything this title has queued, for the line that says whether a press took (the TV's title note). */
+  /** Everything this title has queued on Hearth, for the title note. */
   const summary = $derived(
-    title
-      ? downloadLease?.snapshot.value?.items.some(
-          (item) => item.title.type === title.type && item.title.id === title.id,
-        )
-        ? 'This title has downloads in progress or ready.'
-        : ''
+    title && jobs?.hasForTitle(title.type, title.id)
+      ? 'This title has downloads in progress or ready.'
       : '',
   );
-  function inFlight(state?: string | null) {
-    return (
-      state === 'starting' || state === 'fetching' || state === 'not-started' || state === 'paused'
-    );
-  }
+  const currentInFlight = $derived(
+    current !== undefined && isHearthJobInProgress(current.state) && current.state !== 'failed',
+  );
   function retrySources() {
     if (!refreshing) retry++;
   }
-  async function download(source: DownloadSourceOption) {
-    if (!descriptor || !model) return;
+  async function startDownload() {
+    if (!title || !jobs || !jobs.canMutate || submitting) return;
     message = '';
     if (!(await allowed())) {
       message = 'This title isn’t available on this profile.';
       return;
     }
+    submitting = true;
     try {
-      await model.enqueueDownload(
-        descriptor,
-        {
-          identity: source.identity,
-          label: source.label,
-          ...(source.sizeBytes ? { sizeBytes: source.sizeBytes } : {}),
-          ...(source.cached !== undefined ? { cached: source.cached } : {}),
-        },
-        sources?.length,
-      );
-    } catch {
-      message = 'Couldn’t start that download. Try again.';
+      if (title.type === 'movie') {
+        await jobs.startFilm(title.id);
+      } else if (season !== undefined && episode !== undefined) {
+        await jobs.startEpisode(title.id, season, episode);
+      }
+    } catch (error) {
+      if (error instanceof HearthJobsUpdateRequiredError) {
+        message = 'Reload Den to start downloads.';
+      } else if (error instanceof HearthJobsCutoverInProgressError) {
+        message = 'Downloads are temporarily read-only while the server upgrades.';
+      } else {
+        message = 'Couldn’t start that download. Try again.';
+      }
+    } finally {
+      submitting = false;
     }
   }
   $effect(() => {
@@ -492,9 +481,7 @@
         </p>{/if}
       <ul>
         {#each sources as source (source.identity)}
-          {@const job = jobOf(source)}
-          {@const state = stateOf(source)}
-          {@const ready = source.cached === true || state === 'ready'}
+          {@const ready = source.cached === true || current?.state === 'completed'}
           <li>
             <div class="source-copy">
               <p class="chips">
@@ -512,24 +499,15 @@
               {#if source.probed && source.languages.length}<p class="languages">
                   Audio: {source.languages.join(', ')}
                 </p>{/if}
-              {#if job && !ready}
-                <DownloadStatus download={job} release={false} />
-                {#if job.status.fraction !== undefined}<progress
-                    value={job.status.fraction}
-                    max="1"
-                    aria-label="Download progress"
-                  ></progress>{/if}
-              {:else}
-                <p class="status" class:ready>
-                  <span class="dot" aria-hidden="true"></span>{ready
-                    ? 'Ready to play'
-                    : source.cached === false
-                      ? source.seeders === 0
-                        ? 'No seeders'
-                        : 'Download needed'
-                      : 'Availability unknown'}
-                </p>
-              {/if}
+              <p class="status" class:ready>
+                <span class="dot" aria-hidden="true"></span>{ready
+                  ? 'Ready to play'
+                  : source.cached === false
+                    ? source.seeders === 0
+                      ? 'No seeders'
+                      : 'Download needed'
+                    : 'Availability unknown'}
+              </p>
             </div>
             <div class="source-actions">
               {#if ready && onplay}<Button
@@ -547,20 +525,12 @@
                     : undefined}
                   onclick={(event) => activateLinkInPlace(event, () => onplay(source.filename))}
                 />
-              {:else if !ready && title}<Button
+              {:else if !ready && title && jobs?.canMutate}<Button
                   variant="secondary"
                   icon="download"
-                  label={source.seeders === 0 ? 'Download anyway' : 'Download'}
-                  disabled={inFlight(state)}
-                  onclick={() => void download(source)}
-                />{/if}
-
-              {#if job && (state === 'unreachable' || state === 'not-started')}<Button
-                  variant="tertiary"
-                  size="compact"
-                  label="Check status"
-                  onclick={() =>
-                    void model?.refreshDownloads(descriptor?.target).catch(() => undefined)}
+                  label="Download"
+                  disabled={submitting || currentInFlight}
+                  onclick={() => void startDownload()}
                 />{/if}
             </div>
           </li>
@@ -579,25 +549,36 @@
     {/if}
   </div>
 {/if}
-{#if title && best && best.cached === false && best.seeders !== 0}
-  {@const state = stateOf(best)}
+{#if current && current.state !== 'completed'}
+  <div class="source-job">
+    <DownloadStatus download={current} />
+    {#if current.fraction !== undefined && current.state === 'active'}<progress
+        value={current.fraction}
+        max="1"
+        aria-label="Download progress"
+      ></progress>{/if}
+  </div>
+{/if}
+{#if title && jobs?.canMutate && best && best.cached === false && best.seeders !== 0}
   <div class="source-controls">
     <Button
       variant="secondary"
       icon="download"
-      label={state === 'ready'
+      label={current?.state === 'completed'
         ? 'Ready to play'
-        : state === 'fetching'
+        : current?.state === 'active'
           ? 'Downloading'
-          : state === 'starting' || state === 'paused'
-            ? 'Checking download'
-            : 'Download'}
-      disabled={inFlight(state) || state === 'ready'}
-      onclick={() => void download(best!)}
+          : current?.state === 'queued' || current?.state === 'wanted'
+            ? 'Queued'
+            : submitting
+              ? 'Starting…'
+              : 'Download'}
+      disabled={submitting || currentInFlight || current?.state === 'completed'}
+      onclick={() => void startDownload()}
     />
   </div>
 {/if}
-{#if best?.cached === false && !jobOf(best)}<p class="readiness">
+{#if best?.cached === false && !current}<p class="readiness">
     This {season === undefined ? 'movie' : 'episode'} needs a download before it’s ready to play here.
   </p>{/if}
 {#if summary}<p class="readiness" data-title-downloads>{summary}</p>{/if}

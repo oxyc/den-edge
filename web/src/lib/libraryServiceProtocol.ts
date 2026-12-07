@@ -347,25 +347,6 @@ export type LibraryCommand =
       kind: 'retained.billboard.set';
       scope: RetainedBillboardScope;
       value: RetainedBillboard;
-    }
-  | {
-      kind: 'download.enqueue';
-      title: DownloadTitleDescriptor;
-      release: DownloadReleaseDescriptor;
-      /** Number of viable releases in the source list this release was selected from. */
-      candidates?: number;
-    }
-  /**
-   * Content asked for with nothing to fetch yet (an episode a season download found no release for, or not aired):
-   * kept as a download that is searched for again until a release turns up.
-   */
-  | { kind: 'download.want'; title: DownloadTitleDescriptor }
-  | { kind: 'download.remove'; target: DownloadTarget }
-  | {
-      /** Preserve the current partial release and try this release beside it. */
-      kind: 'download.release.try';
-      target: DownloadTarget;
-      identity: string;
     };
 
 /** A `set:prefs` row's `values`: each key's stamped value (`{value, at}` plus any members this client does not know). */
@@ -416,8 +397,7 @@ export type LibrarySelection =
   | { kind: 'simkl' }
   | { kind: 'recovery' }
   | { kind: 'runtime' }
-  | { kind: 'profiles' }
-  | { kind: 'downloads' };
+  | { kind: 'profiles' };
 
 export interface ProfileDirectoryView {
   kind: 'profiles';
@@ -680,58 +660,6 @@ export interface LibraryPreferences {
   maturityCeiling?: 'pg13' | 'r';
 }
 
-export interface DownloadViewItem {
-  /** Stable domain key, not a settings-row name. */
-  content: string;
-  title: TitleRef;
-  name: string;
-  imdbId?: string;
-  season?: number;
-  episode?: number;
-  posterPath?: string;
-  stillPath?: string;
-  queuedAt: number;
-  queuedBy: { device: string; name?: string; isSelf: boolean };
-  /** Absent while nothing was found to fetch yet (a wanted episode, searched for again at `status.until`). */
-  release?: Omit<DownloadReleaseDescriptor, 'url'>;
-  alternate?: Omit<DownloadReleaseDescriptor, 'url'>;
-  status: {
-    state:
-      | 'starting'
-      | 'fetching'
-      | 'not-started'
-      | 'refused'
-      | 'paused'
-      | 'unreachable'
-      | 'ready'
-      | 'no-working-release'
-      | 'awaiting-air'
-      | 'release-gone';
-    phase: 'queued' | 'downloading' | 'trouble' | 'ready';
-    fraction?: number;
-    progressAt?: number;
-    etaSeconds?: number;
-    bytesPerSecond?: number;
-    fetch?: {
-      state?: 'queued' | 'fetching' | 'downloading' | 'stalled' | 'failed';
-      seeds?: number;
-      peers?: number;
-      service?: string;
-    };
-    service?: string;
-    until?: number;
-    stalled: boolean;
-  };
-  tried: number;
-  candidates?: number;
-  announced: boolean;
-}
-
-export interface DownloadsView {
-  kind: 'downloads';
-  items: DownloadViewItem[];
-}
-
 /** Recovery state is reconciled by the authority; locators and sealed keys never become page model state. */
 export interface RecoveryView {
   kind: 'recovery';
@@ -762,8 +690,7 @@ export type LibrarySelectionValue =
   | SimklView
   | RecoveryView
   | RuntimeDiscoveryView
-  | ProfileDirectoryView
-  | DownloadsView;
+  | ProfileDirectoryView;
 
 export interface HistoryImportItem {
   title: TitleRef;
@@ -1074,12 +1001,10 @@ export type LibraryQuery =
       titles: Array<TitleRef & { type: 'tv' }>;
     }
   | { kind: 'relay.membership' }
-  | { kind: 'download.refresh'; target?: DownloadTarget }
   | ({ kind: 'source.wait' } & SourceWaitRequest)
   /**
    * `fresh`: rebuilt by scout past its caches (`?fresh=1`) — a viewer checking for sources again. `early`: the list a
-   * viewer is looking at, which scout may answer before its slowest indexer (`fetchSourceList`); never one a download
-   * decides on.
+   * viewer is looking at, which scout may answer before its slowest indexer (`fetchSourceList`).
    */
   | {
       kind: 'download.sources';
@@ -1088,7 +1013,6 @@ export type LibraryQuery =
       fresh?: boolean;
       early?: boolean;
     }
-  | { kind: 'download.artwork'; target: DownloadTarget }
   /** The stored `set:prefs` values with their stamps, as profile seeding takes them. */
   | { kind: 'preferences.raw' }
   | { kind: 'retained.services.get' }
@@ -1168,7 +1092,6 @@ export type LibraryQueryResult =
       /** Derived relay-only authority. It cannot decrypt, read, or write the library. */
       capability: { libraryId: string; memberToken: string } | null;
     }
-  | { kind: 'download.refresh'; refreshed: boolean }
   | ({ kind: 'source.wait' } & SourceWaitAnswer)
   | {
       kind: 'download.sources';
@@ -1179,7 +1102,6 @@ export type LibraryQueryResult =
       retryAfterMs?: number;
       failure?: 'not-configured' | 'unmatched' | 'unreachable';
     }
-  | { kind: 'download.artwork'; stillPath: string | null }
   | { kind: 'preferences.raw'; values: StoredPreferenceValues }
   | { kind: 'retained.services'; value: RetainedServices | null }
   | { kind: 'retained.home-continue'; present: boolean | null }

@@ -8,10 +8,8 @@ import type {
   ConnectionsView,
   ContinueView,
   DevicesView,
-  DownloadReleaseDescriptor,
   DownloadTarget,
   DownloadTitleDescriptor,
-  DownloadsView,
   EpisodeRef,
   HistoryView,
   HistoryFilter,
@@ -122,7 +120,6 @@ type Observation<Kind extends LibraryObservation['kind']> = Extract<
 type LeasedView =
   | HistoryView
   | WatchlistView
-  | DownloadsView
   | ConnectionsView
   | SimklView
   | RecoveryView
@@ -143,7 +140,6 @@ export class LibraryModel {
   readonly #rootStops: Array<() => void> = [];
   #history?: SharedSelection<HistoryView>;
   #watchlist?: SharedSelection<WatchlistView>;
-  #downloads?: SharedSelection<DownloadsView>;
   #connections?: SharedSelection<ConnectionsView>;
   #simkl?: SharedSelection<SimklView>;
   #recovery?: SharedSelection<RecoveryView>;
@@ -343,17 +339,6 @@ export class LibraryModel {
     });
     if (result.kind !== 'history.page') throw wrongQueryResult('history.page');
     return result;
-  }
-
-  /** Downloads stay lazy because only the Downloads/settings surfaces render the queue. */
-  downloads(): LibraryModelLease<DownloadsView> {
-    this.#assertOpen();
-    this.#downloads ??= new SharedSelection<DownloadsView>(
-      this.service,
-      { kind: 'downloads' },
-      () => (this.#downloads = undefined),
-    );
-    return this.#downloads.acquire();
   }
 
   /** Connection secrets and device diagnostics load only for Settings, never as Home payload. */
@@ -868,65 +853,6 @@ export class LibraryModel {
     return result.value as Immutable<RetainedBillboard> | null;
   }
 
-  enqueueDownload(
-    title: DownloadTitleDescriptor,
-    release: DownloadReleaseDescriptor,
-    candidates?: number,
-    operationId?: string,
-  ): Promise<LibraryServiceCommandResult> {
-    return this.#command(
-      {
-        kind: 'download.enqueue',
-        title: wireDownloadTitle(title),
-        release: {
-          identity: release.identity,
-          label: release.label,
-          ...(release.sizeBytes !== undefined ? { sizeBytes: release.sizeBytes } : {}),
-          ...(release.cached !== undefined ? { cached: release.cached } : {}),
-        },
-        ...(candidates === undefined ? {} : { candidates }),
-      },
-      operationId,
-    );
-  }
-
-  /** Keep asking for content with nothing to fetch yet; the download is searched for again until one turns up. */
-  wantDownload(
-    title: DownloadTitleDescriptor,
-    operationId?: string,
-  ): Promise<LibraryServiceCommandResult> {
-    return this.#command({ kind: 'download.want', title: wireDownloadTitle(title) }, operationId);
-  }
-
-  removeDownload(
-    target: DownloadTarget,
-    operationId?: string,
-  ): Promise<LibraryServiceCommandResult> {
-    return this.#command(
-      { kind: 'download.remove', target: wireDownloadTarget(target) },
-      operationId,
-    );
-  }
-
-  tryDownloadRelease(
-    target: DownloadTarget,
-    identity: string,
-    operationId?: string,
-  ): Promise<LibraryServiceCommandResult> {
-    return this.#command(
-      { kind: 'download.release.try', target: wireDownloadTarget(target), identity },
-      operationId,
-    );
-  }
-
-  refreshDownloads(target?: DownloadTarget) {
-    this.#assertOpen();
-    return this.service.query({
-      kind: 'download.refresh',
-      ...(target ? { target: wireDownloadTarget(target) } : {}),
-    });
-  }
-
   async sourceWait(request: SourceWaitRequest, signal?: AbortSignal): Promise<SourceWaitAnswer> {
     this.#assertOpen();
     const { result } = await this.service.query({ kind: 'source.wait', ...request }, signal);
@@ -977,11 +903,6 @@ export class LibraryModel {
       },
       signal,
     );
-  }
-
-  downloadArtwork(target: DownloadTarget) {
-    this.#assertOpen();
-    return this.service.query({ kind: 'download.artwork', target: wireDownloadTarget(target) });
   }
 
   task(
@@ -1254,8 +1175,6 @@ export class LibraryModel {
     this.#history = undefined;
     this.#watchlist?.close();
     this.#watchlist = undefined;
-    this.#downloads?.close();
-    this.#downloads = undefined;
     this.#connections?.close();
     this.#connections = undefined;
     this.#simkl?.close();
@@ -1353,7 +1272,6 @@ class SharedSelection<View extends LeasedView> {
     readonly selection:
       | { kind: 'history' }
       | { kind: 'watchlist' }
-      | { kind: 'downloads' }
       | { kind: 'connections' }
       | { kind: 'simkl' }
       | { kind: 'recovery' }

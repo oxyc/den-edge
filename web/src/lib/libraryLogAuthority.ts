@@ -16,19 +16,8 @@ import {
   updateProgress,
 } from './actions';
 import type { ClockStore } from './clockStore';
-import type { DownloadCoordinator, DownloadStatus } from './downloadCoordinator';
-import { downloadIsInFlight } from './downloadLifecycle';
+import type { SourceLookupPort } from './downloadServiceRuntime';
 import { episodeProgress } from './detailPresentation';
-import {
-  contentKey,
-  deviceName,
-  downloadName,
-  readDownload,
-  readDownloads,
-  type Download,
-  type DownloadRaceEntry,
-  type DownloadRelease,
-} from './downloadRows';
 import { seenEpisodesFor, withoutContinuing } from './history';
 import { MaterializedHistoryIndex, type HistoryIndexSource } from './historyIndex';
 import { projectDocument } from './libraryV4';
@@ -61,12 +50,9 @@ import {
 } from './library';
 import {
   LIBRARY_SERVICE_WIRE_LIMITS,
-  type DownloadViewItem,
   type EpisodeRef,
-  type DownloadReleaseDescriptor,
   type DownloadSourceOption,
   type DownloadTitleDescriptor,
-  type DownloadTarget,
   type LibraryCommand,
   type LibraryMetadataShape,
   type LibraryMetadataTitle,
@@ -193,8 +179,8 @@ interface StoredShape {
 export interface LibraryLogAuthorityOptions {
   /** `local` is a library opened with `LibraryLog.openLocal`; every other log is `online`. */
   mode: 'online' | 'local';
-  /** Worker-owned live download state. */
-  downloads: DownloadCoordinator;
+  /** Worker-owned read-only playback source lookup (no background download scheduler). */
+  sources?: SourceLookupPort;
   /** The Worker's single metadata authority; library projection must not create a second provider client. */
   content: Pick<ContentReader, 'title'>;
   libraryKey?: string;
@@ -203,8 +189,6 @@ export interface LibraryLogAuthorityOptions {
   savedViews?: boolean;
   fetchImpl?: typeof fetch;
   destination?: (key: string) => Promise<LibraryLog>;
-  refreshDownloads?: (target?: DownloadTarget) => Promise<boolean>;
-  downloadArtwork?: (target: DownloadTarget) => Promise<string | null>;
 }
 
 const sameTitle = (a: TitleRef, b: TitleRef): boolean => a.type === b.type && a.id === b.id;
@@ -233,16 +217,6 @@ const refFromKey = (key: string): TitleRef => {
     throw authorityError('internal', 'library projection produced an invalid title reference');
   return { type, id: parsed };
 };
-
-const publicRelease = (
-  release: DownloadRelease | DownloadRaceEntry,
-  fallbackLabel?: string,
-): DownloadReleaseDescriptor => ({
-  identity: release.identity,
-  label: release.label ?? fallbackLabel ?? release.identity,
-  ...(release.sizeBytes !== undefined ? { sizeBytes: release.sizeBytes } : {}),
-  ...(release.cached !== undefined ? { cached: release.cached } : {}),
-});
 
 const providerText = (value: unknown, max: number): string | undefined =>
   typeof value === 'string' && value.length > 0 ? value.slice(0, max) : undefined;
@@ -287,29 +261,6 @@ const providerSource = (value: unknown): DownloadSourceOption | null => {
   };
 };
 
-const providerFetch = (value: unknown): DownloadViewItem['status']['fetch'] | undefined => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const fetch = value as Record<string, unknown>;
-  const state: NonNullable<DownloadViewItem['status']['fetch']>['state'] =
-    fetch.state === 'queued' ||
-    fetch.state === 'fetching' ||
-    fetch.state === 'downloading' ||
-    fetch.state === 'stalled' ||
-    fetch.state === 'failed'
-      ? fetch.state
-      : undefined;
-  const seeds = providerInteger(fetch.seeds);
-  const peers = providerInteger(fetch.peers);
-  const service = providerText(fetch.service, 256);
-  const sanitized = {
-    ...(state ? { state } : {}),
-    ...(seeds !== undefined ? { seeds } : {}),
-    ...(peers !== undefined ? { peers } : {}),
-    ...(service ? { service } : {}),
-  };
-  return Object.keys(sanitized).length ? sanitized : undefined;
-};
-
 const internalDownloadTitle = (title: DownloadTitleDescriptor) => {
   const target = title.target;
   return {
@@ -318,28 +269,8 @@ const internalDownloadTitle = (title: DownloadTitleDescriptor) => {
     ...(target.type === 'tv' ? { season: target.season, episode: target.episode } : {}),
     title: title.name,
     ...(title.imdbId ? { imdbId: title.imdbId } : {}),
-    ...(title.posterPath ? { posterPath: title.posterPath } : {}),
-    ...(title.stillPath ? { stillPath: title.stillPath } : {}),
     ...(title.originalLanguage ? { originalLanguage: title.originalLanguage } : {}),
-    ...(title.airDate !== undefined ? { airDate: title.airDate } : {}),
   };
-};
-
-const downloadPhase = (
-  state: NonNullable<DownloadStatus['state']>,
-  fetchState?: 'queued' | 'fetching' | 'downloading' | 'stalled' | 'failed',
-): 'queued' | 'downloading' | 'trouble' | 'ready' => {
-  if (state === 'ready') return 'ready';
-  if (fetchState === 'stalled' || fetchState === 'failed') return 'trouble';
-  if (state === 'fetching') return 'downloading';
-  if (
-    state === 'refused' ||
-    state === 'unreachable' ||
-    state === 'release_gone' ||
-    state === 'no_working_release'
-  )
-    return 'trouble';
-  return 'queued';
 };
 
 /**
@@ -357,7 +288,7 @@ export class LibraryLogAuthority {
   readonly #log: LibraryLog;
   readonly #clock: ClockStore;
   readonly #options: LibraryLogAuthorityOptions;
-  readonly #downloadsCoordinator: DownloadCoordinator;
+  readonly #sources?: SourceLookupPort;
   readonly #fetch: typeof fetch;
   readonly #metadataFlights = new Map<
     string,
@@ -391,7 +322,7 @@ export class LibraryLogAuthority {
     this.#log = log;
     this.#clock = clock;
     this.#options = options;
-    this.#downloadsCoordinator = options.downloads;
+    this.#sources = options.sources;
     this.#fetch = options.fetchImpl ?? ((input, init) => fetch(input, init));
     log.onDeferred = (delivery) => this.#deferred(delivery);
     log.onRefused = () => {
@@ -638,8 +569,6 @@ export class LibraryLogAuthority {
         return this.#runtime();
       case 'profiles':
         return this.#profiles();
-      case 'downloads':
-        return this.#downloads();
     }
   }
 
@@ -747,14 +676,6 @@ export class LibraryLogAuthority {
           retainedBillboardName(command.scope),
           storedBillboardValue(command.value),
         );
-      case 'download.enqueue':
-        return this.#enqueueDownload(command);
-      case 'download.want':
-        return this.#wantDownload(command.title);
-      case 'download.remove':
-        return this.#removeDownload(command.target);
-      case 'download.release.try':
-        return this.#tryDownloadRelease(command.target, command.identity);
     }
   }
 
@@ -848,23 +769,20 @@ export class LibraryLogAuthority {
           kind: 'assistant.connection',
           connection: this.#options.mode === 'local' ? null : await this.#assistant.lend(signal),
         };
-      case 'download.refresh':
-        return {
-          kind: 'download.refresh',
-          refreshed: (await this.#options.refreshDownloads?.(query.target)) ?? false,
-        };
       case 'source.wait':
         return { kind: 'source.wait', ...(await sourceWait(query)) };
       case 'download.sources': {
         await ensureDeferredSyncPolicy();
         const title = internalDownloadTitle(query.title);
-        const snapshot = await this.#downloadsCoordinator.sourcesForTitle(
-          title,
-          query.refresh,
-          query.fresh,
-          query.early,
-          signal,
-        );
+        const snapshot = this.#sources
+          ? await this.#sources.sourcesForTitle(
+              title,
+              query.refresh,
+              query.fresh,
+              query.early,
+              signal,
+            )
+          : { sources: null, failure: 'not-configured' as const };
         const sources = Array.isArray(snapshot.sources)
           ? snapshot.sources
               .slice(0, LIBRARY_SERVICE_WIRE_LIMITS.downloadSources)
@@ -894,7 +812,8 @@ export class LibraryLogAuthority {
             ? {
                 outcome: {
                   result: snapshot.outcome.result,
-                  category: snapshot.outcome.category,
+                  category:
+                    snapshot.outcome.scope === 'source' ? ('source_discovery' as const) : null,
                   list: snapshot.outcome.list,
                   caveat: snapshot.outcome.caveat
                     ? {
@@ -905,7 +824,7 @@ export class LibraryLogAuthority {
                       }
                     : null,
                   mayMarkUnavailable: snapshot.outcome.may_mark_unavailable,
-                  retryable: snapshot.outcome.retryable,
+                  retryable: snapshot.outcome.actions.includes('retry'),
                 },
               }
             : {}),
@@ -913,11 +832,6 @@ export class LibraryLogAuthority {
           ...(snapshot.failure ? { failure: snapshot.failure } : {}),
         };
       }
-      case 'download.artwork':
-        return {
-          kind: 'download.artwork',
-          stillPath: (await this.#options.downloadArtwork?.(query.target)) ?? null,
-        };
       case 'preferences.raw':
         // Profile seeding only needs the values, but a local-library handoff also uses this full-authority query as
         // its source barrier. Make the snapshot another authority will reopen include every accepted local edit.
@@ -1768,75 +1682,6 @@ export class LibraryLogAuthority {
   #devices(): Extract<LibrarySelectionValue, { kind: 'devices' }> {
     const row = this.#log.settings('devices');
     return selectedDevicesView(row ? [row] : []);
-  }
-
-  #downloads(): Extract<LibrarySelectionValue, { kind: 'downloads' }> {
-    return {
-      kind: 'downloads',
-      items: readDownloads(this.#log.storedRows()).map((download) => {
-        const durable = this.#downloadsCoordinator.status(download);
-        const live = this.#downloadsCoordinator.answers.get(download.name);
-        const fetch = providerFetch(live?.fetch);
-        const service =
-          providerText(live?.fetch?.service, 256) ?? providerText(durable.service, 256);
-        const state = durable.state ?? 'starting';
-        // `download_status`'s clock is the later of the row's coarse one and the live answer's, so it is the figure
-        // to show: the row's own, written at most every 5 minutes and reset by every fallback, lags it.
-        const fraction = Math.max(0, Math.min(1, durable.clock.lastProgress));
-        return {
-          content: download.content,
-          title: { type: download.title.mediaType, id: download.title.mediaId },
-          name: download.title.title || download.release.label || download.content,
-          ...(download.title.imdbId ? { imdbId: download.title.imdbId } : {}),
-          ...(download.title.season !== undefined ? { season: download.title.season } : {}),
-          ...(download.title.episode !== undefined ? { episode: download.title.episode } : {}),
-          ...(download.title.posterPath ? { posterPath: download.title.posterPath } : {}),
-          ...(download.title.stillPath ? { stillPath: download.title.stillPath } : {}),
-          queuedAt: download.queuedAt,
-          queuedBy: {
-            device: download.queuedBy,
-            isSelf: download.queuedBy === this.#clock.device,
-            ...(deviceName(this.#log.settings('devices'), download.queuedBy)
-              ? { name: deviceName(this.#log.settings('devices'), download.queuedBy) }
-              : {}),
-          },
-          ...(download.wanted ? {} : { release: publicRelease(download.release) }),
-          ...(download.race.entries[0]
-            ? { alternate: publicRelease(download.race.entries[0], download.release.label) }
-            : {}),
-          status: {
-            state: state.replaceAll('_', '-') as Extract<
-              LibrarySelectionValue,
-              { kind: 'downloads' }
-            >['items'][number]['status']['state'],
-            phase: downloadPhase(state, live?.fetch?.state),
-            ...(fraction > 0 ? { fraction } : {}),
-            ...(durable.clock.progressAt > 0 ? { progressAt: durable.clock.progressAt } : {}),
-            ...(live?.etaSeconds !== undefined &&
-            Number.isFinite(live.etaSeconds) &&
-            live.etaSeconds >= 0 &&
-            live.etaSeconds <= 7 * 24 * 60 * 60
-              ? { etaSeconds: live.etaSeconds }
-              : {}),
-            ...(live?.bytesPerSecond !== undefined &&
-            Number.isFinite(live.bytesPerSecond) &&
-            live.bytesPerSecond >= 0
-              ? { bytesPerSecond: live.bytesPerSecond }
-              : {}),
-            ...(fetch ? { fetch } : {}),
-            ...(service ? { service } : {}),
-            ...(durable.until !== undefined ? { until: durable.until } : {}),
-            stalled: durable.stalled || live?.fetch?.state === 'stalled',
-          },
-          tried: new Set([
-            ...download.tried,
-            ...(download.wanted ? [] : [download.release.identity]),
-          ]).size,
-          ...(download.candidates !== undefined ? { candidates: download.candidates } : {}),
-          announced: download.announced,
-        };
-      }),
-    };
   }
 
   #runtime(): Extract<LibrarySelectionValue, { kind: 'runtime' }> {
@@ -2783,84 +2628,6 @@ export class LibraryLogAuthority {
     const values = { ...base.values };
     for (const [setting, settingValue] of changed) values[setting] = { value: settingValue, at };
     return { ...base, values };
-  }
-
-  async #enqueueDownload(
-    command: Extract<LibraryCommand, { kind: 'download.enqueue' }>,
-  ): Promise<LibraryAuthorityCommandResult> {
-    const pending = this.#log.pendingActions;
-    const saved = await this.#downloadsCoordinator.enqueueIdentity(
-      internalDownloadTitle(command.title),
-      command.release.identity,
-      command.candidates,
-    );
-    if (!saved) this.#writeFailed();
-    return {
-      outcome: 'applied',
-      delivery: this.#delivery(pending),
-      affected: this.#withPendingStatus(pending, [{ kind: 'downloads' }]),
-    };
-  }
-
-  async #wantDownload(title: DownloadTitleDescriptor): Promise<LibraryAuthorityCommandResult> {
-    const pending = this.#log.pendingActions;
-    if (!(await this.#downloadsCoordinator.want(internalDownloadTitle(title)))) this.#writeFailed();
-    return {
-      outcome: 'applied',
-      delivery: this.#delivery(pending),
-      affected: this.#withPendingStatus(pending, [{ kind: 'downloads' }]),
-    };
-  }
-
-  async #removeDownload(target: DownloadTarget): Promise<LibraryAuthorityCommandResult> {
-    const download = this.#download(target);
-    if (!download) return this.#unchanged();
-    const pending = this.#log.pendingActions;
-    const state = this.#downloadsCoordinator.status(download).state;
-    const cancel = downloadIsInFlight(state);
-    if (!(await this.#downloadsCoordinator.remove(download, cancel))) this.#writeFailed();
-    return {
-      outcome: 'applied',
-      delivery: this.#delivery(pending),
-      affected: this.#withPendingStatus(pending, [{ kind: 'downloads' }]),
-    };
-  }
-
-  async #tryDownloadRelease(
-    target: DownloadTarget,
-    identity: string,
-  ): Promise<LibraryAuthorityCommandResult> {
-    const download = this.#download(target);
-    if (!download) throw authorityError('not-found', 'download is no longer in the queue');
-    if (
-      identity === download.release.identity ||
-      download.race.entries.some((entry) => entry.identity === identity)
-    )
-      return this.#unchanged();
-    const pending = this.#log.pendingActions;
-    // A wanted download has no partial to keep beside the choice: the choice simply starts.
-    const saved = download.wanted
-      ? await this.#downloadsCoordinator.enqueueIdentity(download.title, identity)
-      : await this.#downloadsCoordinator.ri(download, identity);
-    if (!saved) this.#writeFailed();
-    return {
-      outcome: 'applied',
-      delivery: this.#delivery(pending),
-      affected: this.#withPendingStatus(pending, [{ kind: 'downloads' }]),
-    };
-  }
-
-  #download(target: DownloadTarget): Download | null {
-    const name = downloadName(
-      contentKey(
-        target.type,
-        target.id,
-        target.type === 'tv' ? target.season : undefined,
-        target.type === 'tv' ? target.episode : undefined,
-      ),
-    );
-    const row = this.#log.settings(name);
-    return row ? readDownload(row) : null;
   }
 
   #preparePlayback(title: TitleRef, requested?: EpisodeRef): LibraryQueryResult {

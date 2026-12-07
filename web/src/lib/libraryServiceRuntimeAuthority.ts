@@ -1,6 +1,6 @@
 import { openClockStore } from './clockStore';
 import type { ContentCredentialSource, ContentReader } from './contentAuthority';
-import { DownloadServiceRuntime, type DownloadContent } from './downloadServiceRuntime';
+import { SourceLookupRuntime, type DownloadContent } from './downloadServiceRuntime';
 import { LibraryLogAuthority } from './libraryLogAuthority';
 import { DurableOperationAuthority } from './libraryOperationAuthority';
 import type { LibraryServiceHello } from './libraryServiceProtocol';
@@ -128,20 +128,18 @@ export async function openLibraryServiceAuthority(
     const membershipReady = log.relayMembership().then((membership) => {
       if (membership) releaseMembership = useLibraryRelayMembership(membership);
     });
-    const downloads = new DownloadServiceRuntime(log, clock, () => {}, content);
+    const sources = new SourceLookupRuntime(log, content);
     const logAuthority = new LibraryLogAuthority(log, clock, {
       mode: request.mode,
-      downloads: downloads.q,
+      sources,
       content,
       libraryKey: request.libraryKey,
       vault,
-      refreshDownloads: (target) => downloads.refresh(target),
-      downloadArtwork: (target) => downloads.artwork(target),
     });
     const authority = new ScheduledLibraryServiceAuthority(
       new DurableOperationAuthority(logAuthority, log),
       libraryLogMaintenance(log, request.mode),
-      { background: downloads },
+      undefined,
       __DEN_TV_LEGACY_JS_CORE__ ? undefined : librarySimklDelivery(log, clock),
     );
     let releaseCredentials = () => {};
@@ -171,10 +169,10 @@ export async function openLibraryServiceAuthority(
       request.wire,
     );
     if (!log) return null;
-    const downloads = new DownloadServiceRuntime(log, clock, () => {}, content);
+    const sources = new SourceLookupRuntime(log, content);
     const logAuthority = new LibraryLogAuthority(log, clock, {
       mode: request.mode,
-      downloads: downloads.q,
+      sources,
       content,
       libraryKey: request.libraryKey,
       vault,

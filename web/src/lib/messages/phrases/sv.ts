@@ -280,7 +280,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Couldn’t load': 'Det gick inte att ladda',
   'Couldn’t load the episodes. Nothing was marked Seen.':
     'Avsnitten kunde inte läsas in. Inget markerades som sett.',
-  'Couldn’t remove that download. Try again.': 'Hämtningen kunde inte tas bort. Försök igen.',
   'Couldn’t cancel that download. Try again.': 'Hämtningen kunde inte avbrytas. Försök igen.',
   'Couldn’t cancel that recovery code setup. Check your connection and try again.':
     'Det gick inte att avbryta inställningen av återställningskoden. Kontrollera anslutningen och försök igen.',
@@ -412,12 +411,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Öppna Den › Hämtningar på en telefon eller dator som är länkad till hushållet.',
   'Downloads ›': 'Hämtningar ›',
   'Downloads are managed by the Owner.': 'Hämtningar hanteras av ägaren.',
-  'Downloads couldn’t be opened. Try again.': 'Hämtningarna kunde inte öppnas. Försök igen.',
-  'Downloads couldn’t be refreshed. Try again.': 'Hämtningarna kunde inte uppdateras. Försök igen.',
   'Downloads live in your library, which this browser can’t keep.':
     'Hämtningarna finns i ditt bibliotek, som den här webbläsaren inte kan behålla.',
-  'Downloads may be out of date. The last available queue is shown.':
-    'Hämtningarna kan vara inaktuella. Den senast tillgängliga kön visas.',
   Drama: 'Drama',
   Dreamlike: 'Drömlikt',
   'Drugs/Alcohol': 'Droger/Alkohol',
@@ -677,8 +672,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'No age limit': 'Ingen åldersgräns',
   'No assistant is connected.': 'Ingen assistent är ansluten.',
   'No credits available yet.': 'Inga krediter tillgängliga ännu.',
-  'No downloads yet. Download a title from its Sources to see it here.':
-    'Inga hämtningar ännu. Hämta en titel från dess källor för att se den här.',
   'No matches.': 'Inga matchningar.',
   'No one by that name.': 'Ingen med det namnet.',
   'No one matches these picks. Take one out above.': 'Ingen matchar dessa val. Ta ut en ovan.',
@@ -1286,8 +1279,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Your addons live in your Apple TV’s library. Link this browser to it under Connections, and you can invite guests from here.':
     'Dina tillägg finns i ditt Apple TVs bibliotek. Länka den här webbläsaren till den under Anslutningar, så kan du bjuda in gäster härifrån.',
   'Your current code stops working.': 'Din nuvarande kod slutar fungera.',
-  'Your debrid fetches these — you can close Den, they keep going.':
-    'Din debrid hämtar dessa — du kan stänga Den, de fortsätter.',
   'Your devices, your library, and joining another':
     'Dina enheter, ditt bibliotek och att gå med i en annan',
   'Your doesthedogdie.com API key': 'Din doesthedogdie.com API-nyckel',
@@ -1456,17 +1447,9 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Listan ändrades medan du tittade på den. Kontrollera den igen innan du godkänner.',
   'Removed from your SIMKL watchlist.': 'Borttagen från din SIMKL-lista.',
   'Download failed': 'Nedladdningen misslyckades',
-  'Download stalled': 'Nedladdningen har stannat',
-  'Download paused': 'Nedladdningen är pausad',
-  'Download refused': 'Nedladdningen nekades',
   Queued: 'I kö',
   'Service unavailable': 'Tjänsten är inte tillgänglig',
   'Release unavailable': 'Utgåvan är inte tillgänglig',
-  'Waiting for it to air': 'Väntar på sändning',
-  'No working release yet': 'Ingen fungerande utgåva ännu',
-  'Searching for a release': 'Söker efter en utgåva',
-  'Searching now': 'Söker nu',
-  'another device': 'en annan enhet',
   'TorBox did not start—refreshing…': 'TorBox startade inte – uppdaterar…',
   'TorBox stopped—refreshing…': 'TorBox stannade – uppdaterar…',
   'Trying TorBox without Den subtitles…': 'Provar TorBox utan Den undertexter…',
@@ -1487,4 +1470,29 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Update Den to use activity sharing.': 'Uppdatera Den för att använda aktivitetsdelning.',
   'Update Den to change activity sharing.': 'Uppdatera Den för att ändra aktivitetsdelning.',
   'Couldn’t save activity sharing.': 'Kunde inte spara inställningen.',
+  'Starting…': 'Startar…',
+  'Waiting for a release': 'Väntar på en utgåva',
+  Cancelled: 'Avbruten',
+  'Downloads keep going on your server — you can close Den.':
+    'Nedladdningar fortsätter på din server — du kan stänga Den.',
+  'Downloads aren’t available on this server yet.':
+    'Nedladdningar är inte tillgängliga på den här servern än.',
+  'No downloads yet. Start a download from any title to see it here.':
+    'Inga nedladdningar än. Starta en nedladdning från en titel för att se den här.',
+  'Reload Den to manage downloads.': 'Ladda om Den för att hantera nedladdningar.',
+  'Update Den to manage downloads on this device.':
+    'Uppdatera Den för att hantera nedladdningar på den här enheten.',
+  'Downloads are temporarily read-only while the server upgrades.':
+    'Nedladdningar är tillfälligt skrivskyddade medan servern uppdateras.',
+  'Downloads are temporarily read-only while the server finishes upgrading.':
+    'Nedladdningar är tillfälligt skrivskyddade medan servern slutför uppdateringen.',
+  'Download status changed. Refreshed.': 'Nedladdningsstatus ändrades. Uppdaterad.',
+  'Couldn’t retry that download. Try again.':
+    'Kunde inte försöka igen med den nedladdningen. Försök igen.',
+  'Couldn’t cancel that season download. Try again.':
+    'Kunde inte avbryta säsongsnedladdningen. Försök igen.',
+  'Couldn’t reach downloads. Try again.': 'Kunde inte nå nedladdningar. Försök igen.',
+  'Cancel episode': 'Avbryt avsnitt',
+  'Cancel season': 'Avbryt säsong',
+  'Reload Den to start downloads.': 'Ladda om Den för att starta nedladdningar.',
 };
