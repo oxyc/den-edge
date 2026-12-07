@@ -169,6 +169,179 @@ async function installSourcePlugin(page, sourceRequests = []) {
   await expect(page.getByRole('heading', { name: 'Remote Series', level: 1 })).toBeVisible();
 }
 
+async function installDenJobsPlugin(page, resolveRequests = []) {
+  const requests = [];
+  const references = [];
+  const jobs = [];
+  const targets = new Map();
+  let seq = 1;
+  const advertisement = {
+    version: 1,
+    phase: 'active',
+    cutoverId: 'tv-fixture-cutover',
+    minimumClientGeneration: 1,
+  };
+  await page.route('**/den/fixture-install/manifest.json', (route) =>
+    route.fulfill({
+      json: {
+        id: 'com.den.hearth',
+        name: 'Fixture Den',
+        version: '1.0.0',
+        resources: ['stream'],
+      },
+    }),
+  );
+  await page.route('**/den/fixture-install/stream/series/**', (route) =>
+    route.fulfill({
+      json: {
+        streams: [
+          {
+            title: 'Remote.Series.1080p.WEB.mkv',
+            url: `${E2E_ORIGIN}/den/fixture-install/play/remote-series`,
+            behaviorHints: { filename: 'Remote.Series.1080p.WEB.mkv' },
+            attributes: { resolution: '1080p', cached: true, seeders: 5 },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/den/fixture-install/jobs**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'GET' && url.pathname.endsWith('/jobs')) {
+      return route.fulfill({
+        json: {
+          denJobs: advertisement,
+          records: { requests, references, jobs },
+          targets: [...targets.values()],
+        },
+      });
+    }
+    if (req.method() === 'POST' && url.pathname.endsWith('/jobs/targets/resolve')) {
+      const body = JSON.parse(req.postData() || '{}');
+      resolveRequests.push(body);
+      const r = body.request;
+      if (r.kind === 'season') {
+        const season = Number(String(r.group.id).split(':')[1]);
+        const target = { kind: 'season', ref: `target_season_${r.content.id}_${season}` };
+        const descriptor = {
+          target,
+          content: r.content,
+          group: r.group,
+          name: 'Remote Series',
+          season,
+        };
+        targets.set(target.ref, descriptor);
+        return route.fulfill({ json: { target, descriptor } });
+      }
+      if (r.kind === 'episode') {
+        const [, s, e] = String(r.video.id).split(':');
+        const target = { kind: 'episode', ref: `target_ep_${r.content.id}_${s}_${e}` };
+        const descriptor = {
+          target,
+          content: r.content,
+          video: r.video,
+          name: 'Remote Series',
+          season: Number(s),
+          episode: Number(e),
+        };
+        targets.set(target.ref, descriptor);
+        return route.fulfill({ json: { target, descriptor } });
+      }
+      return route.fulfill({ status: 400, json: { error: 'bad_target_resolution' } });
+    }
+    if (req.method() === 'POST' && url.pathname.endsWith('/jobs')) {
+      const body = JSON.parse(req.postData() || '{}');
+      const target = body.arguments.target;
+      const requestId = `req_${seq++}`;
+      const referenceIds = [];
+      const jobIds = [];
+      if (target.kind === 'season') {
+        const season = targets.get(target.ref)?.season ?? 1;
+        requests.push({
+          requestId,
+          kind: 'season',
+          target,
+          status: 'completed',
+          requestedAt: body.arguments.requestedAt,
+        });
+        for (const ep of [1, 2]) {
+          const epTarget = { kind: 'episode', ref: `target_ep_9_${season}_${ep}` };
+          targets.set(epTarget.ref, {
+            target: epTarget,
+            content: { namespace: 'tmdb', type: 'tv', id: '9' },
+            video: {
+              content: { namespace: 'tmdb', type: 'tv', id: '9' },
+              id: `episode:${season}:${ep}`,
+            },
+            name: 'Remote Series',
+            season,
+            episode: ep,
+          });
+          const referenceId = `ref_${seq++}`;
+          const jobId = `job_${seq++}`;
+          referenceIds.push(referenceId);
+          jobIds.push(jobId);
+          references.push({ referenceId, requestId, jobId, status: 'completed' });
+          jobs.push({
+            jobId,
+            target: epTarget,
+            state: 'completed',
+            attempt: 1,
+            actions: [],
+            createdAt: body.arguments.requestedAt,
+            updatedAt: body.arguments.requestedAt,
+          });
+        }
+      } else {
+        const referenceId = `ref_${seq++}`;
+        const jobId = `job_${seq++}`;
+        referenceIds.push(referenceId);
+        jobIds.push(jobId);
+        requests.push({
+          requestId,
+          kind: target.kind,
+          target,
+          status: 'completed',
+          requestedAt: body.arguments.requestedAt,
+        });
+        references.push({ referenceId, requestId, jobId, status: 'completed' });
+        jobs.push({
+          jobId,
+          target,
+          state: 'completed',
+          attempt: 1,
+          actions: [],
+          createdAt: body.arguments.requestedAt,
+          updatedAt: body.arguments.requestedAt,
+        });
+      }
+      return route.fulfill({
+        json: {
+          commandId: body.commandId,
+          denJobs: advertisement,
+          requestId,
+          referenceIds,
+          jobIds,
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { error: 'not_found' } });
+  });
+  await page.goto(`${E2E_ORIGIN}/settings`);
+  await page.getByRole('button', { name: 'Plugins', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Plugins' })
+    .getByRole('textbox', { name: 'Plugin manifest URL' })
+    .fill(`${E2E_ORIGIN}/den/fixture-install/manifest.json`);
+  await page.getByRole('button', { name: 'Add plugin' }).click();
+  await expect(
+    page.getByRole('button', { name: `More actions for ${new URL(E2E_ORIGIN).host}` }),
+  ).toBeVisible({ timeout: 30_000 });
+  await page.goto(`${E2E_ORIGIN}/tv/9`);
+  await expect(page.getByRole('heading', { name: 'Remote Series', level: 1 })).toBeVisible();
+}
+
 test('Tizen 3 preserves queued managed-playback receipts for a capable linked device', async ({
   page,
 }) => {
@@ -478,9 +651,9 @@ test('remote reveals an off-screen episode without animating every intermediate 
 test('season download asks for its target instead of inheriting the focused tab', async ({
   page,
 }) => {
-  const sourceRequests = [];
+  const resolveRequests = [];
   await setupSeries(page);
-  await installSourcePlugin(page, sourceRequests);
+  await installDenJobsPlugin(page, resolveRequests);
 
   const season2 = page.getByRole('tab', { name: 'Season 2' });
   await season2.focus();
@@ -489,7 +662,7 @@ test('season download asks for its target instead of inheriting the focused tab'
   await expect(
     page.getByRole('link', { name: 'Play episode 1: Season 2 episode 1' }),
   ).toBeVisible();
-  sourceRequests.length = 0;
+  resolveRequests.length = 0;
 
   const download = page.getByRole('button', { name: 'Download a season' });
   const [downloadIcon, downloadLabel] = await Promise.all([
@@ -511,8 +684,18 @@ test('season download asks for its target instead of inheriting the focused tab'
 
   await expect(season2).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('status')).toContainText('2 already ready');
-  await expect.poll(() => sourceRequests.some((url) => url.includes('tt9:1:'))).toBe(true);
-  expect(sourceRequests.some((url) => url.includes('tt9:2:'))).toBe(false);
+  await expect
+    .poll(() =>
+      resolveRequests.some(
+        (body) => body.request?.kind === 'season' && body.request?.group?.id === 'season:1',
+      ),
+    )
+    .toBe(true);
+  expect(
+    resolveRequests.some(
+      (body) => body.request?.kind === 'season' && body.request?.group?.id === 'season:2',
+    ),
+  ).toBe(false);
 });
 
 test('watched action chooses a season without changing the episode tab', async ({ page }) => {
@@ -711,7 +894,7 @@ test('episode Sources hands remote focus to the ranked source choices', async ({
 
 test('episode overflow exposes the Apple TV actions without a TV handoff', async ({ page }) => {
   await setupSeries(page);
-  await installSourcePlugin(page);
+  await installDenJobsPlugin(page);
 
   const options = page.getByRole('button', { name: 'Options for episode 1' });
   await options.focus();

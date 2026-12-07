@@ -120,7 +120,6 @@ const SELECTION_KINDS: Record<LibrarySelection['kind'], true> = {
   recovery: true,
   runtime: true,
   profiles: true,
-  downloads: true,
 };
 /** What one library Worker's open did, for the load report: each the first this page heard for its role. */
 export interface LibraryWorkerStartup {

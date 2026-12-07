@@ -1,7 +1,6 @@
 // The fixed library data Home consumes without receiving the full projection graph. Display metadata arrives from
 // TMDB later. Continue Watching keeps only the policy inputs that can still be affected by those late TV shapes.
 
-import { deviceName } from './downloadRows';
 import { compareHistoryTitleKeys } from './history';
 import {
   ContinueSummaries,
@@ -36,6 +35,11 @@ export interface HomeLibraryView {
   requiredShapeRefs: string[];
   /** Exact Continue policy input with episode history reduced to at most two marks per series. */
   continueLibrary: Library;
+}
+
+function deviceName(devices: SettingsRow | undefined, device: string): string | undefined {
+  const value = devices?.values[`${device}.name`]?.value;
+  return value && 'string' in value && value.string ? value.string : undefined;
 }
 
 function activeTitleRows(rows: Row[]): TitleRow[] {

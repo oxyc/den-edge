@@ -103,7 +103,7 @@ export class ScheduledLibraryServiceAuthority implements LibraryServiceAuthority
     this.#background = options.background;
     this.#stopAuthority = authority.listen?.((event) => this.#emit(event));
     this.#stopBackground = options.background?.listen?.(() =>
-      this.#emit({ kind: 'changed', affected: [{ kind: 'downloads' }] }),
+      this.#emit({ kind: 'changed', affected: [{ kind: 'all' }] }),
     );
   }
 
@@ -262,7 +262,7 @@ export class ScheduledLibraryServiceAuthority implements LibraryServiceAuthority
               )) &&
               !this.#closed
             )
-              this.#emit({ kind: 'changed', affected: [{ kind: 'downloads' }] });
+              this.#emit({ kind: 'changed', affected: [{ kind: 'all' }] });
           } catch (error) {
             if (!this.#closed) console.warn('den: download maintenance failed', error);
           }

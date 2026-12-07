@@ -2,91 +2,93 @@
   import { i18n } from '../lib/i18n.svelte';
   import DetailIcon from './DetailIcon.svelte';
   import ActionMenu from './ActionMenu.svelte';
-  import { downloadSeason, type SeasonJob, type SeasonTitle } from '../lib/seasonDownloads.svelte';
-  import type { Episode } from '../lib/detail';
-  import type { LibraryModel } from '../lib/libraryModel.svelte';
+  import {
+    HearthJobsCutoverInProgressError,
+    HearthJobsUpdateRequiredError,
+  } from '../lib/hearthJobs';
+  import type { HearthJobsStore } from '../lib/hearthJobs.svelte';
+  import { downloadSeason, type SeasonTitle } from '../lib/seasonDownloads.svelte';
   import type { MenuItem } from '../lib/titleActions';
+
   let {
     title,
-    imdb,
     season,
-    episodes,
     disabled = false,
     compact = false,
     choices = [],
-    episodesFor,
-    model,
+    jobs,
     allowed = async () => true,
   }: {
-    /** The series, as each episode's download is written down for every device to show. */
     title: SeasonTitle;
-    imdb: string;
     season: number;
-    episodes?: Episode[];
     disabled?: boolean;
     /** Beside the season tabs: the icon alone, since the tab it sits next to already says which season. */
     compact?: boolean;
     /** TV detail actions ask which season explicitly instead of inheriting the focused episode tab. */
     choices?: { number: number; name: string }[];
-    episodesFor?: (season: number, signal: AbortSignal) => Promise<Episode[] | null>;
-    model: LibraryModel;
+    jobs: HearthJobsStore;
     /** The active profile's policy check, asked again where the download starts. */
     allowed?: () => Promise<boolean>;
   } = $props();
-  let job = $state<SeasonJob>();
-  let jobSeason = $state(0);
-  let loadingSeason = $state<number>();
-  let failure = $state('');
+
+  let submittingSeason = $state<number>();
+  let status = $state('');
   let observer: AbortController | undefined;
+
   $effect(() => {
-    void `${title.id}:${imdb}:${season}`;
+    void `${title.id}:${season}`;
     return () => observer?.abort();
   });
+
   async function start(target = season) {
-    if (!(await allowed())) return;
-    observer?.abort();
-    observer = new AbortController();
-    job = undefined;
-    jobSeason = target;
-    loadingSeason = target;
-    failure = '';
-    const selectedEpisodes =
-      target === season && episodes ? episodes : await episodesFor?.(target, observer.signal);
-    if (observer.signal.aborted) return;
-    loadingSeason = undefined;
-    if (!selectedEpisodes) {
-      failure = i18n.format('error.loadSeason', 'Couldn’t load season {season}. Try again.', {
-        season: target,
-      });
+    if (!jobs.canMutate) return;
+    if (!(await allowed())) {
+      status = 'This title isn’t available on this profile.';
       return;
     }
-    void downloadSeason(
-      model,
-      imdb,
-      target,
-      selectedEpisodes,
-      title,
-      (next) => (job = next),
-      observer.signal,
-    ).catch(() => {
-      if (!observer?.signal.aborted && job) job = { ...job, running: false };
-    });
+    observer?.abort();
+    observer = new AbortController();
+    submittingSeason = target;
+    status = '';
+    try {
+      await downloadSeason(jobs, title.id, target, observer.signal);
+      if (observer.signal.aborted) return;
+      const items = jobs.itemsForSeason(title.id, target);
+      if (items.length > 0) {
+        const ready = items.filter((item) => item.state === 'completed').length;
+        const waiting = items.filter((item) => item.state === 'wanted').length;
+        const queued = items.length - ready - waiting;
+        const parts = [];
+        if (queued > 0) parts.push(`${queued} queued`);
+        if (ready > 0) parts.push(`${ready} already ready`);
+        if (waiting > 0) parts.push(`${waiting} waiting for a release`);
+        status = parts.join(' · ') || `Season ${target} queued.`;
+      } else {
+        status = `Season ${target} queued.`;
+      }
+    } catch (error) {
+      if (observer.signal.aborted) return;
+      if (error instanceof HearthJobsUpdateRequiredError) {
+        status = 'Reload Den to start downloads.';
+      } else if (error instanceof HearthJobsCutoverInProgressError) {
+        status = 'Downloads are temporarily read-only while the server upgrades.';
+      } else {
+        status = `Couldn’t start season ${target} download. Try again.`;
+      }
+    } finally {
+      submittingSeason = undefined;
+    }
   }
+
   const label = $derived(choices.length ? 'Download a season' : `Download season ${season}`);
-  /**
-   * While running, the visible progress IS the name — "Preparing season 2: 3 of 12" — so an `aria-label`
-   * doesn't shadow it (the name must contain the visible text, WCAG 2.5.3). Idle and compact, there is no
-   * visible text at all (the icon stands for "download", the tab beside it already says which season), so
-   * that's the one case this still needs one.
-   */
   const running = $derived(
-    `Preparing season ${jobSeason}: ${job?.checked ?? 0} of ${job?.total ?? 0}`,
+    submittingSeason !== undefined ? `Starting season ${submittingSeason}…` : '',
   );
   const pickerItems = $derived<MenuItem[]>(
     choices.map(({ number, name }) => ({
       kind: 'item',
       label: name,
-      disabled: disabled || loadingSeason !== undefined || job?.running,
+      disabled: disabled || submittingSeason !== undefined || !jobs.canMutate,
       onselect: () => void start(number),
     })),
   );
@@ -96,32 +98,26 @@
   {#if choices.length}
     <ActionMenu
       items={pickerItems}
-      label={job?.running ? running : loadingSeason ? `Loading season ${loadingSeason}` : label}
+      label={running || label}
       heading="Download"
       triggerClass="den-button den-button-secondary den-button-large season-download-trigger"
       glyph={downloadLabel}
     />
   {:else}
     <button
-      disabled={disabled || loadingSeason !== undefined || job?.running}
-      aria-label={compact && !job?.running ? label : undefined}
-      title={job?.running ? undefined : label}
+      disabled={disabled || submittingSeason !== undefined || !jobs.canMutate}
+      aria-label={compact && !running ? label : undefined}
+      title={running ? undefined : label}
       onclick={() => void start()}
     >
-      <DetailIcon name="download" />{#if job?.running}{running}{:else if !compact}Download season {season}{/if}
+      <DetailIcon name="download" />{#if running}{running}{:else if !compact}Download season {season}{/if}
     </button>
   {/if}
-  {#if job && !job.running}<p role="status">
-      {job.queued} queued · {job.ready} already ready{job.searching
-        ? ` · ${job.searching} searching for a release`
-        : ''}{job.waiting ? ` · ${job.waiting} waiting to air` : ''}{job.uncertain
-        ? ` · ${job.uncertain} unconfirmed`
-        : ''}
-    </p>{:else if failure}<p role="status">{i18n.phrase(failure)}</p>{/if}
+  {#if status}<p role="status">{i18n.phrase(status)}</p>{/if}
 </div>
 
 {#snippet downloadLabel()}
-  <DetailIcon name="download" /><span>{job?.running ? running : 'Download'}</span>
+  <DetailIcon name="download" /><span>{running || 'Download'}</span>
 {/snippet}
 
 <style>
@@ -157,7 +153,6 @@
     color: var(--muted);
   }
 
-  /* In the season bar it is one control among the tabs, so it carries no margin of its own. */
   .compact {
     display: flex;
     align-items: center;
@@ -165,7 +160,6 @@
     margin: 0;
   }
 
-  /* A labelled season picker is one peer in an action row, not the standalone compact control below episode tabs. */
   .picker {
     display: flex;
     flex: none;
@@ -188,8 +182,6 @@
     white-space: nowrap;
   }
 
-  /* Beside the tabs it reads as a mark on the row, not a second control competing with them: no plate, no
-     border, just the icon. The 44px target and the focus ring stay — only the resting chrome goes. */
   .compact button {
     padding: 8px;
     border: 0;

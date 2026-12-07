@@ -152,7 +152,7 @@ export function releaseWaiting(): void {
  * code rather than seen live, the swap would never land and would run again at every check. A query Cloudflare
  * has never seen is answered by den-edge.
  */
-function pastSharedCache(href: string, base?: string): string {
+export function pastSharedCache(href: string, base?: string): string {
   const url = new URL(href, base);
   url.searchParams.set('den-retry', Date.now().toString(36));
   return url.href;

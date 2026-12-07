@@ -26,6 +26,8 @@ export interface Addon {
   read?: string;
   /** Hearth's provider-neutral addon activity route. */
   activity?: string;
+  /** Hearth's provider-neutral durable jobs route. */
+  jobs?: string;
 }
 
 export const SCOUT = { name: 'scout', id: 'com.den.scout', path: '/scout' };
@@ -262,6 +264,7 @@ export async function findScout(
   return {
     ...den,
     read: `${den.base}/read`,
+    jobs: `${den.base}/jobs`,
     ...(activitySupported ? { activity: `${den.base}/activity` } : {}),
     ...(playbackSupported ? { playback: `${den.base}/playback` } : {}),
   };

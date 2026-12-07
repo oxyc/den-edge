@@ -1693,18 +1693,6 @@ describe('library service server protocol', () => {
     expect(ask({ fresh: 'yes' })).toMatchObject({ ok: false });
     expect(ask({ early: true })).toMatchObject({ ok: true });
     expect(ask({ early: 1 })).toMatchObject({ ok: false });
-
-    expect(
-      decodeLibraryServiceClientMessage({
-        type: 'query',
-        protocol: LIBRARY_SERVICE_PROTOCOL,
-        requestId: 'download-artwork',
-        query: {
-          kind: 'download.artwork',
-          target: { type: 'tv', id: 7, season: 2, episode: 3 },
-        },
-      }),
-    ).toMatchObject({ ok: true });
   });
 
   it('bounds raw assistant revocation readback at the Worker boundary', () => {
@@ -1758,50 +1746,6 @@ describe('library service server protocol', () => {
     expect(answer({ phase: 'waiting' })).toMatchObject({ ok: false });
     expect(answer({ nextMs: -1 })).toMatchObject({ ok: false });
     expect(answer({ retryInMs: Number.POSITIVE_INFINITY })).toMatchObject({ ok: false });
-  });
-
-  it('carries a wanted download: asked for without a release, and its waiting states', () => {
-    const want = (title: unknown) =>
-      decodeLibraryServiceClientMessage({
-        type: 'command',
-        protocol: LIBRARY_SERVICE_PROTOCOL,
-        requestId: 'want',
-        operationId: 'want',
-        command: { kind: 'download.want', title },
-      });
-    const title = {
-      target: { type: 'tv', id: 70742, season: 2, episode: 5 },
-      name: 'Rebecka Martinsson',
-      imdbId: 'tt6623682',
-      airDate: 1_900_000_000_000,
-    };
-    expect(want(title)).toMatchObject({ ok: true });
-    expect(want({ ...title, airDate: -1 })).toMatchObject({ ok: false });
-    expect(want({ ...title, url: '/scout/p/ticket' })).toMatchObject({ ok: false });
-
-    const item = (state: string) => ({
-      content: 'tv:70742:2:5',
-      title: { type: 'tv', id: 70742 },
-      name: 'Rebecka Martinsson',
-      season: 2,
-      episode: 5,
-      queuedAt: 1,
-      queuedBy: { device: 'self', isSelf: true },
-      status: { state, phase: 'queued', until: 1_900_000_000_000, stalled: false },
-      tried: 0,
-      announced: false,
-    });
-    for (const state of ['awaiting-air', 'no-working-release'])
-      expect(
-        decodeLibraryServiceServerMessage({
-          type: 'update',
-          protocol: LIBRARY_SERVICE_PROTOCOL,
-          subscriptionId: 'downloads',
-          version,
-          value: { kind: 'downloads', items: [item(state)] },
-        }),
-        state,
-      ).toMatchObject({ ok: true });
   });
 
   it('carries delivery, resolved playback intent, and session status without storage details', () => {

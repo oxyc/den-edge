@@ -17,6 +17,7 @@
     validVideoIdentity,
   } from '../lib/addonContent';
   import type { Immutable, LibraryModel } from '../lib/libraryModel.svelte';
+  import type { HearthJobsStore } from '../lib/hearthJobs.svelte';
   import type { SettingsView } from '../lib/libraryServiceProtocol';
   import { named } from '../lib/pageTitle';
   import { nameTab } from '../lib/tabName.svelte';
@@ -33,6 +34,7 @@
     addonState,
     addonActivity = null,
     activityProfileId = null,
+    jobs = null,
     active,
   }: {
     client: AddonReadClient;
@@ -45,6 +47,7 @@
     addonState?: Immutable<NonNullable<SettingsView['addonState']>>;
     addonActivity?: AddonActivityService | null;
     activityProfileId?: string | null;
+    jobs?: HearthJobsStore | null;
     active: boolean;
   } = $props();
 
@@ -57,6 +60,25 @@
     subtitles: SubtitleTrack[];
   }>();
   let opening = $state(false);
+  let downloadingVideo = $state<string | null>(null);
+
+  $effect(() => {
+    if (!active || !jobs) return;
+    return jobs.observe();
+  });
+
+  async function downloadVideo(video: AddonVideo) {
+    if (!jobs || !jobs.canMutate || downloadingVideo) return;
+    downloadingVideo = video.identity.id;
+    failure = undefined;
+    try {
+      await jobs.startAddonVideo(video.identity, identity.type === 'movie' ? 'film' : 'episode');
+    } catch {
+      failure = 'Couldn’t start that download. Try again.';
+    } finally {
+      downloadingVideo = null;
+    }
+  }
 
   $effect(() => {
     const content = identity;
@@ -219,19 +241,30 @@
       {#if orderedVideos.length}
         <div class="video-list">
           {#each orderedVideos as video (video.identity.id)}
-            <button type="button" disabled={opening} onclick={() => void open(video)}>
-              {#if video.thumbnail}<img src={video.thumbnail} alt="" />{/if}
-              <span>
-                <strong>{video.title ?? video.identity.id}</strong>
-                <small>
-                  {video.behavior?.isLive
-                    ? 'Live'
-                    : video.season !== undefined && video.episode !== undefined
-                      ? `Season ${video.season}, episode ${video.episode}`
-                      : (video.released ?? '')}
-                </small>
-              </span>
-            </button>
+            <div class="video-row">
+              <button type="button" disabled={opening} onclick={() => void open(video)}>
+                {#if video.thumbnail}<img src={video.thumbnail} alt="" />{/if}
+                <span>
+                  <strong>{video.title ?? video.identity.id}</strong>
+                  <small>
+                    {video.behavior?.isLive
+                      ? 'Live'
+                      : video.season !== undefined && video.episode !== undefined
+                        ? `Season ${video.season}, episode ${video.episode}`
+                        : (video.released ?? '')}
+                  </small>
+                </span>
+              </button>
+              {#if jobs?.canMutate && !video.behavior?.isLive}
+                <button
+                  type="button"
+                  class="video-download"
+                  disabled={downloadingVideo === video.identity.id}
+                  onclick={() => void downloadVideo(video)}
+                  >{downloadingVideo === video.identity.id ? 'Starting…' : 'Download'}</button
+                >
+              {/if}
+            </div>
           {/each}
         </div>
       {:else}

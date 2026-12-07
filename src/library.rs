@@ -1793,6 +1793,11 @@ async fn batch(
     request_authority: &RequestAuthority,
     req: Request,
 ) -> Response {
+    if let Some(gated) =
+        crate::jobs_gate_response(state, req.headers(), crate::JobsGateRoute::LibraryBatch, true)
+    {
+        return gated;
+    }
     let ip = crate::handler::client_ip(state, &req);
     let member = req.headers().get(MEMBER_HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
     let wire = request_authority.wire;

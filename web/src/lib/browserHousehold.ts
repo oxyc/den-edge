@@ -269,8 +269,6 @@ const KEPT: ReadonlySet<LibraryCommand['kind']> = new Set<LibraryCommand['kind']
   'plugin-trust.set',
   'server.patch',
   'simkl.connect',
-  'download.enqueue',
-  'download.want',
 ]);
 
 type ObservedService = Pick<

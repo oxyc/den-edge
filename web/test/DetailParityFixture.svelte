@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onMount } from 'svelte';
   import Router from '../src/Router.svelte';
   import Detail from '../src/components/Detail.svelte';
   import Person from '../src/components/Person.svelte';
@@ -8,6 +8,7 @@
   import type { TitleSeason } from '../src/lib/route';
   import '../src/app.css';
   import { testLog } from '../src/lib/downloadTestLog';
+  import { HearthJobsStore } from '../src/lib/hearthJobs.svelte';
   import { fetchSourceList } from '../src/lib/titleSources';
   import { setToastContext } from '../src/lib/toast';
   import { fixtureLibraryService } from './libraryService';
@@ -52,6 +53,13 @@
           : { sources: null, imdb: 'missing' as const },
     },
   });
+  const jobs = new URLSearchParams(location.search).has('jobs') ? new HearthJobsStore() : undefined;
+  jobs?.configure('/den/config/jobs', () => ({
+    interfaceLocale: 'en-US',
+    profileId: 'owner',
+    contentPolicy: { maximumAge: null, unknownRatings: 'allow', revision: 'p1' },
+    kidApprovals: [],
+  }));
   // What `Library.svelte` does with a toast: shows it. Detail's episode actions report through it.
   let toast = $state('');
   let toastAction = $state<{ label: string; run: () => void }>();
@@ -59,9 +67,6 @@
     toast = message;
     toastAction = action;
   });
-  // Production's library service schedules download maintenance; this in-process fixture drives the same query.
-  const downloadPoll = setInterval(() => void library.model.refreshDownloads(), 300);
-  onDestroy(() => clearInterval(downloadPoll));
   const noop = () => {};
   // The season the address names, as `App.svelte` hands it down.
   let address = $state.raw<TitleSeason>();
@@ -154,6 +159,7 @@
           onepisode={seen}
           onseason={seenSeason}
           model={library.model}
+          {jobs}
         />
       {/if}
     {/snippet}

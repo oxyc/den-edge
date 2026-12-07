@@ -1,5 +1,6 @@
 import { AddonActivityService } from './addonActivity';
 import type { ContentServiceClientPort } from './contentServiceClient';
+import { HearthJobsStore } from './hearthJobs.svelte';
 import type { LibraryModel, LibraryModelLease } from './libraryModel.svelte';
 import type { ConnectionsView } from './libraryServiceProtocol';
 import type { TitleRef } from './libraryServiceProtocol';
@@ -28,6 +29,7 @@ export class HouseholdSession {
   readonly services: SessionServices;
   readonly policy: ProfilePolicy | null;
   readonly addonActivity = new AddonActivityService();
+  readonly hearthJobs = new HearthJobsStore();
   readonly #model: LibraryModel | null;
   #closed = false;
   #foregroundReady = false;
@@ -142,7 +144,7 @@ export class HouseholdSession {
   }
 
   get updateRequired(): boolean {
-    return libraryUpdateRequired(this.#model);
+    return libraryUpdateRequired(this.#model) || this.hearthJobs.updateRequired;
   }
 
   configureServices(): void {
@@ -161,6 +163,7 @@ export class HouseholdSession {
     if (this.#closed) return;
     this.#closed = true;
     this.addonActivity.close();
+    this.hearthJobs.close();
     this.services.stop();
     this.#model?.close();
     this.closeWorkerServices();

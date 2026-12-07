@@ -116,6 +116,7 @@ describe('findScout', () => {
       base: '/den/sealed-cfg',
       playback: '/den/sealed-cfg/playback',
       read: '/den/sealed-cfg/read',
+      jobs: '/den/sealed-cfg/jobs',
       activity: '/den/sealed-cfg/activity',
     });
     expect(asked.map(([url]) => url)).toEqual([
@@ -145,6 +146,7 @@ describe('findScout', () => {
         install: install.replace('/manifest.json', ''),
         base: '/den/sealed-cfg',
         read: '/den/sealed-cfg/read',
+        jobs: '/den/sealed-cfg/jobs',
       });
     }
   });
@@ -184,6 +186,7 @@ describe('findScout', () => {
       install: install.replace('/manifest.json', ''),
       base: '/den/sealed-cfg',
       read: '/den/sealed-cfg/read',
+      jobs: '/den/sealed-cfg/jobs',
     });
   });
 

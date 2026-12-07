@@ -678,20 +678,109 @@ test('season requests cannot overwrite a newer selection and retained detail and
   }
 });
 
-test('episode Sources target the selected episode and downloads never requeue while polling', async () => {
+test('episode Sources target the selected episode and downloads submit one durable Hearth job', async () => {
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     await setup(page);
-    const downloadRequests = [];
-    await page.route('**/scout/p/download*', (r) => {
-      downloadRequests.push(new URL(r.request().url()).search);
-      return r.fulfill({ status: 202, json: { progress: 0.3 } });
+    const commands = [];
+    let started = false;
+    const ad = {
+      version: 1,
+      targetResolution: 1,
+      minimumClientGeneration: 1,
+      cutoverId: 'cut_dp_1',
+      phase: 'active',
+    };
+    await page.route('**/den/config/jobs**', (route) => {
+      const req = route.request();
+      const pathname = new URL(req.url()).pathname;
+      if (req.method() === 'GET' && pathname === '/den/config/jobs') {
+        return route.fulfill({
+          json: {
+            denJobs: ad,
+            records: started
+              ? {
+                  requests: [
+                    {
+                      requestId: 'req_1',
+                      kind: 'episode',
+                      target: { kind: 'episode', ref: 'target_9_2_1' },
+                      status: 'active',
+                      requestedAt: 1_700_000_000_000,
+                    },
+                  ],
+                  references: [
+                    { referenceId: 'ref_1', requestId: 'req_1', jobId: 'job_1', status: 'active' },
+                  ],
+                  jobs: [
+                    {
+                      jobId: 'job_1',
+                      target: { kind: 'episode', ref: 'target_9_2_1' },
+                      state: 'active',
+                      attempt: 1,
+                      progress: { completedBytes: 300 * 1024 ** 2, totalBytes: 1000 * 1024 ** 2 },
+                      actions: ['cancel'],
+                      createdAt: 1_700_000_000_000,
+                      updatedAt: 1_700_000_000_000,
+                    },
+                  ],
+                }
+              : { requests: [], references: [], jobs: [] },
+            targets: started
+              ? [
+                  {
+                    target: { kind: 'episode', ref: 'target_9_2_1' },
+                    content: { namespace: 'tmdb', type: 'tv', id: '9' },
+                    video: {
+                      content: { namespace: 'tmdb', type: 'tv', id: '9' },
+                      id: 'episode:2:1',
+                    },
+                    name: 'The Series',
+                    season: 2,
+                    episode: 1,
+                  },
+                ]
+              : [],
+          },
+        });
+      }
+      if (req.method() === 'POST' && pathname === '/den/config/jobs/targets/resolve') {
+        const target = { kind: 'episode', ref: 'target_9_2_1' };
+        return route.fulfill({
+          json: {
+            target,
+            descriptor: {
+              target,
+              content: { namespace: 'tmdb', type: 'tv', id: '9' },
+              video: { content: { namespace: 'tmdb', type: 'tv', id: '9' }, id: 'episode:2:1' },
+              name: 'The Series',
+              season: 2,
+              episode: 1,
+            },
+          },
+        });
+      }
+      if (req.method() === 'POST' && pathname === '/den/config/jobs') {
+        const body = JSON.parse(req.postData());
+        commands.push(body);
+        started = true;
+        return route.fulfill({
+          json: {
+            commandId: body.commandId,
+            denJobs: ad,
+            requestId: 'req_1',
+            referenceIds: ['ref_1'],
+            jobIds: ['job_1'],
+          },
+        });
+      }
+      return route.fulfill({ status: 404, json: { error: 'not_found' } });
     });
-    await page.addInitScript(() => history.replaceState(null, '', '/tv/9'));
-    await page.goto(`${E2E_ORIGIN}/test/detail-parity.html`);
+    await page.addInitScript(() => history.replaceState(null, '', '/tv/9?jobs=1'));
+    await page.goto(`${E2E_ORIGIN}/test/detail-parity.html?jobs=1`);
     const active = page.locator('[data-active="true"]');
     await active.getByRole('tab', { name: 'Season 2', exact: true }).click();
     const row = active.locator('.episode').first();
@@ -711,28 +800,14 @@ test('episode Sources target the selected episode and downloads never requeue wh
       episode: 1,
       filename: 'Episode.1080p.WEB.mkv',
     });
-    // The direct menu action resolves afresh and chooses the release that needs fetching.
-    await page.route('**/scout/config/stream/**', (r) =>
-      r.fulfill({
-        json: {
-          streams: [
-            {
-              title: 'Episode.4K.mkv',
-              url: 'http://scout.internal/p/download',
-              behaviorHints: { filename: 'Episode.4K.mkv' },
-              attributes: { cached: false, resolution: '2160p', seeders: 10 },
-            },
-          ],
-        },
-      }),
-    );
     await row.getByRole('button', { name: 'Options for episode 1', exact: true }).click();
     await row.getByRole('menuitem', { name: 'Download', exact: true }).click();
     await expect(active.getByText('Downloading 30%', { exact: true })).toBeVisible();
-    await expect.poll(() => downloadRequests.length, { timeout: 8000 }).toBeGreaterThan(1);
-    // The one add is a prefetch: nobody is waiting on a download, so it can't spend the adds kept for Play.
-    expect(downloadRequests.filter((q) => q === '?prefetch=1')).toHaveLength(1);
-    expect(downloadRequests.slice(1).every((q) => q === '?probe=1')).toBe(true);
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toMatchObject({
+      type: 'start',
+      arguments: { kind: 'episode', target: { kind: 'episode', ref: 'target_9_2_1' } },
+    });
   } finally {
     await browser.close();
   }

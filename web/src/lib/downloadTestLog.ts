@@ -2,7 +2,7 @@
 // `write` merges as the real log does on a conflict; `writeAt` is exact and refuses a stale base, as den-edge does.
 
 import type { BrowserClock } from './clock';
-import { releaseIdentity } from './downloadRows';
+import { releaseIdentity } from './titleSources';
 import type { LibraryLog } from './log';
 import type { TitleSource } from './titleSources';
 import { syncPolicy } from './syncCore';

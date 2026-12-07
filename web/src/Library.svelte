@@ -6,7 +6,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import Billboard from './components/Billboard.svelte';
   import DownloadPosterCard from './components/DownloadPosterCard.svelte';
-  import { viewHeadline } from './lib/downloadStatus';
+  import { jobHeadline } from './lib/downloadStatus';
   import PendingPosterRow from './components/PendingPosterRow.svelte';
   import PosterCard from './components/PosterCard.svelte';
   import WindowedPosterRow from './components/WindowedPosterRow.svelte';
@@ -141,7 +141,7 @@
   import type { ContentNewEpisodes } from './lib/contentServiceProtocol';
   import { airingStore } from './lib/airing.svelte';
   import { recheckEpisode } from './lib/seasonDownloads.svelte';
-  import { AddonReadClient, type ProjectionContext } from './lib/addonContent';
+  import { AddonReadClient, addonContentHref, type ProjectionContext } from './lib/addonContent';
   import {
     HearthActivityClient,
     isPersistentActivityProfile,
@@ -475,6 +475,11 @@
   const activityProfileId = $derived(
     isPersistentActivityProfile(session.identity) ? session.identity.id : null,
   );
+  const hearthJobs = $derived(session.administersHousehold ? session.household.hearthJobs : null);
+  $effect(() => {
+    const base = hearthJobs && scout?.jobs ? scout.jobs : null;
+    session.household.hearthJobs.configure(base, base ? () => addonProjectionContext : null);
+  });
   $effect(() => {
     const service = addonActivity;
     const profileId = activityProfileId;
@@ -626,12 +631,13 @@
   const serviceFailed = $derived(
     !!model && model.connection === 'failed' && (!overview || !policyReady),
   );
-  const updateRequired = $derived(libraryUpdateRequired(model));
+  const updateRequired = $derived(
+    libraryUpdateRequired(model) || session.household.hearthJobs.updateRequired,
+  );
 
   let historyLease = $state.raw<LibraryModelLease<HistoryView>>();
   let watchlistLease = $state.raw<LibraryModelLease<WatchlistView>>();
   let titleLease = $state.raw<LibraryModelLease<TitleView>>();
-  let downloadsLease = $state.raw<ReturnType<NonNullable<typeof model>['downloads']>>();
 
   const page = $derived(route.page === 'title' ? { type: route.type, id: route.id } : null);
   $effect(() => {
@@ -686,17 +692,12 @@
   }
   $effect(() => {
     const downloadsPage = route.page === 'downloads' && !__DEN_TV_LEGACY_JS_CORE__;
-    if (!downloadsModel || (route.page !== 'library' && !downloadsPage)) return;
+    if (!hearthJobs || !scout?.jobs || (route.page !== 'library' && !downloadsPage)) return;
     if (import.meta.env.DEN_E2E) {
       const key = 'den.test.downloadsSelectionAttempts';
       sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key) ?? 0) + 1));
     }
-    const lease = downloadsModel.downloads();
-    downloadsLease = lease;
-    return () => {
-      lease.release();
-      if (downloadsLease === lease) downloadsLease = undefined;
-    };
+    return hearthJobs.observe();
   });
 
   type Target = {
@@ -1305,20 +1306,18 @@
   });
   // Fed to the "Play on TV" tracker on every pull, so it can notice a fresh position without a poll of its own.
   $effect(() => playOnTv.observe(continueEntries));
-  // Queue retention is den-core's policy: a ready item stays here until the queue prunes it.
+  // Durable downloads live on Hearth (hearth-jobs-v1); Home renders active/queued/wanted + recently completed jobs.
   const downloading = $derived.by(() => {
-    const items = downloadsLease?.snapshot.value?.items ?? [];
+    const items = hearthJobs?.items ?? [];
     return [
       ...items.filter(
-        ({ status }) =>
-          status.phase !== 'trouble' &&
-          (status.state === 'starting' || status.state === 'fetching'),
+        ({ state }) => state === 'active' || state === 'queued' || state === 'wanted',
       ),
-      ...items.filter(({ status }) => status.state === 'ready'),
+      ...items.filter(({ state }) => state === 'completed'),
     ];
   });
   const downloadsHeading = $derived(
-    downloading.some(({ status }) => status.state !== 'ready') ? 'Downloading' : 'Downloads',
+    downloading.some(({ state }) => state !== 'completed') ? 'Downloading' : 'Downloads',
   );
   const liveSeconds = (entry: ContinueEntry) => {
     const sighting = sighted.get(titleKey(entry.title));
@@ -3508,6 +3507,11 @@
       This library was updated by a newer version of Den. Update Den on this device, then open it
       again.
     </p>
+    {#if !__DEN_TV__}
+      <button type="button" class="retry" onclick={() => location.reload()}>
+        {i18n.phrase('Reload')}
+      </button>
+    {/if}
   </section>
 {:else if model && (!overview || !policyReady) && !serviceFailed}
   <!-- No spinner: a first read from den-edge draws its progress on the navigation bar, and any other open is too
@@ -3536,6 +3540,7 @@
     addonState={model?.settings.value?.addonState}
     {addonActivity}
     {activityProfileId}
+    jobs={hearthJobs}
     {active}
   />
 {:else if route.page === 'addon'}
@@ -3576,6 +3581,7 @@
     {failure}
     {notice}
     model={downloadsModel}
+    jobs={hearthJobs}
     onwatchlist={(title, on) => fromPage(toggleWatchlist(title, on))}
     following={updates?.following(followKey(page.type, page.id))}
     onfollow={updates && !__DEN_TV__
@@ -3662,10 +3668,10 @@
   {#if __DEN_TV_LEGACY_JS_CORE__ && !DownloadsScreen.current}
     <ScreenLoading screen={DownloadsScreen} />
   {:else if __DEN_TV_LEGACY_JS_CORE__}
-    <DownloadsScreen.current model={downloadsModel ?? undefined} {active} />
+    <DownloadsScreen.current jobs={hearthJobs ?? undefined} {active} />
   {:else if !session.administersHousehold}
     <p class="note">Downloads are managed by the Owner.</p>
-  {:else if !downloadsModel}
+  {:else if !downloadsModel && !scout?.jobs}
     <p class="note">
       Downloads live in your library, which this browser can’t keep. <a href="/settings"
         >Link a TV</a
@@ -3674,7 +3680,7 @@
   {:else if !DownloadsScreen.current}
     <ScreenLoading screen={DownloadsScreen} />
   {:else}
-    <DownloadsScreen.current model={downloadsModel} {active} />
+    <DownloadsScreen.current jobs={hearthJobs ?? undefined} {active} />
   {/if}
 {:else if route.page === 'watchlist'}
   {#if !model && !profileActivity}
@@ -3815,32 +3821,51 @@
         heading={downloadsHeading}
         aside={__DEN_TV__ ? undefined : { label: 'All downloads', href: '/downloads' }}
         items={downloading}
-        itemKey={(download) => download.content}
+        itemKey={(download) => download.key}
         itemHref={(download) =>
-          titleHref({
-            type: download.title.type,
-            id: download.title.id,
-            title: download.name,
-          })}
+          download.tmdbTitle
+            ? titleHref({
+                type: download.tmdbTitle.type,
+                id: download.tmdbTitle.id,
+                title: download.name,
+                ...(download.season !== undefined ? { season: download.season } : {}),
+              })
+            : download.content
+              ? addonContentHref(download.content, download.descriptor?.video)
+              : '/downloads'}
         itemLabel={(download) => download.name}
         landscape
       >
         {#snippet children(download, onscreen)}
           {@const title = {
-            type: download.title.type,
-            id: download.title.id,
+            type: download.tmdbTitle?.type ?? (download.target.kind === 'film' ? 'movie' : 'tv'),
+            id: download.tmdbTitle?.id ?? 0,
             title: download.name,
-            posterPath: download.posterPath,
+            ...(download.poster?.startsWith('/')
+              ? { posterPath: download.poster }
+              : download.poster
+                ? { posterUrl: download.poster }
+                : {}),
           }}
+          {@const href = download.tmdbTitle
+            ? titleHref({
+                type: download.tmdbTitle.type,
+                id: download.tmdbTitle.id,
+                title: download.name,
+                ...(download.season !== undefined ? { season: download.season } : {}),
+              })
+            : download.content
+              ? addonContentHref(download.content, download.descriptor?.video)
+              : undefined}
           <DownloadPosterCard
             {download}
             {title}
-            badge={download.status.fraction !== undefined
-              ? `${Math.floor(Math.min(download.status.fraction, 1) * 100)}%`
+            badge={download.fraction !== undefined && download.state === 'active'
+              ? `${Math.floor(Math.min(download.fraction, 1) * 100)}%`
               : undefined}
-            caption={viewHeadline(download)}
-            progress={download.status.fraction}
-            href={titleHref(title)}
+            caption={jobHeadline(download)}
+            progress={download.fraction}
+            {href}
             {onscreen}
           />
         {/snippet}

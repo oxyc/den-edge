@@ -935,17 +935,20 @@ fn guest_overlay_body(
         crate::handler::den_activity_route(path),
         Some("/den/:config/activity/settings" | "/den/:config/activity/events")
     );
-    let projection = if crate::handler::den_read_route(path).is_some() || activity_overlay_route {
-        let (projection, operation) = read_projection_body(body)?;
-        request.insert("body".into(), operation);
-        Some(projection)
-    } else {
-        if !body.is_empty() {
-            let original: serde_json::Value = serde_json::from_slice(body).ok()?;
-            request.insert("body".into(), original);
-        }
-        None
-    };
+    let jobs_resolve_route =
+        crate::handler::den_jobs_route(path) == Some("/den/:config/jobs/targets/resolve");
+    let projection =
+        if crate::handler::den_read_route(path).is_some() || activity_overlay_route || jobs_resolve_route {
+            let (projection, operation) = read_projection_body(body)?;
+            request.insert("body".into(), operation);
+            Some(projection)
+        } else {
+            if !body.is_empty() {
+                let original: serde_json::Value = serde_json::from_slice(body).ok()?;
+                request.insert("body".into(), original);
+            }
+            None
+        };
     let mut envelope = serde_json::Map::from_iter([
         ("host".into(), serde_json::Value::Object(host)),
         ("request".into(), serde_json::Value::Object(request)),
@@ -978,7 +981,10 @@ fn read_projection_body(body: &[u8]) -> Option<(serde_json::Value, serde_json::V
 fn member_read_overlay_body(method: &Method, path: &str, body: &[u8]) -> Option<Bytes> {
     let rest = path.strip_prefix("/den/")?;
     let (personal, operation) = rest.split_once('/')?;
-    if personal.is_empty() || personal.contains('/') || !operation.starts_with("read/") {
+    if personal.is_empty()
+        || personal.contains('/')
+        || !(operation.starts_with("read/") || operation == "jobs/targets/resolve")
+    {
         return None;
     }
     let (projection, operation_body) = read_projection_body(body)?;
@@ -1135,6 +1141,15 @@ async fn relay_with(
     let activity_overlay =
         matches!(activity_route, Some("/den/:config/activity/settings" | "/den/:config/activity/events"));
     let activity = activity_probe || activity_overlay;
+    let jobs_route = crate::handler::den_jobs_route(req.uri().path());
+    let jobs = jobs_route.is_some();
+    let jobs_resolve = jobs_route == Some("/den/:config/jobs/targets/resolve");
+    let legacy_wanted = req
+        .uri()
+        .path()
+        .strip_prefix("/den/")
+        .and_then(|rest| rest.strip_suffix("/wanted"))
+        .is_some_and(|cfg| !cfg.is_empty() && !cfg.contains('/'));
     let playback_probe = playback_route == Some("/den/:config/playback/capabilities");
     let playback_start = playback_route == Some("/den/:config/playback/sessions") && method == Method::POST;
     let playback_replace = playback_route == Some("/den/:config/playback/sessions/:id/:action")
@@ -1147,6 +1162,7 @@ async fn relay_with(
         "x-den-library-wire",
         "x-den-client",
         "x-den-client-version",
+        "x-den-client-generation",
         "x-den-interface-locale",
     ]
     .into_iter()
@@ -1239,7 +1255,35 @@ async fn relay_with(
             return json(StatusCode::NOT_FOUND, "not_found");
         }
     }
-    let playback_owner = (playback || read_resource || activity).then(|| {
+    if let Some(route) = jobs_route {
+        let valid_method = match route {
+            "/den/:config/jobs" => matches!(method, Method::GET | Method::HEAD | Method::POST),
+            "/den/:config/jobs/targets/resolve" => method == Method::POST,
+            _ => matches!(method, Method::GET | Method::HEAD),
+        };
+        if !valid_method {
+            return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
+        }
+        // A guest without their own personal Den install may not read or mutate the host's download jobs.
+        if grant.as_ref().is_some_and(|guest| guest.segment.is_none()) {
+            return json(StatusCode::FORBIDDEN, "jobs_personal_install_required");
+        }
+        let gate_route =
+            if jobs_resolve { crate::JobsGateRoute::TargetResolve } else { crate::JobsGateRoute::Jobs };
+        if let Some(gated) =
+            crate::jobs_gate_response(state, req.headers(), gate_route, method == Method::POST)
+        {
+            return gated;
+        }
+    }
+    if (legacy_wanted && method == Method::POST) || cancel {
+        if let Some(gated) =
+            crate::jobs_gate_response(state, req.headers(), crate::JobsGateRoute::LegacyQueue, true)
+        {
+            return gated;
+        }
+    }
+    let playback_owner = (playback || read_resource || activity || jobs).then(|| {
         grant.as_ref().map_or_else(
             || {
                 member_claim(&req)
@@ -1393,7 +1437,7 @@ async fn relay_with(
     if regrant && !public_session {
         return json(StatusCode::NOT_FOUND, "not_found");
     }
-    if (playback || playback_probe || read_resource || activity || subtitle_resync.is_some())
+    if (playback || playback_probe || read_resource || activity || jobs || subtitle_resync.is_some())
         && state.remux_edge_secret.is_none()
     {
         return json(StatusCode::NOT_FOUND, "not_found");
@@ -1416,13 +1460,14 @@ async fn relay_with(
         || playback_probe
         || read_resource
         || activity
+        || jobs
         || subtitle_resync.is_some()
         || guest_configure
         || grant.as_ref().is_some_and(|g| g.scrub || g.manifest);
     let conditions: Vec<_> = [header::IF_NONE_MATCH, header::IF_MODIFIED_SINCE, header::ACCEPT_ENCODING]
         .into_iter()
         .filter(|name| {
-            !(playback || playback_probe || read_resource || activity || subtitle_resync.is_some())
+            !(playback || playback_probe || read_resource || activity || jobs || subtitle_resync.is_some())
                 || *name == header::ACCEPT_ENCODING
         })
         .filter(|name| !(identity && *name == header::ACCEPT_ENCODING))
@@ -1649,7 +1694,7 @@ async fn relay_with(
     // What den-remux is asked: for a grant, whether the named session is live — its signed playlist, which only the
     // session's holder can name, and which counts as the session being used.
     let overlay = grant.as_ref().is_some_and(|guest| guest.overlay);
-    let member_read_overlay = read_resource && grant.is_none();
+    let member_read_overlay = (read_resource || jobs_resolve) && grant.is_none();
     let member_activity = activity_overlay && grant.is_none();
     let (method, target, body) = if overlay {
         let Some(body) = grant
@@ -1753,6 +1798,7 @@ async fn relay_with(
             || playback_probe
             || read_resource
             || activity
+            || jobs
             || subtitle_resync.is_some()
             || grant.as_ref().is_some_and(|guest| guest.remux() || guest.overlay)
     }) {
@@ -1898,7 +1944,7 @@ async fn relay_with(
                 rid.to_owned(),
                 upstream,
             ),
-            public_session || playback || guest_configure || playground || speed,
+            public_session || playback || jobs || guest_configure || playground || speed,
             member_only || grant.is_some(),
             playback || guest_configure,
             None,
@@ -2029,7 +2075,7 @@ async fn relay_with(
     let mut resp = answer_response(
         &parts,
         collected_body(bytes, charge),
-        public_session || playback || guest_configure || playground || speed,
+        public_session || playback || jobs || guest_configure || playground || speed,
         member_only || grant.is_some(),
         playback || guest_configure,
         scope,
@@ -3400,6 +3446,213 @@ mod tests {
             &serde_json::to_vec(&matching_event).unwrap(),
         )
         .is_err());
+
+        // Hearth jobs target resolution promotes projectionContext for both member and guest overlays.
+        let resolve = json!({
+            "projectionContext": projection,
+            "request": {
+                "kind": "film",
+                "content": { "namespace": "tmdb", "type": "movie", "id": "42" },
+                "video": { "content": { "namespace": "tmdb", "type": "movie", "id": "42" }, "id": "movie" }
+            }
+        });
+        let member_jobs = super::member_read_overlay_body(
+            &Method::POST,
+            "/den/sealed-config/jobs/targets/resolve",
+            &serde_json::to_vec(&resolve).unwrap(),
+        )
+        .unwrap();
+        let member_jobs: serde_json::Value = serde_json::from_slice(&member_jobs).unwrap();
+        assert_eq!(member_jobs["personal"], "sealed-config");
+        assert_eq!(
+            member_jobs.pointer("/request/path").and_then(|v| v.as_str()),
+            Some("/jobs/targets/resolve"),
+        );
+        assert_eq!(member_jobs.pointer("/request/body/kind"), Some(&json!("film")));
+
+        let guest = super::Guest {
+            gid: "0123abcd".into(),
+            segment: Some("guest-cfg".into()),
+            installs: std::collections::BTreeMap::new(),
+            scrub: true,
+            manifest: false,
+            personal_den: true,
+            overlay: true,
+            configure: false,
+        };
+        let guest_jobs = super::guest_overlay_body(
+            &guest,
+            &Method::POST,
+            "/den/~0123abcd/jobs/targets/resolve",
+            None,
+            &serde_json::to_vec(&resolve).unwrap(),
+        )
+        .unwrap();
+        let guest_jobs: serde_json::Value = serde_json::from_slice(&guest_jobs).unwrap();
+        assert_eq!(
+            guest_jobs.pointer("/request/path").and_then(|v| v.as_str()),
+            Some("/jobs/targets/resolve"),
+        );
+        assert_eq!(guest_jobs.pointer("/projectionContext/interfaceLocale"), Some(&json!("es-UY")));
+    }
+
+    #[tokio::test]
+    async fn jobs_cutover_gate_enforces_stale_reload_freezing_and_retired_legacy_queue() {
+        let dir = std::env::temp_dir().join(format!("den-edge-jobs-gate-{}", std::process::id()));
+        let mut state = crate::AppState::new(crate::store::Store::open(&dir, 1 << 20).unwrap(), None, false);
+        state.jobs_phase = crate::JobsPhase::Active;
+        state.jobs_min_client_generation = 1;
+
+        let empty = axum::http::HeaderMap::new();
+        let stale_web =
+            crate::jobs_gate_response(&state, &empty, crate::JobsGateRoute::LibraryBatch, true).unwrap();
+        assert_eq!(stale_web.status(), StatusCode::UPGRADE_REQUIRED);
+        let bytes = axum::body::to_bytes(stale_web.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], "client_reload_required");
+        assert_eq!(body["reload"], true);
+        assert_eq!(body["minimumClientGeneration"], 1);
+
+        let mut native_old = axum::http::HeaderMap::new();
+        native_old.insert("x-den-client", "native".parse().unwrap());
+        let stale_native =
+            crate::jobs_gate_response(&state, &native_old, crate::JobsGateRoute::Jobs, true).unwrap();
+        assert_eq!(stale_native.status(), StatusCode::UPGRADE_REQUIRED);
+        let bytes = axum::body::to_bytes(stale_native.into_body(), 4096).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["error"], "client_update_required");
+        assert!(body.get("reload").is_none());
+
+        let mut fresh_web = axum::http::HeaderMap::new();
+        fresh_web.insert("x-den-client", "web".parse().unwrap());
+        fresh_web.insert("x-den-client-generation", "1".parse().unwrap());
+        assert!(crate::jobs_gate_response(&state, &fresh_web, crate::JobsGateRoute::Jobs, true).is_none());
+        assert!(
+            crate::jobs_gate_response(&state, &fresh_web, crate::JobsGateRoute::LibraryBatch, true).is_none()
+        );
+        let retired =
+            crate::jobs_gate_response(&state, &fresh_web, crate::JobsGateRoute::LegacyQueue, true).unwrap();
+        assert_eq!(retired.status(), StatusCode::GONE);
+
+        state.jobs_phase = crate::JobsPhase::Freezing;
+        let freezing =
+            crate::jobs_gate_response(&state, &fresh_web, crate::JobsGateRoute::Jobs, true).unwrap();
+        assert_eq!(freezing.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(crate::jobs_gate_response(&state, &fresh_web, crate::JobsGateRoute::Jobs, false).is_none());
+    }
+
+    #[tokio::test]
+    async fn host_only_guest_and_unauthenticated_web_cannot_reach_jobs() {
+        use crate::handler::tests::body_json;
+        use sha2::{Digest, Sha256};
+
+        let (tx, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = upstream.local_addr().unwrap();
+        let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+            let tx = tx.clone();
+            async move {
+                let method = req.method().clone();
+                let path = req.uri().path().to_owned();
+                let headers = req.headers().clone();
+                let body = axum::body::to_bytes(req.into_body(), 16 * 1024).await.unwrap();
+                let _ = tx.send((method, path, headers, body));
+                let mut response = Response::new(Body::from(
+                    json!({
+                        "denJobs": { "version": 1, "phase": "active", "cutoverId": "cut_1", "minimumClientGeneration": 1 },
+                        "records": { "requests": [], "references": [], "jobs": [] },
+                        "targets": []
+                    })
+                    .to_string(),
+                ));
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::CONTENT_TYPE, "application/json".parse().unwrap());
+                response
+            }
+        });
+        tokio::spawn(async move { axum::serve(upstream, app).await.unwrap() });
+
+        let mut h = Harness::new();
+        let state = Arc::get_mut(&mut h.state).unwrap();
+        state.relays = crate::parse_relays(&format!("/den=http://{addr}"));
+        state.remux_edge_secret = Some("edge-secret".into());
+        state.den_playback_enabled = true;
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.example");
+        let claim = registered_library(&h).await;
+        let state = Arc::get_mut(&mut h.state).unwrap();
+        state.new_libraries = crate::library::NewLibraries::Members;
+        state.jobs_phase = crate::JobsPhase::Active;
+        state.jobs_min_client_generation = 1;
+
+        // Public unauthenticated callers must get 404 (not 426 cutover disclosure).
+        let unauth_post =
+            h.send("POST", "/den/sealed-config/jobs", Some("{}".into()), &[("host", "d.example")]).await;
+        assert_eq!(unauth_post.status(), StatusCode::NOT_FOUND);
+        let unauth_get = h.send("GET", "/den/sealed-config/jobs", None, &[("host", "d.example")]).await;
+        assert_eq!(unauth_get.status(), StatusCode::NOT_FOUND);
+        assert!(received.try_recv().is_err());
+
+        // Host-only guest (shares host den install, has no personal den_install) gets 403 on GET & POST.
+        let made = h
+            .send(
+                "POST",
+                &format!("/lib/{LIB}/grants"),
+                Some(
+                    json!({"name":"HostOnly", "addons":["den"], "installs":{"den":"D".repeat(64)}})
+                        .to_string(),
+                ),
+                &[("x-den-library-member", &claim)],
+            )
+            .await;
+        assert_eq!(made.status(), StatusCode::CREATED);
+        let made = body_json(made).await;
+        let gid = made["gid"].as_str().unwrap();
+        let secret = "b".repeat(43);
+        let hash = crate::oauth::b64url(&Sha256::digest(secret.as_bytes()));
+        let redeemed = h
+            .send(
+                "POST",
+                "/grant/redeem",
+                Some(json!({"code":made["code"],"secretHash":hash}).to_string()),
+                &[],
+            )
+            .await;
+        assert_eq!(redeemed.status(), StatusCode::OK);
+        let guest_claim = format!("{gid}:{secret}");
+        let guest_headers =
+            [("host", "d.example"), ("x-den-grant", guest_claim.as_str()), ("x-den-client-generation", "1")];
+        for (method, path, body) in [
+            ("GET", format!("/den/~{gid}/jobs"), None),
+            ("POST", format!("/den/~{gid}/jobs"), Some("{}".into())),
+            ("POST", format!("/den/~{gid}/jobs/targets/resolve"), Some("{}".into())),
+        ] {
+            let res = h.send(method, &path, body, &guest_headers).await;
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{method} {path}");
+            assert_eq!(body_json(res).await["error"], "jobs_personal_install_required");
+        }
+        assert!(received.try_recv().is_err());
+
+        // Attach a personal Den install to the guest -> GET & POST /den/~<gid>/jobs succeed.
+        let install_headers = [
+            ("host", "d.example"),
+            ("x-den-grant", guest_claim.as_str()),
+            ("content-type", "application/json"),
+        ];
+        let installed = h
+            .send(
+                "PUT",
+                &format!("/den/~{gid}/config"),
+                Some(json!({"install": "P".repeat(64)}).to_string()),
+                &install_headers,
+            )
+            .await;
+        assert_eq!(installed.status(), StatusCode::NO_CONTENT);
+        let ok_get = h.send("GET", &format!("/den/~{gid}/jobs"), None, &guest_headers).await;
+        assert_eq!(ok_get.status(), StatusCode::OK);
+        let (_, path, headers, _) = received.recv().await.unwrap();
+        assert_eq!(path, "/den/_guest");
+        assert_eq!(headers["x-den-owner"], format!("grant:{gid}"));
     }
 
     #[test]

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { LibraryModel } from '../lib/libraryModel.svelte';
+  import type { HearthJobsStore } from '../lib/hearthJobs.svelte';
   import { i18n } from '../lib/i18n.svelte';
 
   // Keep the lazy screen's production contract aligned with DownloadsPage. These values are intentionally unused:
-  // reduced Tizen is a viewer-only handoff and must not acquire or mutate the household download model.
-  let { model: _model, active: _active = true }: { model?: LibraryModel; active?: boolean } =
+  // reduced Tizen is a viewer-only handoff and must not acquire or mutate the household downloads store.
+  let { jobs: _jobs, active: _active = true }: { jobs?: HearthJobsStore; active?: boolean } =
     $props();
 </script>
 

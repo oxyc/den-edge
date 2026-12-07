@@ -1,9 +1,22 @@
 import { DEN, type Addon } from './scout';
-import { releaseIdentity } from './downloadRows';
 import { relayFetch } from './relayFetch';
 import { within, type Routes } from './routes';
 import { retryAfterMs } from './retryAfter';
 import { EARLY_ANSWER_HEADER, parseAnswer, type SourceAnswer } from './sourceAnswer';
+
+/** What makes a release this release across resolves: info-hash path segment, filename, or URL. */
+export function releaseIdentity(url: string, filename?: string): string {
+  let segments: string[] = [];
+  try {
+    segments = new URL(url, 'https://den.invalid').pathname.split('/');
+  } catch {
+    // Not a URL: only the file name or the text itself can name it.
+  }
+  const hash = segments.find((s) => s.length === 40 && /^[0-9a-f]+$/i.test(s));
+  if (hash) return hash.toLowerCase();
+  if (filename) return filename.toLowerCase();
+  return url;
+}
 
 export interface TitleSource {
   filename: string;

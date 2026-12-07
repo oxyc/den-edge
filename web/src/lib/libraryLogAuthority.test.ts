@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { blankTitle } from './actions';
 import { ContentAuthority, type ContentReader } from './contentAuthority';
 import { openClockStore, type ClockStore } from './clockStore';
-import { DownloadCoordinator } from './downloadCoordinator';
+import type { SourceLookupPort } from './downloadServiceRuntime';
 import { source } from './downloadTestLog';
 import { LibraryLogAuthority } from './libraryLogAuthority';
 import { LibraryServiceAuthorityError } from './libraryServiceCore';
@@ -111,10 +111,8 @@ function authority(
   tmdbFetchImpl?: typeof fetch,
   extra: { libraryKey?: string; vault?: Vault } = {},
 ) {
-  const downloads = new DownloadCoordinator(log, clock, {
-    prepare: async () => ({ state: 'preparing', progress: 0 }),
-    cancel: async () => true,
-    resolve: async () => ({
+  const sources: SourceLookupPort = {
+    sourcesForTitle: async () => ({
       sources: [
         {
           identity: 'release-one',
@@ -140,8 +138,7 @@ function authority(
         },
       ],
     }),
-    ticket: (url) => (url.startsWith('/scout/') ? url : null),
-  });
+  };
   const content = tmdbFetchImpl
     ? new ContentAuthority(
         {
@@ -152,7 +149,7 @@ function authority(
         { tmdbFetch: tmdbFetchImpl },
       )
     : missingContent;
-  return new LibraryLogAuthority(log, clock, { mode, downloads, content, fetchImpl, ...extra });
+  return new LibraryLogAuthority(log, clock, { mode, sources, content, fetchImpl, ...extra });
 }
 
 async function pinDeliveryServer() {
@@ -2088,7 +2085,7 @@ describe('LibraryLogAuthority', () => {
     });
   });
 
-  it('keeps raw download rows out of overview projection while downloads retain their own authority', async () => {
+  it('keeps raw download rows out of overview projection', async () => {
     const { log, authority } = await localAuthority();
     const storedRows = vi.spyOn(log, 'storedRows');
 
@@ -2096,11 +2093,6 @@ describe('LibraryLogAuthority', () => {
       kind: 'overview',
     });
     expect(storedRows).not.toHaveBeenCalled();
-
-    await expect(authority.select({ kind: 'downloads' })).resolves.toMatchObject({
-      kind: 'downloads',
-    });
-    expect(storedRows).toHaveBeenCalledTimes(1);
     authority.close();
   });
 
@@ -2862,13 +2854,8 @@ describe('LibraryLogAuthority', () => {
     expect(JSON.stringify(result)).not.toContain('libraryKey');
   });
 
-  it('owns download enqueue, alternate, projection, and removal without exposing tickets', async () => {
+  it('projects playback sources without exposing tickets or raw attributes', async () => {
     const { authority } = await localAuthority();
-    await expect(authority.select({ kind: 'downloads' })).resolves.toEqual({
-      kind: 'downloads',
-      items: [],
-    });
-
     const title = {
       target: movie,
       name: 'Seven',
@@ -2876,48 +2863,6 @@ describe('LibraryLogAuthority', () => {
       posterPath: '/seven.jpg',
       originalLanguage: 'en',
     };
-    const release = {
-      identity: 'release-one',
-      label: 'Release One',
-      url: '/scout/p/secret-one',
-      sizeBytes: 7_000,
-      cached: true,
-    };
-    await expect(
-      authority.command(
-        { kind: 'download.enqueue', title, release, candidates: 2 },
-        'download-enqueue',
-      ),
-    ).resolves.toMatchObject({
-      outcome: 'applied',
-      affected: [{ kind: 'downloads' }],
-    });
-    await expect(authority.select({ kind: 'downloads' })).resolves.toMatchObject({
-      kind: 'downloads',
-      items: [
-        {
-          content: 'movie:7:-1:-1',
-          queuedBy: { device: '0123456789abcdef', isSelf: true },
-          title: movie,
-          name: 'Seven',
-          imdbId: 'tt0000007',
-          posterPath: '/seven.jpg',
-          queuedAt: expect.any(Number),
-          release: {
-            identity: 'release-one',
-            label: 'Release One',
-            sizeBytes: 7_000,
-            cached: true,
-          },
-          status: { phase: 'downloading', stalled: false },
-          tried: 1,
-          candidates: 2,
-          announced: false,
-        },
-      ],
-    });
-    const projected = await authority.select({ kind: 'downloads' });
-    expect(JSON.stringify(projected)).not.toContain('secret-one');
     const alternatives = await authority.query({ kind: 'download.sources', title });
     expect(alternatives.kind).toBe('download.sources');
     if (alternatives.kind !== 'download.sources') throw new Error('wrong query result');
@@ -2930,31 +2875,9 @@ describe('LibraryLogAuthority', () => {
     });
     expect(JSON.stringify(alternatives)).not.toContain('/scout/');
     expect(JSON.stringify(alternatives)).not.toContain('attributes');
-
-    await expect(
-      authority.command(
-        {
-          kind: 'download.release.try',
-          target: movie,
-          identity: 'release-two',
-        },
-        'download-alternate',
-      ),
-    ).resolves.toMatchObject({ affected: [{ kind: 'downloads' }] });
-    await expect(authority.select({ kind: 'downloads' })).resolves.toMatchObject({
-      items: [{ alternate: { identity: 'release-two', label: 'Release Two' } }],
-    });
-
-    await expect(
-      authority.command({ kind: 'download.remove', target: movie }, 'download-remove'),
-    ).resolves.toMatchObject({ affected: [{ kind: 'downloads' }] });
-    await expect(authority.select({ kind: 'downloads' })).resolves.toEqual({
-      kind: 'downloads',
-      items: [],
-    });
   });
 
-  it('bounds and sanitizes provider download data before it reaches the wire', async () => {
+  it('bounds and sanitizes provider source data before it reaches the wire', async () => {
     const vault = memoryVault();
     const log = (await LibraryLog.openLocal(KEY, vault))!;
     const clock = await openClockStore(vault, {
@@ -2982,10 +2905,8 @@ describe('LibraryLogAuthority', () => {
       ),
     ];
     let malformedAnswer = false;
-    const downloads = new DownloadCoordinator(log, clock, {
-      prepare: async () => ({ state: 'preparing', progress: 0 }),
-      cancel: async () => true,
-      resolve: async () =>
+    const sources: SourceLookupPort = {
+      sourcesForTitle: async () =>
         malformedAnswer
           ? {
               sources: providerSources,
@@ -3000,11 +2921,10 @@ describe('LibraryLogAuthority', () => {
               sources: providerSources,
               answer: { kind: 'partial' as const, missing: 2, late: 3 },
             },
-      ticket: (url) => (url.startsWith('/scout/') ? url : null),
-    });
+    };
     const service = new LibraryLogAuthority(log, clock, {
       mode: 'local',
-      downloads,
+      sources,
       content: missingContent,
     });
     const title = { target: movie, name: 'Seven' };
@@ -3048,28 +2968,5 @@ describe('LibraryLogAuthority', () => {
     expect(malformedAlternatives.kind).toBe('download.sources');
     if (malformedAlternatives.kind !== 'download.sources') throw new Error('wrong query result');
     expect(malformedAlternatives.answer).toBeUndefined();
-
-    const internalTitle = { mediaType: 'movie' as const, mediaId: 7, title: 'Seven' };
-    await downloads.enqueue(internalTitle, providerSources[1]!, providerSources.length);
-    const queued = downloads.list()[0]!;
-    downloads.answers.set(queued.name, {
-      state: 'preparing',
-      progress: 0,
-      fetch: { state: 'fetching', seeds: 2, peers: 3, service: 's'.repeat(300) },
-    });
-    const projected = await service.select({ kind: 'downloads' });
-    expect(projected.kind).toBe('downloads');
-    if (projected.kind !== 'downloads') throw new Error('wrong selection');
-    expect(projected.items[0]?.status.fetch?.service).toHaveLength(256);
-    expect(projected.items[0]?.status.service).toHaveLength(256);
-    expect(
-      decodeLibraryServiceServerMessage({
-        type: 'update',
-        protocol: LIBRARY_SERVICE_PROTOCOL,
-        subscriptionId: 'downloads',
-        version: { instance: 'worker', generation: null, revision: 0 },
-        value: projected,
-      }),
-    ).toMatchObject({ ok: true });
   });
 });
