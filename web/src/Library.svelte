@@ -1314,6 +1314,7 @@
     else if (route.page === 'downloads') void DownloadsScreen.load();
     else if (route.page === 'service') void ServiceScreen.load();
     else if (route.page === 'watchlist') void WatchlistScreen.load();
+    else if (route.page === 'addon') void AddonDetailScreen.load();
   });
   $effect(() => {
     if (playing) void PlayerScreen.load();
@@ -3141,7 +3142,7 @@
     const ranked = featured.filter(featuredShown);
     if (!leads.length) return ranked;
     const led = new Set(leads.map(titleKey));
-    const shown = slideShown;
+    const shown = untrack(() => slideShown);
     const visible = shown ? ranked.find((title) => sameTitle(title, shown)) : undefined;
     if (visible && !led.has(titleKey(visible))) {
       const rest = ranked.filter(
