@@ -567,7 +567,7 @@ if (process.argv.includes('--capture')) {
   // Persist AiringStore and confirmed NewEpisodes in localStorage so caught-up and newly aired Continue Watching
   // cards render immediately on refresh without waiting for Atlas or source rechecks. Allow the next 128-byte boundary.
   // Opt-in addon activity events via Hearth (#1507): protocol/client/queue/session module, playback and library
-  // capture hooks, capability probe, and lazy Settings › Activity sharing UI measured 160,494 on main at 00165332.
-  // Allow the next 128-byte boundary plus one step for CI gzip variance; initial startup delta remains -79,608.
-  if (coreTotalDelta > 160640) throw new Error('Browser total JS/CSS budget exceeded');
+  // capture hooks, capability probe, and lazy Settings › Activity sharing UI measured 160,569 on main at 00165332.
+  // Allow the next 128-byte boundary plus one step for CI gzip variance; initial startup delta remains -79,614.
+  if (coreTotalDelta > 160768) throw new Error('Browser total JS/CSS budget exceeded');
 }

@@ -292,14 +292,14 @@
     const active = shown;
     if (!isPersistentActivityProfile(active.identity) || active.kid) return [];
     const coordinator = profileCoordinator;
-    if (coordinator) {
+    if (coordinator && !stagingProfiles && !coordinator.preview) {
       const persistent = coordinator.choices
         .filter(
           (choice): choice is typeof choice & { id: string } =>
             choice.id !== null && (choice.role === 'owner' || choice.role === 'kid'),
         )
         .map((choice) => ({ id: choice.id, name: choice.name }));
-      if (persistent.length) return persistent;
+      if (persistent.some((profile) => profile.id === active.identity.id)) return persistent;
     }
     return [{ id: active.identity.id, name: 'Owner' }];
   });
