@@ -95,17 +95,19 @@ export class UpdatesStore {
     const [series, films, people] = [ids('tv'), ids('movie'), ids('person')];
     let failures = 0;
     const facts: Required<UpdateFacts> = { airing: {}, released: {}, films: {}, credits: {} };
-    await this.airing.follow(series.map((tmdb) => ({ tmdb }))).catch(() => failures++);
-    const observedAt = Date.now();
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Built whole for one request and discarded.
-    const airings: ReadonlyMap<number, Airing> = new Map(
-      series.flatMap((id) => {
-        const airing = this.airing.get(id);
-        return airing ? [[id, airing] as const] : [];
-      }),
-    );
-    for (const [id, airing] of airings) facts.airing[id] = { ...airing, observedAt };
-    if (airings.size) {
+    const fetchSeries = async () => {
+      if (!series.length) return;
+      await this.airing.follow(series.map((tmdb) => ({ tmdb }))).catch(() => failures++);
+      const observedAt = Date.now();
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Built whole for one request and discarded.
+      const airings: ReadonlyMap<number, Airing> = new Map(
+        series.flatMap((id) => {
+          const airing = this.airing.get(id);
+          return airing ? [[id, airing] as const] : [];
+        }),
+      );
+      for (const [id, airing] of airings) facts.airing[id] = { ...airing, observedAt };
+      if (!airings.size) return;
       // Each followed series' newest episode out is den-core's to say, as for Home's New badge (`new_episodes`).
       const none: number[] = [];
       const request = newEpisodesRequest(
@@ -118,33 +120,37 @@ export class UpdatesStore {
       if (!answer) failures++;
       for (const { series: id, season, episode } of answer?.answer.released ?? [])
         facts.released[id] = { season, episode };
-    }
-    if (films.length) {
+    };
+    const fetchFilms = async () => {
+      if (!films.length) return;
       const answer = await this.content
         .query({ kind: 'titles', titles: films.map((id) => ({ type: 'movie' as const, id })) })
         .catch(() => null);
       if (!answer) failures++;
       for (const title of answer?.titles ?? [])
         facts.films[title.id] = { date: title.releaseDate, observedAt: Date.now() };
-    }
-    for (let at = 0; at < people.length; at += PEOPLE_AT_ONCE)
-      await Promise.all(
-        people.slice(at, at + PEOPLE_AT_ONCE).map(async (id) => {
-          const answer = await this.content
-            .query({ kind: 'person.filmography', id })
-            .catch(() => null);
-          if (!answer) failures++;
-          if (answer?.credits.state !== 'ready') return;
-          facts.credits[id] = {
-            observedAt: Date.now(),
-            titles: answer.credits.value.map(({ title }) => ({
-              type: title.type,
-              id: title.id,
-              date: title.releaseDate,
-            })),
-          };
-        }),
-      );
+    };
+    const fetchPeople = async () => {
+      for (let at = 0; at < people.length; at += PEOPLE_AT_ONCE)
+        await Promise.all(
+          people.slice(at, at + PEOPLE_AT_ONCE).map(async (id) => {
+            const answer = await this.content
+              .query({ kind: 'person.filmography', id })
+              .catch(() => null);
+            if (!answer) failures++;
+            if (answer?.credits.state !== 'ready') return;
+            facts.credits[id] = {
+              observedAt: Date.now(),
+              titles: answer.credits.value.map(({ title }) => ({
+                type: title.type,
+                id: title.id,
+                date: title.releaseDate,
+              })),
+            };
+          }),
+        );
+    };
+    await Promise.all([fetchSeries(), fetchFilms(), fetchPeople()]);
     if (run !== this.#run) return;
     // Every event the facts hold, read or not: the cards are what the policy lets this profile see.
     const titles: Record<string, { type: 'movie' | 'tv'; id: number }> = {};

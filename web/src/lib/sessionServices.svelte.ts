@@ -146,6 +146,19 @@ export class SessionServices {
     const requestedFor = JSON.stringify(wanted);
     const visiblePlugins = [...wanted[1], ...shared];
     if (this.#requestedFor !== undefined && requestedFor !== this.#requestedFor) {
+      const previous = this.#pendingConfigure;
+      const onlyRemuxSelfEcho =
+        previous !== undefined &&
+        previous[0] === wanted[0] &&
+        previous[3] === wanted[3] &&
+        JSON.stringify(previous[1]) === JSON.stringify(wanted[1]) &&
+        wanted[2] !== null &&
+        wanted[2] === this.remux;
+      if (onlyRemuxSelfEcho) {
+        this.#requestedFor = requestedFor;
+        this.#pendingConfigure = wanted;
+        return;
+      }
       this.#configureGeneration++;
       clearTimeout(this.#grantRetry);
       this.#grantRetry = undefined;

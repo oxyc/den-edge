@@ -3062,9 +3062,15 @@ export class LibraryLog {
           let stagedEntries: Array<Awaited<ReturnType<typeof openEntry>>> | undefined;
           if (opening) {
             stagedEntries = [];
-            for (const entry of page.entries) {
-              stagedEntries.push(await openEntry(this.keys, entry.k, entry.v));
+            const DECRYPT_BATCH = 64;
+            for (let at = 0; at < page.entries.length; at += DECRYPT_BATCH) {
+              const opened = await Promise.all(
+                page.entries
+                  .slice(at, at + DECRYPT_BATCH)
+                  .map((entry) => openEntry(this.keys, entry.k, entry.v)),
+              );
               if (!active()) return null;
+              stagedEntries.push(...opened);
             }
           }
           if (!active()) return null;

@@ -186,11 +186,16 @@ export async function findAddon(
   want: { name: string; id: string | readonly string[]; path: string },
   fetchImpl: typeof fetch = relayFetch,
 ): Promise<Addon | null> {
-  for (const url of plugins) {
-    const addon = place(url, routes, want);
-    if (addon && (await readManifest(`${addon.base}${MANIFEST}`, want.id, fetchImpl))) return addon;
-  }
-  return null;
+  const candidates = plugins
+    .map((url) => place(url, routes, want))
+    .filter((addon): addon is Addon => addon !== null);
+  if (!candidates.length) return null;
+  const matches = await Promise.all(
+    candidates.map(async (addon) =>
+      (await readManifest(`${addon.base}${MANIFEST}`, want.id, fetchImpl)) ? addon : null,
+    ),
+  );
+  return matches.find((addon) => addon !== null) ?? null;
 }
 
 /**
@@ -203,19 +208,25 @@ export async function findScout(
   routes: Routes,
   fetchImpl: typeof fetch = relayFetch,
 ): Promise<Addon | null> {
-  const legacy = await findAddon(plugins, routes, SCOUT, fetchImpl);
+  const denCandidates = plugins
+    .map((url) => place(url, routes, DEN))
+    .filter((addon): addon is Addon => addon !== null);
+  const [legacy, denMatches] = await Promise.all([
+    findAddon(plugins, routes, SCOUT, fetchImpl),
+    Promise.all(
+      denCandidates.map(async (addon) =>
+        (await readManifest(`${addon.base}${MANIFEST}`, DEN_IDS, fetchImpl)) ? addon : null,
+      ),
+    ),
+  ]);
   if (legacy) return legacy;
-  for (const url of plugins) {
-    const addon = place(url, routes, DEN);
-    if (!addon) continue;
-    if (!(await readManifest(`${addon.base}${MANIFEST}`, DEN_IDS, fetchImpl))) continue;
-    return {
-      ...addon,
-      read: `${addon.base}/read`,
-      ...((await hasPlayback(addon.base, fetchImpl)) ? { playback: `${addon.base}/playback` } : {}),
-    };
-  }
-  return null;
+  const den = denMatches.find((addon) => addon !== null);
+  if (!den) return null;
+  return {
+    ...den,
+    read: `${den.base}/read`,
+    ...((await hasPlayback(den.base, fetchImpl)) ? { playback: `${den.base}/playback` } : {}),
+  };
 }
 
 /**

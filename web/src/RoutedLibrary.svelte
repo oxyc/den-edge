@@ -485,6 +485,14 @@
     let discovering = false;
     discoverProfiles = () => {
       if (discovering || !libraryIdentity || !usesProfileDirectory(session)) return;
+      if (confirmedProfileHousehold === libraryIdentity) {
+        if (!profileCoordinator && session.model && !profileDirectoryLease) {
+          startupMark('profile directory lease requested');
+          profileDirectoryLease = session.model.profiles();
+        }
+        profileCapability = 'enabled';
+        return;
+      }
       discovering = true;
       profileCapability = 'checking';
       void profilesCapability().then((hostCapability) => {

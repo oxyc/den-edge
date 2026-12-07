@@ -143,8 +143,7 @@
   import { recheckEpisode } from './lib/seasonDownloads.svelte';
   import { AddonReadClient } from './lib/addonContent';
   import { interfaceLocale } from './lib/interfaceLanguage';
-  import AddonCatalogues from './components/AddonCatalogues.svelte';
-  import AddonDetail from './components/AddonDetail.svelte';
+  import { AddonCataloguesScreen, AddonDetailScreen } from './lib/screens.svelte';
 
   let {
     link: _link,
@@ -263,11 +262,17 @@
         // GUEST_PICKS are supplied by this chunk. Do not briefly mount Browse against an empty placeholder and then
         // tear it down again while those defaults and their provider directories arrive.
         homeServicesSettled = true;
+        void admitDirectories();
       }
     })();
     return () => {
       current = false;
     };
+  });
+  $effect(() => {
+    if (addonRead && homeMetadataReady && route.page === 'library' && !facet) {
+      void AddonCataloguesScreen.load();
+    }
   });
   /**
    * The shelves under the top one (`topShelf`) mount a task after it. The flush that readied the shelves
@@ -1112,16 +1117,28 @@
           title,
         );
       };
-      for (const [released, claim] of claimed) {
-        const checked = await check(released, claim).catch(() => null);
-        // Only an authoritative source count consumes the throttle. A stale owner cannot publish it.
-        if (typeof checked !== 'number' || !newEpisodes.settle(claim, checked)) {
-          newEpisodes.settle(claim);
-          continue;
+      const CHECK_CONCURRENCY = 4;
+      let anyUpdated = false;
+      for (let at = 0; at < claimed.length; at += CHECK_CONCURRENCY) {
+        const batch = claimed.slice(at, at + CHECK_CONCURRENCY);
+        const results = await Promise.all(
+          batch.map(async ([released, claim]) => ({
+            released,
+            claim,
+            checked: await check(released, claim).catch(() => null),
+          })),
+        );
+        for (const { released, claim, checked } of results) {
+          // Only an authoritative source count consumes the throttle. A stale owner cannot publish it.
+          if (typeof checked !== 'number' || !newEpisodes.settle(claim, checked)) {
+            newEpisodes.settle(claim);
+            continue;
+          }
+          if (checked) availability.confirm({ type: 'tv', id: released.series }, released, true);
+          anyUpdated = true;
         }
-        if (checked) availability.confirm({ type: 'tv', id: released.series }, released, true);
-        newEpisodesVersion++;
       }
+      if (anyUpdated) newEpisodesVersion++;
     })();
   });
   /** Released, unstarted, and with sources: the billboard's first slide and the head of Continue Watching. */
@@ -1297,6 +1314,7 @@
     else if (route.page === 'downloads') void DownloadsScreen.load();
     else if (route.page === 'service') void ServiceScreen.load();
     else if (route.page === 'watchlist') void WatchlistScreen.load();
+    else if (route.page === 'addon') void AddonDetailScreen.load();
   });
   $effect(() => {
     if (playing) void PlayerScreen.load();
@@ -3118,12 +3136,20 @@
   const continueShelf = $derived(
     continueShelfEntries.filter((entry) => !facet || entry.title.type === facet),
   );
-  /** Home's billboard: a new episode's series leads, then the ranking without it. */
+  /** Home's billboard: a new episode's series leads, staged behind an already-painted slide so it never hijacks. */
   const homeSlides = $derived.by(() => {
     const leads = newEpisodeSlides.filter((title) => !facet || title.type === facet);
     const ranked = featured.filter(featuredShown);
     if (!leads.length) return ranked;
     const led = new Set(leads.map(titleKey));
+    const shown = untrack(() => slideShown);
+    const visible = shown ? ranked.find((title) => sameTitle(title, shown)) : undefined;
+    if (visible && !led.has(titleKey(visible))) {
+      const rest = ranked.filter(
+        (title) => !led.has(titleKey(title)) && !sameTitle(title, visible),
+      );
+      return [visible, ...leads, ...rest];
+    }
     return [...leads, ...ranked.filter((title) => !led.has(titleKey(title)))];
   });
   /** These series' answers alone: a title page may have asked for one nobody follows. */
@@ -3307,7 +3333,10 @@
       {retryingLibrary ? 'Trying again…' : 'Try again'}
     </button>
   </section>
+{:else if route.page === 'addon' && addonRead && !AddonDetailScreen.current}
+  <ScreenLoading screen={AddonDetailScreen} />
 {:else if route.page === 'addon' && addonRead}
+  {@const AddonDetail = AddonDetailScreen.current!}
   <AddonDetail
     client={addonRead}
     identity={route.identity}
@@ -3704,7 +3733,10 @@
           <PendingPosterRow heading="More to explore" shelf={false} />
         </div>
       {/if}
-      {#if addonRead}<AddonCatalogues client={addonRead} />{/if}
+      {#if addonRead && homeMetadataReady && AddonCataloguesScreen.current}
+        {@const AddonCatalogues = AddonCataloguesScreen.current}
+        <AddonCatalogues client={addonRead} />
+      {/if}
     {/if}
     {#if facet && homeMetadataReady && HomeCatalogue}
       <HomeCatalogue
