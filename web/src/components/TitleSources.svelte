@@ -481,7 +481,7 @@
         </p>{/if}
       <ul>
         {#each sources as source (source.identity)}
-          {@const ready = source.cached === true || current?.state === 'completed'}
+          {@const ready = source.cached === true}
           <li>
             <div class="source-copy">
               <p class="chips">
@@ -525,7 +525,7 @@
                     : undefined}
                   onclick={(event) => activateLinkInPlace(event, () => onplay(source.filename))}
                 />
-              {:else if !ready && title && jobs?.canMutate}<Button
+              {:else if !ready && title && jobs?.canMutate && current?.state !== 'completed'}<Button
                   variant="secondary"
                   icon="download"
                   label="Download"

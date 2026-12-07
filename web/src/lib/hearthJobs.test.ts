@@ -433,6 +433,76 @@ describe('HearthJobsClient and HearthJobsStore (hearth-jobs-v1)', () => {
     }
   });
 
+  it('does not wedge refreshes when reconfigured mid-flight and forces a fresh read after mutation', async () => {
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let reads = 0;
+    const store = new HearthJobsStore();
+    const slowFirstFetch: typeof fetch = async () => {
+      reads += 1;
+      if (reads === 1) await firstGate;
+      return Response.json(activeSnapshot());
+    };
+    const stop = store.observe();
+    store.configure('/den/a/jobs', () => CONTEXT, slowFirstFetch);
+    // Reconfigure while generation 1's refresh is still in flight.
+    store.configure(null, null);
+    store.configure('/den/a/jobs', () => CONTEXT, slowFirstFetch);
+    await store.refresh();
+    expect(store.availability).toBe('available');
+    expect(store.canMutate).toBe(true);
+    releaseFirst();
+    await firstGate;
+
+    // A mutation finishing while a background poll is in flight must trigger a post-mutation GET /jobs
+    // and discard the older pre-mutation poll when it resolves later.
+    let releasePoll!: () => void;
+    const pollGate = new Promise<void>((resolve) => {
+      releasePoll = resolve;
+    });
+    let primed = false;
+    let mutated = false;
+    let postMutationReads = 0;
+    const racedFetch: typeof fetch = async (_input, init) => {
+      if (!primed) {
+        primed = true;
+        return Response.json(activeSnapshot());
+      }
+      if (init?.method === 'POST') {
+        mutated = true;
+        return Response.json({
+          commandId: JSON.parse(String(init.body)).commandId,
+          denJobs: activeSnapshot().denJobs,
+          cancelledReferenceIds: ['ref_1'],
+        });
+      }
+      if (!mutated) {
+        await pollGate;
+        return Response.json(activeSnapshot());
+      }
+      postMutationReads += 1;
+      return Response.json(
+        activeSnapshot({
+          records: { requests: [], references: [], jobs: [] },
+          targets: [],
+        }),
+      );
+    };
+    const store2 = new HearthJobsStore();
+    store2.configure('/den/b/jobs', () => CONTEXT, racedFetch);
+    await store2.refresh();
+    const bgPoll = store2.refresh();
+    await store2.cancel(store2.items[0]!);
+    expect(postMutationReads).toBe(1);
+    expect(store2.items).toHaveLength(0);
+    releasePoll();
+    await bgPoll;
+    expect(store2.items).toHaveLength(0);
+    stop();
+  });
+
   it('builds canonical film and episode target requests', () => {
     expect(filmTargetRequest(603)).toEqual({
       kind: 'film',

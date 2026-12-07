@@ -37,13 +37,14 @@ export class HearthJobsStore {
   mutationRefused = $state(false);
   error = $state<string | null>(null);
 
-  #client: HearthJobsClient | null = null;
+  #client = $state.raw<HearthJobsClient | null>(null);
   #context: (() => ProjectionContext) | null = null;
   #base: string | null = null;
   #pollTimer: ReturnType<typeof setTimeout> | undefined;
   #watchers = 0;
   #refreshing: Promise<HearthJobsSnapshot | null> | null = null;
   #generation = 0;
+  #readSeq = 0;
 
   get inProgress(): HearthDownloadItem[] {
     return this.items.filter((item) => isHearthJobInProgress(item.state));
@@ -55,12 +56,12 @@ export class HearthJobsStore {
 
   get canMutate(): boolean {
     return (
-      this.#client !== null &&
       this.availability === 'available' &&
       this.phase === 'active' &&
       !this.updateRequired &&
       !this.cutoverInProgress &&
-      !this.mutationRefused
+      !this.mutationRefused &&
+      this.#client !== null
     );
   }
 
@@ -74,7 +75,9 @@ export class HearthJobsStore {
       return;
     }
     this.#generation += 1;
+    this.#readSeq += 1;
     this.#stopPoll();
+    this.#refreshing = null;
     this.#base = base;
     this.#context = context;
     this.#client =
@@ -110,7 +113,9 @@ export class HearthJobsStore {
   close(): void {
     this.#watchers = 0;
     this.#generation += 1;
+    this.#readSeq += 1;
     this.#stopPoll();
+    this.#refreshing = null;
     this.#client = null;
     this.#context = null;
     this.#base = null;
@@ -142,26 +147,28 @@ export class HearthJobsStore {
     );
   }
 
-  async refresh(signal?: AbortSignal): Promise<HearthJobsSnapshot | null> {
+  async refresh(signal?: AbortSignal, force = false): Promise<HearthJobsSnapshot | null> {
     const client = this.#client;
     if (!client || this.updateRequired) return null;
-    if (this.#refreshing) return this.#refreshing;
+    if (!force && this.#refreshing) return this.#refreshing;
     const generation = this.#generation;
+    const readSeq = ++this.#readSeq;
     this.loading = true;
     const work = (async () => {
       try {
         const next = await client.read(signal);
-        if (generation !== this.#generation) return null;
+        if (generation !== this.#generation || readSeq !== this.#readSeq) return null;
         this.#applySnapshot(next);
         return next;
       } catch (cause) {
-        if (generation !== this.#generation || signal?.aborted) return null;
+        if (generation !== this.#generation || readSeq !== this.#readSeq || signal?.aborted)
+          return null;
         this.#handleError(cause);
         return null;
       } finally {
-        if (generation === this.#generation) {
-          this.loading = false;
+        if (generation === this.#generation && readSeq === this.#readSeq) {
           this.#refreshing = null;
+          this.loading = false;
           this.#schedulePoll();
         }
       }
@@ -255,10 +262,10 @@ export class HearthJobsStore {
       if (generation !== this.#generation) return null;
       this.phase = receipt.denJobs.phase;
       this.cutoverInProgress = receipt.denJobs.phase === 'freezing';
-      return await this.refresh();
+      return await this.refresh(undefined, true);
     } catch (cause) {
       if (cause instanceof HearthJobsConflictError && generation === this.#generation) {
-        await this.refresh();
+        await this.refresh(undefined, true);
       } else if (generation === this.#generation) {
         this.#handleError(cause, true);
       }
