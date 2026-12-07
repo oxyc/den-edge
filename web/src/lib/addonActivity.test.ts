@@ -412,10 +412,11 @@ describe('activity-events-v1 queue vector conformance', () => {
 
     // Library generation change leaves pending player event eligible while pruning stale library event.
     const { calls: calls2, transport: transport2 } = mockTransport(['ok', 'ok']);
+    let online2 = false;
     const service2 = new AddonActivityService({
       storage: makeStorage(),
       now: () => 1_500,
-      isOnline: () => false,
+      isOnline: () => online2,
       transport: transport2,
     });
     service2.applySettings('owner', [
@@ -463,18 +464,73 @@ describe('activity-events-v1 queue vector conformance', () => {
       }),
     );
 
-    const onlineService = new AddonActivityService({
-      storage: makeStorage(),
-      now: () => 1_500,
-      isOnline: () => true,
-      transport: transport2,
-    });
-    // Drain service2 by toggling online? Let's test directly via a mutable flag:
     expect(service2.pendingCount('owner', ADDON_A)).toBe(2);
-    onlineService.close();
+    online2 = true;
+    await service2.drainQueue('owner', ADDON_A);
+    expect(calls2).toEqual(['player-pending', 'library-current']);
+    expect(service2.pendingCount('owner', ADDON_A)).toBe(0);
     service2.close();
     service.close();
-    expect(calls2).toEqual([]);
+  });
+
+  it('drains only the active profile queue and suspends draining during Visitor mode', async () => {
+    let online = false;
+    const { calls, transport } = mockTransport(['ok', 'ok']);
+    const service = new AddonActivityService({
+      storage: makeStorage(),
+      now: () => 1_500,
+      isOnline: () => online,
+      transport,
+    });
+    const consent: AddonActivityConsent = {
+      addon: ADDON_A,
+      player: { enabled: true, generation: 1, enabledAt: 1_000 },
+      library: { enabled: true, generation: 1, enabledAt: 1_000 },
+    };
+    service.applySettings('owner', [consent]);
+    service.applySettings('kid', [consent]);
+
+    service.enqueueForTest(
+      makeEvent({
+        eventId: 'owner-ev',
+        profileId: 'owner',
+        addon: ADDON_A,
+        kind: 'save',
+        occurredAt: 1_100,
+        consentGeneration: 1,
+      }),
+    );
+    service.enqueueForTest(
+      makeEvent({
+        eventId: 'kid-ev',
+        profileId: 'kid',
+        addon: ADDON_A,
+        kind: 'save',
+        occurredAt: 1_200,
+        consentGeneration: 1,
+      }),
+    );
+
+    // Owner active: draining delivers ONLY owner's event; kid's stays queued intact.
+    online = true;
+    service.configure(transport, 'owner');
+    await service.drainQueue('owner', ADDON_A);
+    await service.drainQueue('kid', ADDON_A);
+    expect(calls).toEqual(['owner-ev']);
+    expect(service.pendingCount('kid', ADDON_A)).toBe(1);
+
+    // Visitor mode (`null`): suspends all draining.
+    service.setActiveProfile(null);
+    await service.drainQueue('kid', ADDON_A);
+    expect(calls).toEqual(['owner-ev']);
+    expect(service.pendingCount('kid', ADDON_A)).toBe(1);
+
+    // Switching to Kid drains Kid's queued event under Kid's session.
+    service.setActiveProfile('kid');
+    await service.drainQueue('kid', ADDON_A);
+    expect(calls).toEqual(['owner-ev', 'kid-ev']);
+    expect(service.pendingCount('kid', ADDON_A)).toBe(0);
+    service.close();
   });
 
   it('prevents synced replay duplication and enforces profile/addon/parental/visitor boundaries', async () => {

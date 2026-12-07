@@ -480,8 +480,11 @@
     const profileId = activityProfileId;
     const base = scout?.activity;
     const read = addonRead;
-    if (!service || !profileId || !base) return;
-    service.configure(new HearthActivityClient(base, () => addonProjectionContext));
+    if (!service || !profileId || !base) {
+      session.household.addonActivity.setActiveProfile(null);
+      return;
+    }
+    service.configure(new HearthActivityClient(base, () => addonProjectionContext), profileId);
     const onOnline = () => service.connectivityRestored();
     window.addEventListener('online', onOnline);
     const controller = new AbortController();

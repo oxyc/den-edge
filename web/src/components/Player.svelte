@@ -6074,6 +6074,14 @@
     return `${language ?? track.name ?? `Track ${n + 1}`}${channels}${track.commentary ? ' · commentary' : ''}`;
   }
 
+  function isPlaybackCompleted(at: number, total: number | undefined): boolean {
+    return (
+      reachedNaturalEnd ||
+      (at > 0 && reachedCredits(at)) ||
+      (at > 0 && total !== undefined && total > 0 && at / total >= WATCHED)
+    );
+  }
+
   function finish() {
     if (ended) return;
     subtitleResyncRequest?.abort();
@@ -6095,10 +6103,7 @@
     if (session) {
       const at = video?.currentTime ?? remoteTime;
       const total = progressLength();
-      const completed =
-        reachedNaturalEnd ||
-        (at > 0 && reachedCredits(at)) ||
-        (at > 0 && total !== undefined && total > 0 && at / total >= WATCHED);
+      const completed = isPlaybackCompleted(at, total);
       if (at > 0)
         progress.final(at, total, {
           creditsReached: reachedCredits(at),
@@ -6227,7 +6232,8 @@
     startingSession = undefined;
     // The outgoing episode's own last word, while its session and position are still here.
     report();
-    endActivitySession(reachedNaturalEnd);
+    const outgoingAt = video?.currentTime ?? remoteTime;
+    endActivitySession(isPlaybackCompleted(outgoingAt, progressLength()));
     stay();
     clearInterval(timer);
     clearInterval(heartbeat);

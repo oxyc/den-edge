@@ -105,13 +105,16 @@
     return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
   };
 
-  function captureSaved(next: boolean) {
-    if (!addonActivity || !activityProfileId) return;
-    const target = addonActivityTarget(identity);
-    if (!target) return;
-    addonActivity.capture({
+  function captureSaved(
+    next: boolean,
+    service: AddonActivityService | null,
+    profileId: string | null,
+    target: ReturnType<typeof addonActivityTarget>,
+  ) {
+    if (!service || !profileId || !target) return;
+    service.capture({
       eventId: `${makeActivityId()}:${next ? 'save' : 'remove'}`,
-      profileId: activityProfileId,
+      profileId,
       kind: next ? 'save' : 'remove',
       target,
       policyAllowed: true,
@@ -120,14 +123,17 @@
 
   function toggleSaved() {
     saved = !saved;
+    const next = saved;
+    const service = addonActivity;
+    const profileId = activityProfileId;
+    const target = addonActivityTarget(identity);
     if (!model) {
-      setAddonContentSaved(stateScope, identity, saved);
-      captureSaved(saved);
+      setAddonContentSaved(stateScope, identity, next);
+      captureSaved(next, service, profileId, target);
       return;
     }
-    const next = saved;
     void model.setAddonContentSaved(identity, next).then(
-      () => captureSaved(next),
+      () => captureSaved(next, service, profileId, target),
       () => {
         if (saved === next) saved = !next;
         failure = 'Couldn’t save that. Check your connection and try again.';

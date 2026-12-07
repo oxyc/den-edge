@@ -410,6 +410,7 @@ export class AddonActivityService {
   #addons: ReadAddon[] = [];
   #addonsLoaded = false;
   #transport: ActivityTransport | null = null;
+  #activeProfileId: string | null | undefined = undefined;
   #draining = new Set<string>();
   #timers = new Map<string, ReturnType<typeof setTimeout>>();
   #recentEventIds: string[] = [];
@@ -452,13 +453,28 @@ export class AddonActivityService {
     for (const listener of this.#listeners) listener();
   }
 
-  configure(transport: ActivityTransport | null, addons?: readonly ReadAddon[]): void {
+  configure(
+    transport: ActivityTransport | null,
+    activeProfileId: string | null | undefined = this.#activeProfileId,
+    addons?: readonly ReadAddon[],
+  ): void {
     this.#transport = transport;
+    this.#activeProfileId = activeProfileId;
     if (addons) {
       this.#addons = [...addons];
       this.#addonsLoaded = true;
     }
+    this.#clearInactiveTimers();
     if (transport && !this.#updateRequired) this.drainAll();
+  }
+
+  /** Scope draining to one active persistent profile, or `null` (Visitor/public) to suspend all draining. */
+  setActiveProfile(profileId: string | null): void {
+    this.#activeProfileId = profileId;
+    this.#clearInactiveTimers();
+    if (profileId && this.#transport && !this.#updateRequired) {
+      this.drainProfile(profileId);
+    }
   }
 
   setAddons(addons: readonly ReadAddon[]): void {
@@ -525,11 +541,12 @@ export class AddonActivityService {
   async refreshSettings(
     profileId: string,
     signal?: AbortSignal,
+    transportOverride?: ActivityTransport,
   ): Promise<AddonActivityConsent[] | null> {
-    if (!this.#transport || !profileId || profileId === 'visitor' || this.#updateRequired)
-      return null;
+    const transport = transportOverride ?? this.#transport;
+    if (!transport || !profileId || profileId === 'visitor' || this.#updateRequired) return null;
     try {
-      const response = await this.#transport.listSettings(profileId, signal);
+      const response = await transport.listSettings(profileId, signal);
       this.applySettings(profileId, response.settings);
       return this.consentsFor(profileId);
     } catch (error) {
@@ -546,11 +563,13 @@ export class AddonActivityService {
     scope: ActivityScope,
     enabled: boolean,
     signal?: AbortSignal,
+    transportOverride?: ActivityTransport,
   ): Promise<AddonActivityConsent> {
-    if (!this.#transport) throw new Error('activity_unavailable');
+    const transport = transportOverride ?? this.#transport;
+    if (!transport) throw new Error('activity_unavailable');
     if (this.#updateRequired) throw new ActivityUpdateRequiredError();
     try {
-      const response = await this.#transport.setConsent(profileId, addon, scope, enabled, signal);
+      const response = await transport.setConsent(profileId, addon, scope, enabled, signal);
       const updated: AddonActivityConsent = {
         addon: response.addon,
         player: response.player,
@@ -861,8 +880,27 @@ export class AddonActivityService {
     }
   }
 
+  #canDrainKey(key: string): boolean {
+    if (this.#activeProfileId === null) return false;
+    if (this.#activeProfileId !== undefined && !key.startsWith(`${this.#activeProfileId}\0`))
+      return false;
+    return true;
+  }
+
+  #clearInactiveTimers(): void {
+    for (const key of [...this.#timers.keys()]) {
+      if (!this.#canDrainKey(key)) this.#clearTimer(key);
+    }
+  }
+
   #scheduleDrain(key: string): void {
-    if (this.#updateRequired || !this.#transport || this.#draining.has(key)) return;
+    if (
+      this.#updateRequired ||
+      !this.#transport ||
+      this.#draining.has(key) ||
+      !this.#canDrainKey(key)
+    )
+      return;
     const queue = this.#queues.get(key);
     if (!queue || queue.length === 0) return;
     if (!this.#isOnline()) return;
@@ -880,11 +918,17 @@ export class AddonActivityService {
   }
 
   async #drain(key: string): Promise<void> {
-    if (this.#draining.has(key) || this.#updateRequired || !this.#transport) return;
+    if (
+      this.#draining.has(key) ||
+      this.#updateRequired ||
+      !this.#transport ||
+      !this.#canDrainKey(key)
+    )
+      return;
     this.#draining.add(key);
     this.#clearTimer(key);
     try {
-      while (!this.#updateRequired && this.#transport) {
+      while (!this.#updateRequired && this.#transport && this.#canDrainKey(key)) {
         const queue = this.#queues.get(key);
         if (!queue || queue.length === 0) {
           this.#queues.delete(key);

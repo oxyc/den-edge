@@ -50,7 +50,7 @@
     const targets = profiles;
     const currentContext = context;
     if (!base || !targets.length) return;
-    activity.configure(new HearthActivityClient(base, () => currentContext));
+    const client = new HearthActivityClient(base, () => currentContext);
     const controller = new AbortController();
     loading = true;
     error = null;
@@ -67,7 +67,7 @@
       );
     }
     for (const profile of targets) {
-      tasks.push(activity.refreshSettings(profile.id, controller.signal));
+      tasks.push(activity.refreshSettings(profile.id, controller.signal, client));
     }
     void Promise.allSettled(tasks).finally(() => {
       if (!controller.signal.aborted) loading = false;
@@ -111,10 +111,13 @@
   async function toggle(profileId: string, addon: string, scope: ActivityScope, enabled: boolean) {
     const key = `${profileId}|${addon}|${scope}`;
     if (busy[key] || disabled || updateRequired) return;
+    const base = scout.activity;
+    if (!base) return;
     busy = { ...busy, [key]: true };
     error = null;
     try {
-      await activity.setConsent(profileId, addon, scope, enabled);
+      const client = new HearthActivityClient(base, () => context);
+      await activity.setConsent(profileId, addon, scope, enabled, undefined, client);
     } catch (cause) {
       if (cause instanceof ActivityUpdateRequiredError) {
         error = i18n.phrase('Update Den to change activity sharing.');
