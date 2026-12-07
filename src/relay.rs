@@ -931,7 +931,11 @@ fn guest_overlay_body(
     if let Some(query) = query.filter(|query| !query.is_empty()) {
         request.insert("query".into(), serde_json::Value::String(query.to_owned()));
     }
-    let projection = if crate::handler::den_read_route(path).is_some() {
+    let activity_overlay_route = matches!(
+        crate::handler::den_activity_route(path),
+        Some("/den/:config/activity/settings" | "/den/:config/activity/events")
+    );
+    let projection = if crate::handler::den_read_route(path).is_some() || activity_overlay_route {
         let (projection, operation) = read_projection_body(body)?;
         request.insert("body".into(), operation);
         Some(projection)
@@ -989,6 +993,74 @@ fn member_read_overlay_body(method: &Method, path: &str, body: &[u8]) -> Option<
     });
     let encoded = serde_json::to_vec(&envelope).ok()?;
     (encoded.len() <= GUEST_BODY_BYTES).then(|| Bytes::from(encoded))
+}
+
+fn is_visitor_profile_id(profile_id: &str) -> bool {
+    profile_id.eq_ignore_ascii_case("visitor") || profile_id.starts_with("visitor:")
+}
+
+/// A household member's `/den/<config>/activity/{settings,events}` carries `{ projectionContext, request }`.
+/// Validate the role and profile boundaries here, then forward the inner `request` directly to Hearth's
+/// `/den/<config>/activity/{settings,events}` route (Hearth's `/den/_guest` overlay accepts `grant:` owners only).
+fn unwrap_member_activity_body(path: &str, body: &[u8]) -> Result<Bytes, (StatusCode, &'static str)> {
+    let rest = path.strip_prefix("/den/").ok_or((StatusCode::BAD_REQUEST, "activity_route"))?;
+    let (config, operation) = rest.split_once('/').ok_or((StatusCode::BAD_REQUEST, "activity_route"))?;
+    if config.is_empty() || config.contains('/') {
+        return Err((StatusCode::BAD_REQUEST, "activity_route"));
+    }
+    let op = match operation {
+        "activity/settings" => "settings",
+        "activity/events" => "events",
+        _ => return Err((StatusCode::BAD_REQUEST, "activity_route")),
+    };
+    let (projection, request) =
+        read_projection_body(body).ok_or((StatusCode::BAD_REQUEST, "activity_envelope"))?;
+    let ctx_profile = projection
+        .get("profileId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or((StatusCode::BAD_REQUEST, "activity_profile"))?;
+    let role = projection.get("role").and_then(|v| v.as_str());
+    if role == Some("visitor") || is_visitor_profile_id(ctx_profile) {
+        return Err((StatusCode::FORBIDDEN, "visitor_disallowed"));
+    }
+    let req_profile = request
+        .get("profileId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or((StatusCode::BAD_REQUEST, "bad_profile_id"))?;
+    if is_visitor_profile_id(req_profile) {
+        return Err((StatusCode::FORBIDDEN, "visitor_disallowed"));
+    }
+    let cross_profile = req_profile != ctx_profile;
+    match op {
+        "settings" => {
+            let is_mutation = request.get("addon").is_some()
+                || request.get("scope").is_some()
+                || request.get("enabled").is_some();
+            let allowed = match role {
+                Some("owner") => true,
+                Some("adult") => !cross_profile,
+                Some("kid") => !is_mutation && !cross_profile,
+                Some(_) => false,
+                None => !is_mutation && !cross_profile,
+            };
+            if !allowed {
+                return Err((StatusCode::FORBIDDEN, "profile_forbidden"));
+            }
+        }
+        "events" => {
+            if cross_profile {
+                return Err((StatusCode::FORBIDDEN, "profile_mismatch"));
+            }
+        }
+        _ => return Err((StatusCode::BAD_REQUEST, "activity_route")),
+    }
+    let encoded = serde_json::to_vec(&request).map_err(|_| (StatusCode::BAD_REQUEST, "activity_envelope"))?;
+    if encoded.len() > GUEST_BODY_BYTES {
+        return Err((StatusCode::BAD_REQUEST, "activity_envelope"));
+    }
+    Ok(Bytes::from(encoded))
 }
 
 fn overlay_target(target: &str) -> Option<String> {
@@ -1058,6 +1130,11 @@ async fn relay_with(
     let playback_route = crate::handler::den_playback_route(req.uri().path());
     let playback = playback_route.is_some();
     let read_resource = crate::handler::den_read_route(req.uri().path()).is_some();
+    let activity_route = crate::handler::den_activity_route(req.uri().path());
+    let activity_probe = activity_route == Some("/den/:config/activity/capabilities");
+    let activity_overlay =
+        matches!(activity_route, Some("/den/:config/activity/settings" | "/den/:config/activity/events"));
+    let activity = activity_probe || activity_overlay;
     let playback_probe = playback_route == Some("/den/:config/playback/capabilities");
     let playback_start = playback_route == Some("/den/:config/playback/sessions") && method == Method::POST;
     let playback_replace = playback_route == Some("/den/:config/playback/sessions/:id/:action")
@@ -1066,6 +1143,7 @@ async fn relay_with(
     let playback_headers: Vec<_> = [
         "x-den-playback-sessions",
         "x-den-read-resources",
+        "x-den-addon-activity",
         "x-den-library-wire",
         "x-den-client",
         "x-den-client-version",
@@ -1098,7 +1176,10 @@ async fn relay_with(
     if !allowed_method {
         return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
     }
-    if read_resource && method != Method::POST {
+    if (read_resource || activity_overlay) && method != Method::POST {
+        return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
+    }
+    if activity_probe && !matches!(method, Method::GET | Method::HEAD) {
         return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
     }
     // On the public web name, Scout and the combined Den addon answer only to a device that holds a household
@@ -1158,7 +1239,7 @@ async fn relay_with(
             return json(StatusCode::NOT_FOUND, "not_found");
         }
     }
-    let playback_owner = (playback || read_resource).then(|| {
+    let playback_owner = (playback || read_resource || activity).then(|| {
         grant.as_ref().map_or_else(
             || {
                 member_claim(&req)
@@ -1312,7 +1393,7 @@ async fn relay_with(
     if regrant && !public_session {
         return json(StatusCode::NOT_FOUND, "not_found");
     }
-    if (playback || playback_probe || read_resource || subtitle_resync.is_some())
+    if (playback || playback_probe || read_resource || activity || subtitle_resync.is_some())
         && state.remux_edge_secret.is_none()
     {
         return json(StatusCode::NOT_FOUND, "not_found");
@@ -1334,13 +1415,14 @@ async fn relay_with(
     let identity = playback
         || playback_probe
         || read_resource
+        || activity
         || subtitle_resync.is_some()
         || guest_configure
         || grant.as_ref().is_some_and(|g| g.scrub || g.manifest);
     let conditions: Vec<_> = [header::IF_NONE_MATCH, header::IF_MODIFIED_SINCE, header::ACCEPT_ENCODING]
         .into_iter()
         .filter(|name| {
-            !(playback || playback_probe || read_resource || subtitle_resync.is_some())
+            !(playback || playback_probe || read_resource || activity || subtitle_resync.is_some())
                 || *name == header::ACCEPT_ENCODING
         })
         .filter(|name| !(identity && *name == header::ACCEPT_ENCODING))
@@ -1568,6 +1650,7 @@ async fn relay_with(
     // session's holder can name, and which counts as the session being used.
     let overlay = grant.as_ref().is_some_and(|guest| guest.overlay);
     let member_read_overlay = read_resource && grant.is_none();
+    let member_activity = activity_overlay && grant.is_none();
     let (method, target, body) = if overlay {
         let Some(body) = grant
             .as_ref()
@@ -1584,6 +1667,11 @@ async fn relay_with(
             return bad_request("read_overlay_target");
         };
         (Method::POST, target, body)
+    } else if member_activity {
+        match unwrap_member_activity_body(&control, &body) {
+            Ok(unwrapped) => (Method::POST, target, unwrapped),
+            Err((status, error)) => return json(status, error),
+        }
     } else if regrant {
         match session_end_url(&target, &body) {
             Some(root) => (Method::HEAD, format!("{root}/master.m3u8"), Bytes::new()),
@@ -1654,7 +1742,7 @@ async fn relay_with(
         .header("x-request-id", rid);
     if overlay || member_read_overlay || resync_request.is_some() {
         out = out.header(header::CONTENT_TYPE, "application/json");
-    } else if let Some(content_type) = content_type.filter(|_| !playback_probe) {
+    } else if let Some(content_type) = content_type.filter(|_| !playback_probe && !activity_probe) {
         out = out.header(header::CONTENT_TYPE, content_type);
     }
     if identity {
@@ -1664,6 +1752,7 @@ async fn relay_with(
         playback
             || playback_probe
             || read_resource
+            || activity
             || subtitle_resync.is_some()
             || grant.as_ref().is_some_and(|guest| guest.remux() || guest.overlay)
     }) {
@@ -3226,6 +3315,91 @@ mod tests {
 
         let extra = json!({ "projectionContext": {}, "request": {}, "credentials": "never" });
         assert!(super::read_projection_body(&serde_json::to_vec(&extra).unwrap()).is_none());
+
+        let owner_kid_settings = json!({
+            "projectionContext": { "profileId": "owner", "role": "owner" },
+            "request": {
+                "profileId": "kid-1",
+                "addon": "addon:0123456789abcdef0123456789abcdef",
+                "scope": "player",
+                "enabled": true
+            }
+        });
+        let unwrapped = super::unwrap_member_activity_body(
+            "/den/sealed-config/activity/settings",
+            &serde_json::to_vec(&owner_kid_settings).unwrap(),
+        )
+        .unwrap();
+        let unwrapped: serde_json::Value = serde_json::from_slice(&unwrapped).unwrap();
+        assert_eq!(unwrapped["profileId"], "kid-1");
+        assert_eq!(unwrapped["enabled"], true);
+
+        let kid_read = json!({
+            "projectionContext": { "profileId": "kid-1", "role": "kid" },
+            "request": { "profileId": "kid-1" }
+        });
+        assert!(super::unwrap_member_activity_body(
+            "/den/sealed-config/activity/settings",
+            &serde_json::to_vec(&kid_read).unwrap(),
+        )
+        .is_ok());
+
+        let kid_mutate = json!({
+            "projectionContext": { "profileId": "kid-1", "role": "kid" },
+            "request": {
+                "profileId": "kid-1",
+                "addon": "addon:0123456789abcdef0123456789abcdef",
+                "scope": "player",
+                "enabled": true
+            }
+        });
+        assert_eq!(
+            super::unwrap_member_activity_body(
+                "/den/sealed-config/activity/settings",
+                &serde_json::to_vec(&kid_mutate).unwrap(),
+            ),
+            Err((StatusCode::FORBIDDEN, "profile_forbidden"))
+        );
+
+        let visitor_req = json!({
+            "projectionContext": { "profileId": "visitor", "role": "visitor" },
+            "request": { "profileId": "owner" }
+        });
+        assert_eq!(
+            super::unwrap_member_activity_body(
+                "/den/sealed-config/activity/settings",
+                &serde_json::to_vec(&visitor_req).unwrap(),
+            ),
+            Err((StatusCode::FORBIDDEN, "visitor_disallowed"))
+        );
+
+        let mismatched_event = json!({
+            "projectionContext": { "profileId": "owner", "role": "owner" },
+            "request": { "profileId": "kid-1", "eventId": "ev-1" }
+        });
+        assert_eq!(
+            super::unwrap_member_activity_body(
+                "/den/sealed-config/activity/events",
+                &serde_json::to_vec(&mismatched_event).unwrap(),
+            ),
+            Err((StatusCode::FORBIDDEN, "profile_mismatch"))
+        );
+
+        let matching_event = json!({
+            "projectionContext": { "profileId": "owner", "role": "owner" },
+            "request": { "profileId": "owner", "eventId": "ev-1" }
+        });
+        let ev = super::unwrap_member_activity_body(
+            "/den/sealed-config/activity/events",
+            &serde_json::to_vec(&matching_event).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&ev).unwrap()["eventId"], "ev-1");
+        assert!(super::unwrap_member_activity_body(
+            "/den/sealed-config/activity/capabilities",
+            &serde_json::to_vec(&matching_event).unwrap(),
+        )
+        .is_err());
     }
 
     #[test]

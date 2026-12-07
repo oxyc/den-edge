@@ -10,6 +10,9 @@
   import Button from '../components/Button.svelte';
   import DetailIcon from '../components/DetailIcon.svelte';
   import Confirm from './Confirm.svelte';
+  import AddonActivitySection, {
+    type ManageableActivityProfile,
+  } from './AddonActivitySection.svelte';
   import SettingRow from './SettingRow.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import { KEY_SERVICES, keyStatus, type KeyCheck, type KeyService } from './keys';
@@ -43,7 +46,9 @@
   import { acceptsAddonURL } from '../lib/prefs';
   import type { Routes } from '../lib/routes';
   import { routePath } from '../lib/route';
-  import { denAddonOf, denConfigureURL } from '../lib/scout';
+  import { denAddonOf, denConfigureURL, type Addon } from '../lib/scout';
+  import type { AddonActivityService } from '../lib/addonActivity';
+  import type { ProjectionContext } from '../lib/addonContent';
   import type { MenuItem } from '../lib/titleActions';
   import type {
     ConnectionsView,
@@ -92,6 +97,10 @@
     viewerOnly = false,
     appleTVTrackerManagement = true,
     presentationOwner,
+    addonActivity = null,
+    scout = null,
+    activityContext = null,
+    activityProfiles = [],
   }: {
     /** Null for a browser using its own library, with no TV linked yet. */
     link: Link | null;
@@ -153,6 +162,10 @@
     /** Legacy Owner may manage SIMKL on Apple TV; persistent Owner has only this exact activity model on Web. */
     appleTVTrackerManagement?: boolean;
     presentationOwner: LibraryJoinPresentationOwner;
+    addonActivity?: AddonActivityService | null;
+    scout?: Addon | null;
+    activityContext?: ProjectionContext | null;
+    activityProfiles?: readonly ManageableActivityProfile[];
   } = $props();
 
   const apiService = (name: KeyService['name']): LibraryApiKeyService =>
@@ -1376,6 +1389,15 @@
       </form>
       {#if addonProblem}<p class="status bad" role="alert">{addonProblem}</p>{/if}
     </SettingRow>
+    {#if addonActivity && scout?.activity && activityContext && activityProfiles.length}
+      <AddonActivitySection
+        activity={addonActivity}
+        {scout}
+        context={activityContext}
+        profiles={activityProfiles}
+        {disabled}
+      />
+    {/if}
   {/if}
 
   <SettingRow

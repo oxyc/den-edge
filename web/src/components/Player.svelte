@@ -13,6 +13,11 @@
   import { SvelteSet } from 'svelte/reactivity';
   import { WATCHED } from '../lib/actions';
   import {
+    AddonPlaybackActivitySession,
+    tmdbActivityTarget,
+    type AddonActivityService,
+  } from '../lib/addonActivity';
+  import {
     canOfferCast,
     CAST_PLAY_MS,
     castFailureNotice,
@@ -233,6 +238,8 @@
     oncontrols,
     onstarted,
     onfailed,
+    addonActivity = null,
+    activityProfileId = null,
   }: {
     title: Title;
     season?: number;
@@ -306,6 +313,10 @@
     onstarted?: () => void;
     /** The player shows a failure, by its kind: a Play on TV request's evidence that it did not start. */
     onfailed?: (failure: string) => void;
+    /** Opt-in addon activity delivery service for the active household (absent for Visitor/public). */
+    addonActivity?: AddonActivityService | null;
+    /** Active persistent profile id pinned to this player session. */
+    activityProfileId?: string | null;
   } = $props();
   const nextHref = $derived(
     typeof nextEpisode === 'object' &&
@@ -753,6 +764,37 @@
   /** Seconds until advance; zero while a natural end still owns metadata recovery. */
   let upNext = $state<number | null>(null);
   let imdb: string | undefined;
+  let activitySession: AddonPlaybackActivitySession | null = null;
+
+  function ensureActivitySession(): AddonPlaybackActivitySession | null {
+    if (activitySession) return activitySession;
+    if (!addonActivity || !activityProfileId || !imdb) return null;
+    if (
+      !addonActivity.hasEnabledAddon(activityProfileId, 'player') &&
+      !addonActivity.hasEnabledAddon(activityProfileId, 'library')
+    )
+      return null;
+    const target = tmdbActivityTarget({
+      mediaType: title.type,
+      tmdbId: title.id,
+      imdbId: imdb,
+      season: title.type === 'tv' ? playingEpisode.season : undefined,
+      episode: title.type === 'tv' ? playingEpisode.episode : undefined,
+      withVideo: true,
+    });
+    if (!target) return null;
+    activitySession = new AddonPlaybackActivitySession(addonActivity, activityProfileId, target);
+    return activitySession;
+  }
+
+  function endActivitySession(completed = false) {
+    if (!activitySession) return;
+    const at = video?.currentTime ?? remoteTime;
+    const total = progressLength() ?? 0;
+    if (completed) activitySession.emitCompletion(at, total);
+    else activitySession.end(at, total);
+    activitySession = null;
+  }
   let hls: Hls | undefined;
   let avplay: SamsungAvplayAdapter | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -4532,8 +4574,11 @@
     // Between an advance's two sessions the held video still has the outgoing episode's clock, until it is emptied.
     if (!session) return;
     const at = video?.currentTime ?? remoteTime;
-    if (at > 0)
-      progress.report(at, progressLength(), slack, { creditsReached: reachedCredits(at) });
+    if (at > 0) {
+      const total = progressLength();
+      progress.report(at, total, slack, { creditsReached: reachedCredits(at) });
+      ensureActivitySession()?.emitProgress('playing', at, total ?? 0);
+    }
   }
 
   /** SkipDB calls an outro "credits"; crossing its aligned start is the same completion evidence tvOS uses. */
@@ -4556,6 +4601,7 @@
     if (tv) setTvPlaybackActive(true);
     scheduleWebControls();
     progress.playing();
+    ensureActivitySession()?.emitPlay(video?.currentTime ?? remoteTime, progressLength() ?? 0);
     onstarted?.();
     clearInterval(timer);
     timer = setInterval(() => report(), REPORT_MS);
@@ -4572,6 +4618,12 @@
     clearInterval(timer);
     progress.paused();
     report();
+    ensureActivitySession()?.emitProgress(
+      'paused',
+      video?.currentTime ?? remoteTime,
+      progressLength() ?? 0,
+      true,
+    );
     if (session) {
       sendHeartbeat(session);
       clearInterval(heartbeat);
@@ -4589,6 +4641,10 @@
       revealWebControls(false);
     }
     progress.complete(video?.currentTime ?? remoteTime);
+    const finishedAt = video?.currentTime ?? remoteTime;
+    const finishedTotal = progressLength() ?? finishedAt;
+    ensureActivitySession()?.emitCompletion(finishedAt, finishedTotal);
+    activitySession = null;
     // For den-edge's own outcome report (`finish()`): this visit reached a natural end, whether or not there is
     // a next episode to count down to.
     reachedNaturalEnd = true;
@@ -6018,6 +6074,14 @@
     return `${language ?? track.name ?? `Track ${n + 1}`}${channels}${track.commentary ? ' · commentary' : ''}`;
   }
 
+  function isPlaybackCompleted(at: number, total: number | undefined): boolean {
+    return (
+      reachedNaturalEnd ||
+      (at > 0 && reachedCredits(at)) ||
+      (at > 0 && total !== undefined && total > 0 && at / total >= WATCHED)
+    );
+  }
+
   function finish() {
     if (ended) return;
     subtitleResyncRequest?.abort();
@@ -6038,11 +6102,16 @@
     // stay on the close path even when the library service is offline or a write is deliberately held.
     if (session) {
       const at = video?.currentTime ?? remoteTime;
+      const total = progressLength();
+      const completed = isPlaybackCompleted(at, total);
       if (at > 0)
-        progress.final(at, progressLength(), {
+        progress.final(at, total, {
           creditsReached: reachedCredits(at),
           naturallyFinished: reachedNaturalEnd,
         });
+      endActivitySession(completed);
+    } else {
+      endActivitySession(false);
     }
     // Before hls.js lets go of the media (`letGo` says why).
     const evidence = terminalEvidence();
@@ -6163,6 +6232,8 @@
     startingSession = undefined;
     // The outgoing episode's own last word, while its session and position are still here.
     report();
+    const outgoingAt = video?.currentTime ?? remoteTime;
+    endActivitySession(isPlaybackCompleted(outgoingAt, progressLength()));
     stay();
     clearInterval(timer);
     clearInterval(heartbeat);

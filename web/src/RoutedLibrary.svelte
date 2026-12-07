@@ -103,7 +103,10 @@
     type JoinAnswer,
     type JoinLibrary,
   } from './lib/browserHousehold';
-  import { setInterfaceLanguage } from './lib/i18n.svelte';
+  import { setInterfaceLanguage, i18n } from './lib/i18n.svelte';
+  import { interfaceLocale } from './lib/interfaceLanguage';
+  import { isPersistentActivityProfile, projectionRole } from './lib/addonActivity';
+  import type { ProjectionContext } from './lib/addonContent';
 
   let {
     link,
@@ -285,6 +288,40 @@
   const householdSettingsModel = $derived(
     profileHouseholdSettingsModel(session, profileCoordinator?.mode ?? null),
   );
+  const settingsActivityProfiles = $derived.by(() => {
+    const active = shown;
+    if (!isPersistentActivityProfile(active.identity) || active.kid) return [];
+    const coordinator = profileCoordinator;
+    if (coordinator && !stagingProfiles && !coordinator.preview) {
+      const persistent = coordinator.choices
+        .filter(
+          (choice): choice is typeof choice & { id: string } =>
+            choice.id !== null && (choice.role === 'owner' || choice.role === 'kid'),
+        )
+        .map((choice) => ({ id: choice.id, name: choice.name }));
+      if (persistent.some((profile) => profile.id === active.identity.id)) return persistent;
+    }
+    return [{ id: active.identity.id, name: 'Owner' }];
+  });
+  const settingsActivityContext = $derived.by((): ProjectionContext | null => {
+    const active = shown;
+    if (!isPersistentActivityProfile(active.identity)) return null;
+    return {
+      interfaceLocale: interfaceLocale(i18n.language),
+      profileId: active.identity.id,
+      role: projectionRole(active.identity, active.kid),
+      contentPolicy: {
+        maximumAge: active.contentPolicy?.maximumAge ?? (active.kid ? 0 : null),
+        unknownRatings: active.contentPolicy?.unknownRatings ?? (active.kid ? 'block' : 'allow'),
+        revision: active.policyKey ?? 'unrestricted',
+      },
+      kidApprovals: active.approvedTitles.map((item) => ({
+        namespace: 'tmdb',
+        type: item.type,
+        id: String(item.id),
+      })),
+    };
+  });
   // Every device belongs in the household's device list when it opens the library, not only after somebody visits
   // Settings on that device. This also makes a TV paired from localhost visible later on d.oxy.fi, where the
   // browser-local pairing record does not exist. The heartbeat is an automatic mutation: wait until both the
@@ -2021,6 +2058,10 @@
                     pendingReset.from === libraryIdentity}
                   heldReset={pendingReset?.held === true}
                   onadoptheld={adoptHeldReset}
+                  addonActivity={shown.household.addonActivity}
+                  scout={shown.household.services.scout}
+                  activityContext={settingsActivityContext}
+                  activityProfiles={settingsActivityProfiles}
                 />
               {:else}
                 <ScreenLoading screen={SettingsScreen} />

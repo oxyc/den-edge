@@ -100,19 +100,28 @@ describe('findScout', () => {
     const asked: [string, RequestInit | undefined][] = [];
     const fetchImpl: typeof fetch = async (input, init) => {
       asked.push([String(input), init]);
-      return String(input).endsWith('/playback/capabilities')
-        ? Response.json({ v: 1, playbackSessions: 1, minimumClientVersion: 411 })
-        : new Response(JSON.stringify({ id: DEN.id }));
+      if (String(input).endsWith('/playback/capabilities'))
+        return Response.json({ v: 1, playbackSessions: 1, minimumClientVersion: 411 });
+      if (String(input).endsWith('/activity/capabilities'))
+        return Response.json({
+          v: 1,
+          addonActivity: 1,
+          minimumClientVersion: 412,
+          minimumLibraryWire: 6,
+        });
+      return new Response(JSON.stringify({ id: DEN.id }));
     };
     expect(await findScout([install], ROUTES, fetchImpl)).toEqual({
       install: install.replace('/manifest.json', ''),
       base: '/den/sealed-cfg',
       playback: '/den/sealed-cfg/playback',
       read: '/den/sealed-cfg/read',
+      activity: '/den/sealed-cfg/activity',
     });
     expect(asked.map(([url]) => url)).toEqual([
       '/den/sealed-cfg/manifest.json',
       '/den/sealed-cfg/playback/capabilities',
+      '/den/sealed-cfg/activity/capabilities',
     ]);
     expect(asked[1]?.[1]).toMatchObject({ cache: 'no-store' });
     const headers = new Headers(asked[1]?.[1]?.headers);
@@ -126,10 +135,12 @@ describe('findScout', () => {
       Response.json({ v: 1, playbackSessions: 1, minimumClientVersion: 412 }),
       Response.json({ v: 2, playbackSessions: 1, minimumClientVersion: 411 }),
     ]) {
-      const fetchImpl: typeof fetch = async (input) =>
-        String(input).endsWith('/playback/capabilities')
-          ? capability.clone()
-          : new Response(JSON.stringify({ id: DEN.id }));
+      const fetchImpl: typeof fetch = async (input) => {
+        if (String(input).endsWith('/playback/capabilities')) return capability.clone();
+        if (String(input).endsWith('/activity/capabilities'))
+          return new Response(null, { status: 404 });
+        return new Response(JSON.stringify({ id: DEN.id }));
+      };
       expect(await findScout([install], ROUTES, fetchImpl)).toEqual({
         install: install.replace('/manifest.json', ''),
         base: '/den/sealed-cfg',
@@ -166,6 +177,7 @@ describe('findScout', () => {
   it('keeps combined installs on legacy playback when the live probe fails', async () => {
     const fetchImpl: typeof fetch = async (input) => {
       if (String(input).endsWith('/playback/capabilities')) throw new TypeError('offline');
+      if (String(input).endsWith('/activity/capabilities')) throw new TypeError('offline');
       return new Response(JSON.stringify({ id: DEN.id }));
     };
     expect(await findScout([install], ROUTES, fetchImpl)).toEqual({

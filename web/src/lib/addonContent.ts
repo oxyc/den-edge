@@ -1,7 +1,7 @@
 import { relayFetch } from './relayFetch';
 
 export const READ_RESOURCES_VERSION = 1;
-export const READ_RESOURCES_CLIENT_VERSION = 411;
+export const READ_RESOURCES_CLIENT_VERSION = 412;
 export const READ_RESOURCES_LIBRARY_WIRE = 6;
 
 export interface ContentIdentity {
@@ -18,6 +18,7 @@ export interface VideoIdentity {
 export interface ProjectionContext {
   interfaceLocale: string;
   profileId: string;
+  role?: 'owner' | 'kid' | 'adult' | 'visitor';
   contentPolicy: {
     maximumAge: number | null;
     unknownRatings: 'allow' | 'block';

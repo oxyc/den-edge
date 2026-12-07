@@ -587,7 +587,8 @@ fn preflight() -> Response {
             "content-type, x-den-link, x-den-library-token, x-den-library-member, \
              x-den-exclusive-attempt, x-den-successor-token, x-den-grant, \
              x-den-wire, x-den-wire-min, x-den-generation, idempotency-key, \
-             x-den-playback-sessions, x-den-client, x-den-client-version, x-den-interface-locale",
+             x-den-playback-sessions, x-den-read-resources, x-den-addon-activity, \
+             x-den-library-wire, x-den-client, x-den-client-version, x-den-interface-locale",
         ),
     );
     headers.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
@@ -1053,6 +1054,23 @@ pub(crate) fn den_read_route(path: &str) -> Option<&'static str> {
     }
 }
 
+/// A configured or virtual combined-Den install's addon activity consent and event routes (`activity-events-v1`).
+/// Keep the operation set closed: Edge promotes the authenticated profile context into Hearth's private overlay
+/// only for `/activity/settings` and `/activity/events`.
+pub(crate) fn den_activity_route(path: &str) -> Option<&'static str> {
+    let rest = path.strip_prefix("/den/")?;
+    let (config, operation) = rest.split_once('/')?;
+    if config.is_empty() || config.contains('/') {
+        return None;
+    }
+    match operation {
+        "activity/capabilities" => Some("/den/:config/activity/capabilities"),
+        "activity/settings" => Some("/den/:config/activity/settings"),
+        "activity/events" => Some("/den/:config/activity/events"),
+        _ => None,
+    }
+}
+
 /// A stable label per route, so a key in a path never becomes a metric label or a log field.
 pub fn route_label(path: &str) -> &'static str {
     if let Some(rest) = path.strip_prefix("/reel/") {
@@ -1063,6 +1081,9 @@ pub fn route_label(path: &str) -> &'static str {
     }
     if let Some(read) = den_read_route(path) {
         return read;
+    }
+    if let Some(activity) = den_activity_route(path) {
+        return activity;
     }
     match path {
         "/health" => "/health",

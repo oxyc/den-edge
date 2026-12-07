@@ -1,3 +1,4 @@
+import { AddonActivityService } from './addonActivity';
 import type { ContentServiceClientPort } from './contentServiceClient';
 import type { LibraryModel, LibraryModelLease } from './libraryModel.svelte';
 import type { ConnectionsView } from './libraryServiceProtocol';
@@ -26,6 +27,7 @@ export type HouseholdIdentity =
 export class HouseholdSession {
   readonly services: SessionServices;
   readonly policy: ProfilePolicy | null;
+  readonly addonActivity = new AddonActivityService();
   readonly #model: LibraryModel | null;
   #closed = false;
   #foregroundReady = false;
@@ -158,6 +160,7 @@ export class HouseholdSession {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.addonActivity.close();
     this.services.stop();
     this.#model?.close();
     this.closeWorkerServices();

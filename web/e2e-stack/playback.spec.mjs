@@ -31,6 +31,7 @@ const DESIGNED_MISSES = [
   /^\/warnings\/imdb\//,
   /^\/skipdb\//,
   /^\/capabilities\/profiles$/, // profiles are off on this name
+  /^\/den\/[^/]+\/activity\/capabilities$/, // older Hearth stacks predate activity-events-v1
 ];
 
 let stack;

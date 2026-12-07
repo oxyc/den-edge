@@ -9,6 +9,11 @@ import { isLanURL } from './prefs';
 import { relayFetch } from './relayFetch';
 import { within, type Routes } from './routes';
 import { PLAYBACK_CLIENT_VERSION, playbackHeaders } from './playback';
+import {
+  ADDON_ACTIVITY_CLIENT_VERSION,
+  ADDON_ACTIVITY_LIBRARY_WIRE,
+  ADDON_ACTIVITY_VERSION,
+} from './addonActivity';
 
 export interface Addon {
   /** The install URL as the library holds it, without `/manifest.json`: what den-remux takes. */
@@ -19,6 +24,8 @@ export interface Addon {
   playback?: string;
   /** Hearth's provider-neutral configured-addon read projection. */
   read?: string;
+  /** Hearth's provider-neutral addon activity route. */
+  activity?: string;
 }
 
 export const SCOUT = { name: 'scout', id: 'com.den.scout', path: '/scout' };
@@ -179,6 +186,32 @@ async function hasPlayback(base: string, fetchImpl: typeof fetch): Promise<boole
   }
 }
 
+/** A live, uncached probe of Hearth's opt-in addon activity contract (member bases only). */
+async function hasActivity(base: string, fetchImpl: typeof fetch): Promise<boolean> {
+  if (base.startsWith('/den/~')) return true;
+  try {
+    const locale = globalThis.document?.documentElement.lang || 'en-US';
+    const response = await fetchImpl(`${base}/activity/capabilities`, {
+      headers: {
+        accept: 'application/json',
+        'x-den-addon-activity': String(ADDON_ACTIVITY_VERSION),
+        'x-den-client': 'web',
+        'x-den-client-version': String(ADDON_ACTIVITY_CLIENT_VERSION),
+        'x-den-library-wire': String(ADDON_ACTIVITY_LIBRARY_WIRE),
+        'x-den-interface-locale': locale,
+      },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 426) return true;
+    if (!response.ok) return false;
+    const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    return body?.v === ADDON_ACTIVITY_VERSION && body?.addonActivity === ADDON_ACTIVITY_VERSION;
+  } catch {
+    return false;
+  }
+}
+
 /** The first of the library's plugins that is the service `want` names, confirmed by its manifest. */
 export async function findAddon(
   plugins: string[],
@@ -222,10 +255,15 @@ export async function findScout(
   if (legacy) return legacy;
   const den = denMatches.find((addon) => addon !== null);
   if (!den) return null;
+  const [playbackSupported, activitySupported] = await Promise.all([
+    hasPlayback(den.base, fetchImpl),
+    hasActivity(den.base, fetchImpl),
+  ]);
   return {
     ...den,
     read: `${den.base}/read`,
-    ...((await hasPlayback(den.base, fetchImpl)) ? { playback: `${den.base}/playback` } : {}),
+    ...(activitySupported ? { activity: `${den.base}/activity` } : {}),
+    ...(playbackSupported ? { playback: `${den.base}/playback` } : {}),
   };
 }
 

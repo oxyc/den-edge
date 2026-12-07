@@ -1494,4 +1494,17 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Follow: 'Seguir',
   Unfollow: 'Dejar de seguir',
   'From titles you follow': 'De los títulos que sigues',
+  'Activity sharing': 'Compartir actividad',
+  'Send playback and library activity to opted-in plugins':
+    'Enviar actividad de reproducción y biblioteca a los complementos elegidos',
+  'Playback activity': 'Actividad de reproducción',
+  'Library activity': 'Actividad de biblioteca',
+  'Loading plugins…': 'Cargando complementos…',
+  'No installed plugins support activity sharing.':
+    'Ningún complemento instalado admite compartir actividad.',
+  'Turning sharing on starts from now and doesn’t backfill earlier history.':
+    'Activar el envío empieza desde ahora y no incluye el historial anterior.',
+  'Update Den to use activity sharing.': 'Actualiza Den para usar esta opción.',
+  'Update Den to change activity sharing.': 'Actualiza Den para cambiar esta opción.',
+  'Couldn’t save activity sharing.': 'No se pudo guardar el ajuste.',
 };

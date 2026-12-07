@@ -50,7 +50,7 @@ describe('provider-neutral addon content', () => {
     expect(url).toBe('/den/config/read/catalog');
     expect(init?.headers).toMatchObject({
       'x-den-read-resources': '1',
-      'x-den-client-version': '411',
+      'x-den-client-version': '412',
       'x-den-library-wire': '6',
     });
     expect(JSON.parse(String(init?.body))).toEqual({
