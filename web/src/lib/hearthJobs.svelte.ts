@@ -224,7 +224,15 @@ export class HearthJobsStore {
     const context = this.#context?.();
     if (!client || !context) throw new HearthJobsUnavailableError(404);
     const generation = this.#generation;
-    const resolved = await client.resolve(request, context, signal);
+    let resolved;
+    try {
+      resolved = await client.resolve(request, context, signal);
+    } catch (cause) {
+      if (generation === this.#generation && !signal?.aborted) {
+        this.#handleError(cause, true);
+      }
+      throw cause;
+    }
     if (generation !== this.#generation) throw new Error('jobs_session_replaced');
     return this.#runMutation((current, cutoverId) =>
       current.start(resolved.target, cutoverId, signal),

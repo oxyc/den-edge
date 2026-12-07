@@ -16,6 +16,7 @@
     updateProgress,
   } from '../src/lib/actions';
   import { titleKey } from '../src/lib/library';
+  import type { HearthJobsSnapshot } from '../src/lib/hearthJobs';
   import type { TitleRef } from '../src/lib/libraryServiceProtocol';
   import { parseRoute, type Route } from '../src/lib/route';
   import { activeProfileSession, type ProfileSession } from '../src/lib/profileSession.svelte';
@@ -113,61 +114,6 @@
   const withDownload = params.has('downloading');
   const homeDownloads = params.has('home-downloads');
   const downloadAt = Date.now();
-  // Seed persisted fixture data directly. `startRow` is a write operation and real callers invoke it only after an
-  // interaction, when deferred policy is ready; running it while this component is constructed would make every
-  // read-only fixture depend on the mutation module during startup.
-  const downloadRow: SettingsRow = {
-    kind: 'set',
-    schema: 2,
-    name: 'download:movie:9001:-1:-1',
-    values: {
-      release: {
-        value: {
-          string:
-            '{"identity":"fixture-download.mkv","label":"Fixture download","url":"/scout/p/fixture-download"}',
-        },
-        at: [downloadAt, 0, 'test'],
-      },
-      title: {
-        value: {
-          string: '{"mediaId":9001,"mediaType":"movie","title":"Fixture download"}',
-        },
-        at: [downloadAt, 0, 'test'],
-      },
-      queuedAt: { value: { int: downloadAt }, at: [downloadAt, 0, 'test'] },
-    },
-  };
-  const homeDownloadRows = homeDownloads
-    ? ['Active download', 'Ready download', 'Unavailable download', 'Failed download'].map(
-        (title, index): SettingsRow => {
-          const at = downloadAt + index;
-          return {
-            kind: 'set',
-            schema: 2,
-            name: `download:movie:${9100 + index}:-1:-1`,
-            values: {
-              release: {
-                value: {
-                  string: JSON.stringify({
-                    identity: title,
-                    label: title,
-                    url: `/scout/p/home-${index}`,
-                  }),
-                },
-                at: [at, 0, 'test'],
-              },
-              title: {
-                value: {
-                  string: JSON.stringify({ mediaId: 9100 + index, mediaType: 'movie', title }),
-                },
-                at: [at, 0, 'test'],
-              },
-              queuedAt: { value: { int: at }, at: [at, 0, 'test'] },
-            },
-          };
-        },
-      )
-    : [];
   let route = $state<Route>(
     params.get('page') === 'watchlist'
       ? { page: 'watchlist' }
@@ -309,8 +255,6 @@
                 } satisfies EpisodeRow,
               ]
             : []),
-          ...(withDownload ? [downloadRow] : []),
-          ...homeDownloadRows,
         ]
       : [],
   );
@@ -550,32 +494,118 @@
     window as unknown as { denTestHistoryDetails: typeof library.historyDetails }
   ).denTestHistoryDetails = library.historyDetails;
   publish = () => library.publish();
+  type FixtureJobSpec = {
+    id: number;
+    title: string;
+    state: 'active' | 'completed' | 'cancelled' | 'failed';
+    progress?: { completedBytes: number; totalBytes: number };
+    updatedAt: number;
+  };
+  let fixtureJobs: FixtureJobSpec[] = [
+    ...(withDownload
+      ? [
+          {
+            id: 9001,
+            title: 'Fixture download',
+            state: 'active' as const,
+            progress: { completedBytes: 250_000_000, totalBytes: 1_000_000_000 },
+            updatedAt: downloadAt,
+          },
+        ]
+      : []),
+    ...(homeDownloads
+      ? [
+          // Newest-first queue order puts failed, cancelled, and ready before active so Home must group active first.
+          {
+            id: 9103,
+            title: 'Failed download',
+            state: 'failed' as const,
+            updatedAt: downloadAt + 3,
+          },
+          {
+            id: 9102,
+            title: 'Unavailable download',
+            state: 'cancelled' as const,
+            updatedAt: downloadAt + 2,
+          },
+          {
+            id: 9101,
+            title: 'Ready download',
+            state: 'completed' as const,
+            updatedAt: downloadAt + 1,
+          },
+          {
+            id: 9100,
+            title: 'Active download',
+            state: 'active' as const,
+            progress: { completedBytes: 250_000_000, totalBytes: 1_000_000_000 },
+            updatedAt: downloadAt,
+          },
+        ]
+      : []),
+  ];
+  const buildFixtureJobsSnapshot = (): HearthJobsSnapshot => ({
+    denJobs: {
+      version: 1,
+      phase: 'active',
+      cutoverId: 'fixture-cutover',
+      minimumClientGeneration: 1,
+    },
+    records: {
+      requests: fixtureJobs.map((job) => ({
+        requestId: `req_${job.id}`,
+        kind: 'film',
+        target: { kind: 'film', ref: `target_${job.id}` },
+        status:
+          job.state === 'cancelled'
+            ? 'cancelled'
+            : job.state === 'completed'
+              ? 'completed'
+              : 'active',
+        requestedAt: job.updatedAt,
+      })),
+      references: fixtureJobs.map((job) => ({
+        referenceId: `ref_${job.id}`,
+        requestId: `req_${job.id}`,
+        jobId: `job_${job.id}`,
+        status:
+          job.state === 'cancelled'
+            ? 'cancelled'
+            : job.state === 'completed'
+              ? 'completed'
+              : 'active',
+      })),
+      jobs: fixtureJobs.map((job) => ({
+        jobId: `job_${job.id}`,
+        target: { kind: 'film', ref: `target_${job.id}` },
+        state: job.state,
+        attempt: 1,
+        ...(job.progress ? { progress: job.progress } : {}),
+        actions:
+          job.state === 'failed' ? ['retry', 'cancel'] : job.state === 'active' ? ['cancel'] : [],
+        createdAt: job.updatedAt,
+        updatedAt: job.updatedAt,
+      })),
+    },
+    targets: fixtureJobs.map((job) => ({
+      target: { kind: 'film', ref: `target_${job.id}` },
+      content: { namespace: 'tmdb', type: 'movie', id: String(job.id) },
+      video: { content: { namespace: 'tmdb', type: 'movie', id: String(job.id) }, id: 'movie' },
+      name: job.title,
+    })),
+  });
+  const fixtureJobsFetch: typeof fetch = async () => Response.json(buildFixtureJobsSnapshot());
   if (homeDownloads) {
-    library.coordinator.answers.set(homeDownloadRows[0].name, {
-      state: 'preparing',
-      progress: 0.25,
-    });
-    library.coordinator.answers.set(homeDownloadRows[1].name, { state: 'ready' });
-    library.coordinator.answers.set(homeDownloadRows[2].name, { state: 'refused' });
-    library.coordinator.answers.set(homeDownloadRows[3].name, {
-      state: 'preparing',
-      progress: 0.5,
-      fetch: { state: 'failed' },
-    });
-    // Provider completion republishes the same DownloadsView as a real queue refresh.
     (window as unknown as { denTestFinishDownload: () => void }).denTestFinishDownload = () => {
-      library.coordinator.answers.set(homeDownloadRows[0].name, { state: 'ready' });
-      publish();
+      fixtureJobs = fixtureJobs.map((job) =>
+        job.id === 9100 ? { ...job, state: 'completed', progress: undefined } : job,
+      );
+      void library.session.household.hearthJobs.refresh();
     };
     (window as unknown as { denTestClearReadyDownloads: () => void }).denTestClearReadyDownloads =
       () => {
-        stored = stored.filter(
-          (row) =>
-            row.kind !== 'set' ||
-            !homeDownloadRows.slice(0, 2).some((download) => download.name === row.name),
-        );
-        rowsVersion++;
-        publish();
+        fixtureJobs = fixtureJobs.filter((job) => job.id !== 9100 && job.id !== 9101);
+        void library.session.household.hearthJobs.refresh();
       };
   }
   const visitor = params.has('visitor');
@@ -721,6 +751,19 @@
   const requestedLanguage = params.get('language');
   if (requestedLanguage === 'es' || requestedLanguage === 'sv')
     void setInterfaceLanguage(requestedLanguage);
+  if (withDownload || homeDownloads) {
+    session.services.scout = {
+      install: 'https://hearth.test/fixture',
+      base: '/den/fixture',
+      playback: '/den/fixture/playback',
+      jobs: '/den/fixture/jobs',
+    };
+    library.session.household.hearthJobs.configure(
+      '/den/fixture/jobs',
+      () => ({ profileId: 'fixture-owner', role: 'owner', interfaceLocale: 'en-US' }),
+      fixtureJobsFetch,
+    );
+  }
   if (playBoundary || receiptUnsupported) {
     session.services.scout = {
       install: 'https://hearth.test/fixture',

@@ -3507,6 +3507,11 @@
       This library was updated by a newer version of Den. Update Den on this device, then open it
       again.
     </p>
+    {#if !__DEN_TV__}
+      <button type="button" class="retry" onclick={() => location.reload()}>
+        {i18n.phrase('Reload')}
+      </button>
+    {/if}
   </section>
 {:else if model && (!overview || !policyReady) && !serviceFailed}
   <!-- No spinner: a first read from den-edge draws its progress on the navigation bar, and any other open is too

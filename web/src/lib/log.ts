@@ -5,6 +5,7 @@
 import { blankEpisode, blankTitle } from './actions';
 import { exclusive } from './exclusive';
 import { handleJobsUpgradeRequired, WEB_JOBS_CLIENT_GENERATION } from './hearthJobs';
+import { MAX_SUPPORTED_LIBRARY_WIRE } from './libraryUpdateRequired';
 import { householdScoped } from './householdScope';
 import { resetAssistantRows } from './libraryAssistantAuthority';
 import { PRE_V4_BACKUP_ERROR } from './libraryErrors';
@@ -4314,7 +4315,10 @@ export class LibraryLog {
         code === 'client_reload_required' ||
         code === 'client_update_required'
       ) {
-        this.upgradeRequired = this.wireMin;
+        this.upgradeRequired =
+          code === 'upgrade_required'
+            ? this.wireMin
+            : Math.max(this.wireMin, MAX_SUPPORTED_LIBRARY_WIRE + 1);
         if (code === 'client_reload_required' || code === 'client_update_required') {
           handleJobsUpgradeRequired({ error: code, reload: code === 'client_reload_required' });
         }

@@ -87,11 +87,7 @@ pub fn jobs_gate_response(
         return None;
     }
     let reply = |status: StatusCode, body: serde_json::Value| {
-        (
-            status,
-            [(CONTENT_TYPE, "application/json"), (CACHE_CONTROL, "no-store")],
-            body.to_string(),
-        )
+        (status, [(CONTENT_TYPE, "application/json"), (CACHE_CONTROL, "no-store")], body.to_string())
             .into_response()
     };
     let client_kind = headers.get("x-den-client").and_then(|v| v.to_str().ok()).unwrap_or("web");
@@ -123,10 +119,7 @@ pub fn jobs_gate_response(
         ));
     }
     if state.jobs_phase == JobsPhase::Active && route == JobsGateRoute::LegacyQueue {
-        return Some(reply(
-            StatusCode::GONE,
-            serde_json::json!({ "error": "legacy_jobs_retired" }),
-        ));
+        return Some(reply(StatusCode::GONE, serde_json::json!({ "error": "legacy_jobs_retired" })));
     }
     None
 }

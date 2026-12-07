@@ -2084,6 +2084,27 @@ describe('LibraryLog', () => {
     for (const request of requests) expect(request.headers).toMatchObject({ 'x-den-wire': '4' });
   });
 
+  it('latches upgradeRequired above wire 5 when /batch refuses with 426 client_reload_required', async () => {
+    const server = await edge([row(1)]);
+    const gated: typeof fetch = async (input, init = {}) => {
+      if (String(input).endsWith('/batch')) {
+        return new Response(
+          JSON.stringify({
+            error: 'client_reload_required',
+            minimumClientGeneration: 2,
+            reload: true,
+          }),
+          { status: 426, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return server.fetchImpl(input, init);
+    };
+    const log = (await LibraryLog.open(LIBRARY_KEY, gated, undefined, null))!;
+    expect(await log.write(row(2))).toBeNull();
+    expect(log.upgradeRequired).toBeGreaterThan(5);
+    expect(log.readOnly).toBe(true);
+  });
+
   it('opens a configuration-only household with wire 5 while retaining v4 rows', async () => {
     const server = await edge([row(1)]);
     const requests: RequestInit[] = [];

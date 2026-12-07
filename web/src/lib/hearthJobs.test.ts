@@ -392,6 +392,47 @@ describe('HearthJobsClient and HearthJobsStore (hearth-jobs-v1)', () => {
     expect(reads).toBe(2);
   });
 
+  it('latches store error state when /targets/resolve fails with 426, 503, or 403', async () => {
+    for (const [status, body, check] of [
+      [
+        426,
+        { error: 'client_update_required', minimumClientGeneration: 2 },
+        (store: HearthJobsStore) => expect(store.updateRequired).toBe(true),
+      ],
+      [
+        503,
+        { error: 'jobs_cutover_in_progress' },
+        (store: HearthJobsStore) => {
+          expect(store.cutoverInProgress).toBe(true);
+          expect(store.canMutate).toBe(false);
+        },
+      ],
+      [
+        403,
+        { error: 'jobs_personal_install_required' },
+        (store: HearthJobsStore) => {
+          expect(store.mutationRefused).toBe(true);
+          expect(store.canMutate).toBe(false);
+        },
+      ],
+    ] as const) {
+      const store = new HearthJobsStore();
+      const resolveErrorFetch: typeof fetch = async (input) => {
+        if (String(input).endsWith('/targets/resolve')) {
+          return new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return Response.json(activeSnapshot());
+      };
+      store.configure('/den/cfg/jobs', () => CONTEXT, resolveErrorFetch);
+      await store.refresh();
+      await expect(store.startFilm(603)).rejects.toThrow();
+      check(store);
+    }
+  });
+
   it('builds canonical film and episode target requests', () => {
     expect(filmTargetRequest(603)).toEqual({
       kind: 'film',

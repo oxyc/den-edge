@@ -937,20 +937,18 @@ fn guest_overlay_body(
     );
     let jobs_resolve_route =
         crate::handler::den_jobs_route(path) == Some("/den/:config/jobs/targets/resolve");
-    let projection = if crate::handler::den_read_route(path).is_some()
-        || activity_overlay_route
-        || jobs_resolve_route
-    {
-        let (projection, operation) = read_projection_body(body)?;
-        request.insert("body".into(), operation);
-        Some(projection)
-    } else {
-        if !body.is_empty() {
-            let original: serde_json::Value = serde_json::from_slice(body).ok()?;
-            request.insert("body".into(), original);
-        }
-        None
-    };
+    let projection =
+        if crate::handler::den_read_route(path).is_some() || activity_overlay_route || jobs_resolve_route {
+            let (projection, operation) = read_projection_body(body)?;
+            request.insert("body".into(), operation);
+            Some(projection)
+        } else {
+            if !body.is_empty() {
+                let original: serde_json::Value = serde_json::from_slice(body).ok()?;
+                request.insert("body".into(), original);
+            }
+            None
+        };
     let mut envelope = serde_json::Map::from_iter([
         ("host".into(), serde_json::Value::Object(host)),
         ("request".into(), serde_json::Value::Object(request)),
@@ -1200,37 +1198,6 @@ async fn relay_with(
     if activity_probe && !matches!(method, Method::GET | Method::HEAD) {
         return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
     }
-    if let Some(route) = jobs_route {
-        let valid_method = match route {
-            "/den/:config/jobs" => matches!(method, Method::GET | Method::HEAD | Method::POST),
-            "/den/:config/jobs/targets/resolve" => method == Method::POST,
-            _ => matches!(method, Method::GET | Method::HEAD),
-        };
-        if !valid_method {
-            return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
-        }
-        // A guest without their own personal Den install may not spend the host's debrid download quota.
-        if grant.as_ref().is_some_and(|guest| !guest.personal_den) && method == Method::POST {
-            return json(StatusCode::FORBIDDEN, "jobs_personal_install_required");
-        }
-        let gate_route = if jobs_resolve {
-            crate::JobsGateRoute::TargetResolve
-        } else {
-            crate::JobsGateRoute::Jobs
-        };
-        if let Some(gated) =
-            crate::jobs_gate_response(state, req.headers(), gate_route, method == Method::POST)
-        {
-            return gated;
-        }
-    }
-    if (legacy_wanted && method == Method::POST) || cancel {
-        if let Some(gated) =
-            crate::jobs_gate_response(state, req.headers(), crate::JobsGateRoute::LegacyQueue, true)
-        {
-            return gated;
-        }
-    }
     // On the public web name, Scout and the combined Den addon answer only to a device that holds a household
     // library here. A grant guest has already passed its separate authentication above and skips this gate.
     //
@@ -1286,6 +1253,34 @@ async fn relay_with(
         let claim = member_claim(&req);
         if !crate::library::is_household_member(state, claim.as_deref()).await {
             return json(StatusCode::NOT_FOUND, "not_found");
+        }
+    }
+    if let Some(route) = jobs_route {
+        let valid_method = match route {
+            "/den/:config/jobs" => matches!(method, Method::GET | Method::HEAD | Method::POST),
+            "/den/:config/jobs/targets/resolve" => method == Method::POST,
+            _ => matches!(method, Method::GET | Method::HEAD),
+        };
+        if !valid_method {
+            return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
+        }
+        // A guest without their own personal Den install may not read or mutate the host's download jobs.
+        if grant.as_ref().is_some_and(|guest| guest.segment.is_none()) {
+            return json(StatusCode::FORBIDDEN, "jobs_personal_install_required");
+        }
+        let gate_route =
+            if jobs_resolve { crate::JobsGateRoute::TargetResolve } else { crate::JobsGateRoute::Jobs };
+        if let Some(gated) =
+            crate::jobs_gate_response(state, req.headers(), gate_route, method == Method::POST)
+        {
+            return gated;
+        }
+    }
+    if (legacy_wanted && method == Method::POST) || cancel {
+        if let Some(gated) =
+            crate::jobs_gate_response(state, req.headers(), crate::JobsGateRoute::LegacyQueue, true)
+        {
+            return gated;
         }
     }
     let playback_owner = (playback || read_resource || activity || jobs).then(|| {
@@ -3504,8 +3499,7 @@ mod tests {
     #[tokio::test]
     async fn jobs_cutover_gate_enforces_stale_reload_freezing_and_retired_legacy_queue() {
         let dir = std::env::temp_dir().join(format!("den-edge-jobs-gate-{}", std::process::id()));
-        let mut state =
-            crate::AppState::new(crate::store::Store::open(&dir, 1 << 20).unwrap(), None, false);
+        let mut state = crate::AppState::new(crate::store::Store::open(&dir, 1 << 20).unwrap(), None, false);
         state.jobs_phase = crate::JobsPhase::Active;
         state.jobs_min_client_generation = 1;
 
@@ -3545,6 +3539,120 @@ mod tests {
             crate::jobs_gate_response(&state, &fresh_web, crate::JobsGateRoute::Jobs, true).unwrap();
         assert_eq!(freezing.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(crate::jobs_gate_response(&state, &fresh_web, crate::JobsGateRoute::Jobs, false).is_none());
+    }
+
+    #[tokio::test]
+    async fn host_only_guest_and_unauthenticated_web_cannot_reach_jobs() {
+        use crate::handler::tests::body_json;
+        use sha2::{Digest, Sha256};
+
+        let (tx, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = upstream.local_addr().unwrap();
+        let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+            let tx = tx.clone();
+            async move {
+                let method = req.method().clone();
+                let path = req.uri().path().to_owned();
+                let headers = req.headers().clone();
+                let body = axum::body::to_bytes(req.into_body(), 16 * 1024).await.unwrap();
+                let _ = tx.send((method, path, headers, body));
+                let mut response = Response::new(Body::from(
+                    json!({
+                        "denJobs": { "version": 1, "phase": "active", "cutoverId": "cut_1", "minimumClientGeneration": 1 },
+                        "records": { "requests": [], "references": [], "jobs": [] },
+                        "targets": []
+                    })
+                    .to_string(),
+                ));
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::CONTENT_TYPE, "application/json".parse().unwrap());
+                response
+            }
+        });
+        tokio::spawn(async move { axum::serve(upstream, app).await.unwrap() });
+
+        let mut h = Harness::new();
+        let state = Arc::get_mut(&mut h.state).unwrap();
+        state.relays = crate::parse_relays(&format!("/den=http://{addr}"));
+        state.remux_edge_secret = Some("edge-secret".into());
+        state.den_playback_enabled = true;
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.example");
+        let claim = registered_library(&h).await;
+        let state = Arc::get_mut(&mut h.state).unwrap();
+        state.new_libraries = crate::library::NewLibraries::Members;
+        state.jobs_phase = crate::JobsPhase::Active;
+        state.jobs_min_client_generation = 1;
+
+        // Public unauthenticated callers must get 404 (not 426 cutover disclosure).
+        let unauth_post =
+            h.send("POST", "/den/sealed-config/jobs", Some("{}".into()), &[("host", "d.example")]).await;
+        assert_eq!(unauth_post.status(), StatusCode::NOT_FOUND);
+        let unauth_get = h.send("GET", "/den/sealed-config/jobs", None, &[("host", "d.example")]).await;
+        assert_eq!(unauth_get.status(), StatusCode::NOT_FOUND);
+        assert!(received.try_recv().is_err());
+
+        // Host-only guest (shares host den install, has no personal den_install) gets 403 on GET & POST.
+        let made = h
+            .send(
+                "POST",
+                &format!("/lib/{LIB}/grants"),
+                Some(
+                    json!({"name":"HostOnly", "addons":["den"], "installs":{"den":"D".repeat(64)}})
+                        .to_string(),
+                ),
+                &[("x-den-library-member", &claim)],
+            )
+            .await;
+        assert_eq!(made.status(), StatusCode::CREATED);
+        let made = body_json(made).await;
+        let gid = made["gid"].as_str().unwrap();
+        let secret = "b".repeat(43);
+        let hash = crate::oauth::b64url(&Sha256::digest(secret.as_bytes()));
+        let redeemed = h
+            .send(
+                "POST",
+                "/grant/redeem",
+                Some(json!({"code":made["code"],"secretHash":hash}).to_string()),
+                &[],
+            )
+            .await;
+        assert_eq!(redeemed.status(), StatusCode::OK);
+        let guest_claim = format!("{gid}:{secret}");
+        let guest_headers =
+            [("host", "d.example"), ("x-den-grant", guest_claim.as_str()), ("x-den-client-generation", "1")];
+        for (method, path, body) in [
+            ("GET", format!("/den/~{gid}/jobs"), None),
+            ("POST", format!("/den/~{gid}/jobs"), Some("{}".into())),
+            ("POST", format!("/den/~{gid}/jobs/targets/resolve"), Some("{}".into())),
+        ] {
+            let res = h.send(method, &path, body, &guest_headers).await;
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{method} {path}");
+            assert_eq!(body_json(res).await["error"], "jobs_personal_install_required");
+        }
+        assert!(received.try_recv().is_err());
+
+        // Attach a personal Den install to the guest -> GET & POST /den/~<gid>/jobs succeed.
+        let install_headers = [
+            ("host", "d.example"),
+            ("x-den-grant", guest_claim.as_str()),
+            ("content-type", "application/json"),
+        ];
+        let installed = h
+            .send(
+                "PUT",
+                &format!("/den/~{gid}/config"),
+                Some(json!({"install": "P".repeat(64)}).to_string()),
+                &install_headers,
+            )
+            .await;
+        assert_eq!(installed.status(), StatusCode::NO_CONTENT);
+        let ok_get = h.send("GET", &format!("/den/~{gid}/jobs"), None, &guest_headers).await;
+        assert_eq!(ok_get.status(), StatusCode::OK);
+        let (_, path, headers, _) = received.recv().await.unwrap();
+        assert_eq!(path, "/den/_guest");
+        assert_eq!(headers["x-den-owner"], format!("grant:{gid}"));
     }
 
     #[test]

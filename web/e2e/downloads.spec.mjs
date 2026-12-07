@@ -374,7 +374,7 @@ test('season download submits one durable Hearth intent and enforces Retry, Canc
   // Only the failed job advertises Retry.
   await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(1);
   await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.getByText('Queued')).toBeVisible();
+  await expect(page.locator('.download-status').getByText('Queued', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
 
   // Cancel one episode leaves the other two.
