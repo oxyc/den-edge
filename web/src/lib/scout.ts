@@ -19,6 +19,8 @@ export interface Addon {
   playback?: string;
   /** Hearth's provider-neutral configured-addon read projection. */
   read?: string;
+  /** Hearth's provider-neutral addon activity route. */
+  activity?: string;
 }
 
 export const SCOUT = { name: 'scout', id: 'com.den.scout', path: '/scout' };
@@ -225,6 +227,7 @@ export async function findScout(
   return {
     ...den,
     read: `${den.base}/read`,
+    activity: `${den.base}/activity`,
     ...((await hasPlayback(den.base, fetchImpl)) ? { playback: `${den.base}/playback` } : {}),
   };
 }

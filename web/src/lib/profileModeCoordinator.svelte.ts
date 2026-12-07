@@ -281,6 +281,11 @@ export class ProfileModeCoordinator {
     this.#visitorLock = visitorLock;
     this.#connections = this.#household.controlConnections();
     this.#directory = directory;
+    if (directory) {
+      this.#household.addonActivity.purgeProfiles(
+        directory.profiles.flatMap((profile) => (profile.id ? [profile.id] : [])),
+      );
+    }
     this.#profileModels = profileModels;
     this.#preview = directory !== null && profileModels === null;
     this.#pendingOwner = owner;
@@ -825,6 +830,11 @@ export class ProfileModeCoordinator {
     const approvalProfile = this.#kidTitleApprovalPresentationAuthority?.profile;
     const previousApprovalChoice = approvalProfile ? this.#choice(approvalProfile) : undefined;
     this.#directory = directory;
+    if (directory) {
+      this.#household.addonActivity.purgeProfiles(
+        directory.profiles.flatMap((profile) => (profile.id ? [profile.id] : [])),
+      );
+    }
     const nextApprovalChoice = approvalProfile ? this.#choice(approvalProfile) : undefined;
     if (
       approvalProfile &&

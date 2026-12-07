@@ -1,4 +1,9 @@
 <script lang="ts">
+  import {
+    addonActivityTarget,
+    makeActivityId,
+    type AddonActivityService,
+  } from '../lib/addonActivity';
   import { savedAddonContent, setAddonContentSaved } from '../lib/addonState';
   import {
     contentIdentityKey,
@@ -26,6 +31,8 @@
     stateScope,
     model,
     addonState,
+    addonActivity = null,
+    activityProfileId = null,
     active,
   }: {
     client: AddonReadClient;
@@ -36,6 +43,8 @@
     stateScope: string | null;
     model: LibraryModel | null;
     addonState?: Immutable<NonNullable<SettingsView['addonState']>>;
+    addonActivity?: AddonActivityService | null;
+    activityProfileId?: string | null;
     active: boolean;
   } = $props();
 
@@ -96,17 +105,34 @@
     return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
   };
 
+  function captureSaved(next: boolean) {
+    if (!addonActivity || !activityProfileId) return;
+    const target = addonActivityTarget(identity);
+    if (!target) return;
+    addonActivity.capture({
+      eventId: `${makeActivityId()}:${next ? 'save' : 'remove'}`,
+      profileId: activityProfileId,
+      kind: next ? 'save' : 'remove',
+      target,
+      policyAllowed: true,
+    });
+  }
+
   function toggleSaved() {
     saved = !saved;
     if (!model) {
       setAddonContentSaved(stateScope, identity, saved);
+      captureSaved(saved);
       return;
     }
     const next = saved;
-    void model.setAddonContentSaved(identity, next).catch(() => {
-      if (saved === next) saved = !next;
-      failure = 'Couldn’t save that. Check your connection and try again.';
-    });
+    void model.setAddonContentSaved(identity, next).then(
+      () => captureSaved(next),
+      () => {
+        if (saved === next) saved = !next;
+        failure = 'Couldn’t save that. Check your connection and try again.';
+      },
+    );
   }
 
   async function open(video: AddonVideo) {
@@ -219,6 +245,8 @@
     {stateScope}
     {model}
     {addonState}
+    {addonActivity}
+    {activityProfileId}
     {active}
     onclose={() => (player = undefined)}
   />

@@ -931,7 +931,11 @@ fn guest_overlay_body(
     if let Some(query) = query.filter(|query| !query.is_empty()) {
         request.insert("query".into(), serde_json::Value::String(query.to_owned()));
     }
-    let projection = if crate::handler::den_read_route(path).is_some() {
+    let activity_overlay_route = matches!(
+        crate::handler::den_activity_route(path),
+        Some("/den/:config/activity/settings" | "/den/:config/activity/events")
+    );
+    let projection = if crate::handler::den_read_route(path).is_some() || activity_overlay_route {
         let (projection, operation) = read_projection_body(body)?;
         request.insert("body".into(), operation);
         Some(projection)
@@ -974,7 +978,11 @@ fn read_projection_body(body: &[u8]) -> Option<(serde_json::Value, serde_json::V
 fn member_read_overlay_body(method: &Method, path: &str, body: &[u8]) -> Option<Bytes> {
     let rest = path.strip_prefix("/den/")?;
     let (personal, operation) = rest.split_once('/')?;
-    if personal.is_empty() || personal.contains('/') || !operation.starts_with("read/") {
+    if personal.is_empty()
+        || personal.contains('/')
+        || !(operation.starts_with("read/")
+            || matches!(operation, "activity/settings" | "activity/events"))
+    {
         return None;
     }
     let (projection, operation_body) = read_projection_body(body)?;
@@ -1058,6 +1066,13 @@ async fn relay_with(
     let playback_route = crate::handler::den_playback_route(req.uri().path());
     let playback = playback_route.is_some();
     let read_resource = crate::handler::den_read_route(req.uri().path()).is_some();
+    let activity_route = crate::handler::den_activity_route(req.uri().path());
+    let activity_probe = activity_route == Some("/den/:config/activity/capabilities");
+    let activity_overlay = matches!(
+        activity_route,
+        Some("/den/:config/activity/settings" | "/den/:config/activity/events")
+    );
+    let activity = activity_probe || activity_overlay;
     let playback_probe = playback_route == Some("/den/:config/playback/capabilities");
     let playback_start = playback_route == Some("/den/:config/playback/sessions") && method == Method::POST;
     let playback_replace = playback_route == Some("/den/:config/playback/sessions/:id/:action")
@@ -1066,6 +1081,7 @@ async fn relay_with(
     let playback_headers: Vec<_> = [
         "x-den-playback-sessions",
         "x-den-read-resources",
+        "x-den-addon-activity",
         "x-den-library-wire",
         "x-den-client",
         "x-den-client-version",
@@ -1098,7 +1114,10 @@ async fn relay_with(
     if !allowed_method {
         return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
     }
-    if read_resource && method != Method::POST {
+    if (read_resource || activity_overlay) && method != Method::POST {
+        return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
+    }
+    if activity_probe && !matches!(method, Method::GET | Method::HEAD) {
         return json(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed");
     }
     // On the public web name, Scout and the combined Den addon answer only to a device that holds a household
@@ -1158,7 +1177,7 @@ async fn relay_with(
             return json(StatusCode::NOT_FOUND, "not_found");
         }
     }
-    let playback_owner = (playback || read_resource).then(|| {
+    let playback_owner = (playback || read_resource || activity).then(|| {
         grant.as_ref().map_or_else(
             || {
                 member_claim(&req)
@@ -1312,7 +1331,7 @@ async fn relay_with(
     if regrant && !public_session {
         return json(StatusCode::NOT_FOUND, "not_found");
     }
-    if (playback || playback_probe || read_resource || subtitle_resync.is_some())
+    if (playback || playback_probe || read_resource || activity || subtitle_resync.is_some())
         && state.remux_edge_secret.is_none()
     {
         return json(StatusCode::NOT_FOUND, "not_found");
@@ -1334,13 +1353,14 @@ async fn relay_with(
     let identity = playback
         || playback_probe
         || read_resource
+        || activity
         || subtitle_resync.is_some()
         || guest_configure
         || grant.as_ref().is_some_and(|g| g.scrub || g.manifest);
     let conditions: Vec<_> = [header::IF_NONE_MATCH, header::IF_MODIFIED_SINCE, header::ACCEPT_ENCODING]
         .into_iter()
         .filter(|name| {
-            !(playback || playback_probe || read_resource || subtitle_resync.is_some())
+            !(playback || playback_probe || read_resource || activity || subtitle_resync.is_some())
                 || *name == header::ACCEPT_ENCODING
         })
         .filter(|name| !(identity && *name == header::ACCEPT_ENCODING))
@@ -1567,7 +1587,7 @@ async fn relay_with(
     // What den-remux is asked: for a grant, whether the named session is live — its signed playlist, which only the
     // session's holder can name, and which counts as the session being used.
     let overlay = grant.as_ref().is_some_and(|guest| guest.overlay);
-    let member_read_overlay = read_resource && grant.is_none();
+    let member_read_overlay = (read_resource || activity_overlay) && grant.is_none();
     let (method, target, body) = if overlay {
         let Some(body) = grant
             .as_ref()
@@ -1654,7 +1674,7 @@ async fn relay_with(
         .header("x-request-id", rid);
     if overlay || member_read_overlay || resync_request.is_some() {
         out = out.header(header::CONTENT_TYPE, "application/json");
-    } else if let Some(content_type) = content_type.filter(|_| !playback_probe) {
+    } else if let Some(content_type) = content_type.filter(|_| !playback_probe && !activity_probe) {
         out = out.header(header::CONTENT_TYPE, content_type);
     }
     if identity {
@@ -1664,6 +1684,7 @@ async fn relay_with(
         playback
             || playback_probe
             || read_resource
+            || activity
             || subtitle_resync.is_some()
             || grant.as_ref().is_some_and(|guest| guest.remux() || guest.overlay)
     }) {
@@ -3226,6 +3247,28 @@ mod tests {
 
         let extra = json!({ "projectionContext": {}, "request": {}, "credentials": "never" });
         assert!(super::read_projection_body(&serde_json::to_vec(&extra).unwrap()).is_none());
+
+        for op in ["settings", "events"] {
+            let activity = super::member_read_overlay_body(
+                &Method::POST,
+                &format!("/den/sealed-config/activity/{op}"),
+                &serde_json::to_vec(&body).unwrap(),
+            )
+            .unwrap();
+            let activity: serde_json::Value = serde_json::from_slice(&activity).unwrap();
+            assert_eq!(activity["personal"], "sealed-config");
+            assert_eq!(
+                activity.pointer("/request/path").and_then(|v| v.as_str()),
+                Some(format!("/activity/{op}").as_str())
+            );
+            assert_eq!(activity.pointer("/projectionContext/interfaceLocale"), Some(&json!("es-UY")));
+        }
+        assert!(super::member_read_overlay_body(
+            &Method::POST,
+            "/den/sealed-config/activity/capabilities",
+            &serde_json::to_vec(&body).unwrap(),
+        )
+        .is_none());
     }
 
     #[test]

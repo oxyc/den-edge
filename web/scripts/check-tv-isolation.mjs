@@ -235,7 +235,9 @@ if (process.argv.includes('--capture')) {
   // 53,791. Allow the next 128-byte boundary.
   // 2026-11-27 (den#477): Follow and the Updates list (buttons, empty and error notes, and the four event captions) in
   // Swedish and Spanish measure 54,227 on top of den#476 (+436). Allow the next 128-byte boundary containing it.
-  if (current.translationGzip > 54272) throw new Error('Lazy translation catalog budget exceeded');
+  // 2026-12-07 (#1507): Opt-in addon activity sharing Settings copy (10 phrases in Spanish and Swedish) measures
+  // 54,570 (+343). Allow the next 128-byte boundary plus one step for CI gzip variance.
+  if (current.translationGzip > 54784) throw new Error('Lazy translation catalog budget exceeded');
   // The series poster fade (one stream-list search per series at the episode its poster asks about, with the
   // Continue Watching targets it reads) adds 1.0 KiB to the poster graph versus main, which sat 0.5 KiB under the
   // ceiling. Allow one KiB; the initial and catalog ceilings are unchanged.
@@ -564,5 +566,8 @@ if (process.argv.includes('--capture')) {
   // reduces initial parse while adding gzip framing overhead across dist/. Allow the next 128-byte boundary.
   // Persist AiringStore and confirmed NewEpisodes in localStorage so caught-up and newly aired Continue Watching
   // cards render immediately on refresh without waiting for Atlas or source rechecks. Allow the next 128-byte boundary.
-  if (coreTotalDelta > 152832) throw new Error('Browser total JS/CSS budget exceeded');
+  // Opt-in addon activity events via Hearth (#1507): protocol/client/queue/session module, playback and library
+  // capture hooks, and lazy Settings › Activity sharing UI measured 160,259 on main at 00165332. Allow the next
+  // 128-byte boundary plus one step for CI gzip variance; initial startup delta remains -79,800.
+  if (coreTotalDelta > 160512) throw new Error('Browser total JS/CSS budget exceeded');
 }

@@ -25,6 +25,9 @@
   } from './settings/credits';
   import { householdAssistantFetch, relayFetch } from './lib/relayFetch';
   import { findAddon, findAtlas, REEL, type Addon } from './lib/scout';
+  import type { AddonActivityService } from './lib/addonActivity';
+  import type { ProjectionContext } from './lib/addonContent';
+  import type { ManageableActivityProfile } from './settings/AddonActivitySection.svelte';
   import { fetchRoutes, type Routes } from './lib/routes';
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
@@ -61,6 +64,10 @@
     onadoptheld,
     oninterfacelanguage,
     preferences = null,
+    addonActivity = null,
+    scout = null,
+    activityContext = null,
+    activityProfiles = [],
   }: {
     link: Link | null;
     model: LibraryModel;
@@ -82,6 +89,10 @@
     heldReset?: boolean;
     onadoptheld?: () => Promise<void>;
     oninterfacelanguage?: (language: InterfaceLanguage) => void;
+    addonActivity?: AddonActivityService | null;
+    scout?: Addon | null;
+    activityContext?: ProjectionContext | null;
+    activityProfiles?: readonly ManageableActivityProfile[];
   } = $props();
 
   type SettingsAuthority = {
@@ -627,6 +638,10 @@
           removeDevice={removeLibraryDevice}
           viewerOnly={__DEN_TV_LEGACY_JS_CORE__}
           presentationOwner={joinPresentation}
+          {addonActivity}
+          {scout}
+          {activityContext}
+          {activityProfiles}
         />{/key}
       {#snippet recovery()}
         {#key authority.model}

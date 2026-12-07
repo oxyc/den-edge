@@ -141,7 +141,14 @@
   import type { ContentNewEpisodes } from './lib/contentServiceProtocol';
   import { airingStore } from './lib/airing.svelte';
   import { recheckEpisode } from './lib/seasonDownloads.svelte';
-  import { AddonReadClient } from './lib/addonContent';
+  import { AddonReadClient, type ProjectionContext } from './lib/addonContent';
+  import {
+    HearthActivityClient,
+    isPersistentActivityProfile,
+    makeActivityId,
+    projectionRole,
+    tmdbActivityTarget,
+  } from './lib/addonActivity';
   import { interfaceLocale } from './lib/interfaceLanguage';
   import { AddonCataloguesScreen, AddonDetailScreen } from './lib/screens.svelte';
 
@@ -444,21 +451,56 @@
   /** The library's addons (`set:plugins`), and scout among them — what playing here needs. */
   const plugins = $derived(discovered.plugins);
   const scout = $derived(discovered.scout);
+  const addonProjectionContext = $derived<ProjectionContext>({
+    interfaceLocale: interfaceLocale(i18n.language),
+    profileId: session.identity.id,
+    role: projectionRole(session.identity, session.kid),
+    contentPolicy: {
+      maximumAge: session.contentPolicy?.maximumAge ?? (session.kid ? 0 : null),
+      unknownRatings: session.contentPolicy?.unknownRatings ?? (session.kid ? 'block' : 'allow'),
+      revision: session.policyKey ?? 'unrestricted',
+    },
+    kidApprovals: session.approvedTitles.map((item) => ({
+      namespace: 'tmdb',
+      type: item.type,
+      id: String(item.id),
+    })),
+  });
   const addonRead = $derived(
-    scout?.read
-      ? new AddonReadClient(scout.read, {
-          interfaceLocale: interfaceLocale(i18n.language),
-          profileId: session.identity.id,
-          contentPolicy: {
-            maximumAge: session.contentPolicy?.maximumAge ?? (session.kid ? 0 : null),
-            unknownRatings:
-              session.contentPolicy?.unknownRatings ?? (session.kid ? 'block' : 'allow'),
-            revision: session.policyKey ?? 'unrestricted',
-          },
-          kidApprovals: [],
-        })
-      : null,
+    scout?.read ? new AddonReadClient(scout.read, addonProjectionContext) : null,
   );
+  const addonActivity = $derived(
+    isPersistentActivityProfile(session.identity) ? session.household.addonActivity : null,
+  );
+  const activityProfileId = $derived(
+    isPersistentActivityProfile(session.identity) ? session.identity.id : null,
+  );
+  $effect(() => {
+    const service = addonActivity;
+    const profileId = activityProfileId;
+    const base = scout?.activity;
+    const read = addonRead;
+    if (!service || !profileId || !base) return;
+    service.configure(new HearthActivityClient(base, () => addonProjectionContext));
+    const onOnline = () => service.connectivityRestored();
+    window.addEventListener('online', onOnline);
+    const controller = new AbortController();
+    if (session.foregrounded || route.page === 'addon' || route.page === 'title') {
+      if (read) {
+        void read
+          .addons(controller.signal)
+          .then((addons) => {
+            if (!controller.signal.aborted) service.setAddons(addons);
+          })
+          .catch(() => {});
+      }
+      void service.refreshSettings(profileId, controller.signal);
+    }
+    return () => {
+      controller.abort();
+      window.removeEventListener('online', onOnline);
+    };
+  });
   const atlas = $derived(discovered.atlas);
   const atlasReady = $derived(discovered.atlasReady);
   const reel = $derived(discovered.reel);
@@ -1407,8 +1449,37 @@
     return saved;
   }
 
-  const toggleWatchlist = (title: Title, on: boolean) =>
-    runCommand(
+  let activityCaptureTail: Promise<void> = Promise.resolve();
+
+  function queueLibraryActivity(title: Title, emit: (imdbId: string) => void): void {
+    const service = addonActivity;
+    const profileId = activityProfileId;
+    if (!service || !profileId || !service.hasEnabledAddon(profileId, 'library')) return;
+    const restricted = session.restricted;
+    const region = detailPrefs.region;
+    const ceiling = detailPrefs.ceiling;
+    const content = session.content;
+    activityCaptureTail = activityCaptureTail
+      .then(async () => {
+        if (restricted) {
+          const blocked = await playGuard(title, { content, region, ceiling, restricted });
+          if (blocked) return;
+        }
+        let imdbId = title.imdbId;
+        if (!imdbId || !/^tt\d+$/.test(imdbId)) {
+          const answer = await content
+            .query({ kind: 'title.external-id', title: { type: title.type, id: title.id } })
+            .catch(() => null);
+          imdbId = answer?.imdbId.state === 'ready' ? answer.imdbId.value : undefined;
+        }
+        if (!imdbId || !/^tt\d+$/.test(imdbId)) return;
+        emit(imdbId);
+      })
+      .catch(() => {});
+  }
+
+  const toggleWatchlist = async (title: Title, on: boolean) => {
+    const ok = await runCommand(
       profileActivity
         ? () => profileActivity.setWatchlisted(title, on)
         : model
@@ -1416,6 +1487,26 @@
           : undefined,
       title,
     );
+    if (ok) {
+      const profileId = activityProfileId;
+      const service = addonActivity;
+      const mutationId = makeActivityId();
+      if (service && profileId) {
+        queueLibraryActivity(title, (imdbId) => {
+          const target = tmdbActivityTarget({ mediaType: title.type, tmdbId: title.id, imdbId });
+          if (!target) return;
+          service.capture({
+            eventId: `${mutationId}:${on ? 'save' : 'remove'}`,
+            profileId,
+            kind: on ? 'save' : 'remove',
+            target,
+            policyAllowed: true,
+          });
+        });
+      }
+    }
+    return ok;
+  };
   const setReaction = (title: Title, reaction: 'seen' | 'dislike' | 'like' | 'love' | null) =>
     runCommand(
       profileActivity
@@ -1470,6 +1561,28 @@
       title,
     );
     if (!ok) session.notify(SAVE_FAILED);
+    else if (addonActivity && activityProfileId) {
+      const service = addonActivity;
+      const profileId = activityProfileId;
+      const mutationId = makeActivityId();
+      queueLibraryActivity(title, (imdbId) => {
+        const target = tmdbActivityTarget({
+          mediaType: 'tv',
+          tmdbId: title.id,
+          imdbId,
+          season,
+          episode,
+        });
+        if (!target) return;
+        service.capture({
+          eventId: `${mutationId}:${seen ? 'watched' : 'unwatched'}`,
+          profileId,
+          kind: seen ? 'watched' : 'unwatched',
+          target,
+          policyAllowed: true,
+        });
+      });
+    }
     return ok;
   }
 
@@ -1485,12 +1598,29 @@
           return false;
         }
       }
-      return await runCommand(
+      const ok = await runCommand(
         profileActivity
           ? () => profileActivity.setWatched(title, seen)
           : () => model!.setWatched(title, seen),
         title,
       );
+      if (ok && addonActivity && activityProfileId) {
+        const service = addonActivity;
+        const profileId = activityProfileId;
+        const mutationId = makeActivityId();
+        queueLibraryActivity(title, (imdbId) => {
+          const target = tmdbActivityTarget({ mediaType: title.type, tmdbId: title.id, imdbId });
+          if (!target) return;
+          service.capture({
+            eventId: `${mutationId}:${seen ? 'watched' : 'unwatched'}`,
+            profileId,
+            kind: seen ? 'watched' : 'unwatched',
+            target,
+            policyAllowed: true,
+          });
+        });
+      }
+      return ok;
     } catch {
       failure = SAVE_FAILED;
       return false;
@@ -1511,7 +1641,7 @@
   async function markSeasonSeen(title: Title, season: number, episodes: number[], seen: boolean) {
     if (!episodes.length) return;
     const tv = title.type === 'tv' ? { type: 'tv' as const, id: title.id } : null;
-    return runCommand(
+    const ok = await runCommand(
       profileActivity
         ? () => profileActivity.setSeasonWatched(title, season, episodes, seen)
         : model && tv
@@ -1519,6 +1649,28 @@
           : undefined,
       title,
     );
+    if (ok && tv && addonActivity && activityProfileId) {
+      const service = addonActivity;
+      const profileId = activityProfileId;
+      const mutationId = makeActivityId();
+      const ordered = [...episodes];
+      queueLibraryActivity(title, (imdbId) => {
+        const targets = ordered
+          .map((episode) =>
+            tmdbActivityTarget({ mediaType: 'tv', tmdbId: title.id, imdbId, season, episode }),
+          )
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+        if (!targets.length) return;
+        service.captureVideos({
+          mutationId,
+          profileId,
+          kind: seen ? 'watched' : 'unwatched',
+          targets,
+          policyAllowed: true,
+        });
+      });
+    }
+    return ok;
   }
 
   /**
@@ -3379,6 +3531,8 @@
     stateScope={session.identity.retainedScope}
     {model}
     addonState={model?.settings.value?.addonState}
+    {addonActivity}
+    {activityProfileId}
     {active}
   />
 {:else if route.page === 'addon'}
@@ -3864,6 +4018,8 @@
       oncontrols={(controls) => (tvControls = controls)}
       onstarted={() => remotePlayStarted(target)}
       onfailed={(failure) => remotePlayFailed(target, failure)}
+      {addonActivity}
+      {activityProfileId}
       onclose={closePlayer}
     />
   {/key}

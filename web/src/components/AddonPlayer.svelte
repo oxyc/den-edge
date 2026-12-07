@@ -1,5 +1,10 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import {
+    AddonPlaybackActivitySession,
+    addonActivityTarget,
+    type AddonActivityService,
+  } from '../lib/addonActivity';
   import { addonVideoProgress, setAddonVideoProgress } from '../lib/addonState';
   import {
     addonContentHref,
@@ -26,6 +31,8 @@
     stateScope,
     model,
     addonState,
+    addonActivity = null,
+    activityProfileId = null,
     active,
     onclose,
   }: {
@@ -37,6 +44,8 @@
     stateScope: string | null;
     model: LibraryModel | null;
     addonState?: Immutable<NonNullable<SettingsView['addonState']>>;
+    addonActivity?: AddonActivityService | null;
+    activityProfileId?: string | null;
     active: boolean;
     onclose: () => void;
   } = $props();
@@ -52,6 +61,27 @@
   let playerRoot = $state<HTMLElement>();
   let playing = $state(false);
   let lastSavedSecond = 0;
+  let activitySession: AddonPlaybackActivitySession | null = null;
+
+  const currentSeconds = () =>
+    element && Number.isFinite(element.currentTime) ? element.currentTime : 0;
+  const currentDuration = () =>
+    element && Number.isFinite(element.duration) ? element.duration : 0;
+
+  function ensureActivitySession(): AddonPlaybackActivitySession | null {
+    if (activitySession) return activitySession;
+    if (video.behavior?.isLive === true || !addonActivity || !activityProfileId) return null;
+    const target = addonActivityTarget(video.identity.content, video.identity);
+    if (!target) return null;
+    activitySession = new AddonPlaybackActivitySession(addonActivity, activityProfileId, target);
+    return activitySession;
+  }
+
+  function endActivitySession() {
+    if (!activitySession) return;
+    activitySession.end(currentSeconds(), currentDuration());
+    activitySession = null;
+  }
 
   const canPlay = (source: SourceOption) =>
     source.readiness === 'ready' && source.actions.includes('play') && !!answer.contentRef;
@@ -106,6 +136,7 @@
     failure = undefined;
     externalAction = undefined;
     selectedSource = source;
+    endActivitySession();
     session?.neutral?.close();
     const target = document.createElement('video');
     const nativePlayer =
@@ -157,7 +188,9 @@
   }
 
   function progress() {
-    if (!element || Math.abs(element.currentTime - lastSavedSecond) < 5) return;
+    if (!element) return;
+    activitySession?.emitProgress('playing', currentSeconds(), currentDuration());
+    if (Math.abs(element.currentTime - lastSavedSecond) < 5) return;
     lastSavedSecond = element.currentTime;
     saveProgress();
   }
@@ -315,11 +348,13 @@
   });
 
   onDestroy(() => {
+    endActivitySession();
     session?.dispose?.();
     session?.neutral?.close();
   });
 
   function closePlayer() {
+    endActivitySession();
     saveProgress();
     onclose();
   }
@@ -361,14 +396,21 @@
       crossorigin="anonymous"
       playsinline
       ontimeupdate={progress}
-      onplay={() => (playing = true)}
+      onplay={() => {
+        playing = true;
+        ensureActivitySession()?.emitPlay(currentSeconds(), currentDuration());
+      }}
       onpause={() => {
         playing = false;
         saveProgress();
+        activitySession?.emitProgress('paused', currentSeconds(), currentDuration(), true);
       }}
       onended={() => {
         playing = false;
         saveProgress(true);
+        const duration = currentDuration();
+        ensureActivitySession()?.emitCompletion(duration || currentSeconds(), duration);
+        activitySession = null;
       }}
       onerror={() => (failure = deliveryFailure())}
     >

@@ -1737,6 +1737,7 @@ pub fn allowed(addon: &str, method: &Method, rest: &str) -> bool {
         "den" => {
             let playback = crate::handler::den_playback_route(&format!("/den/guest{rest}"));
             let read_resource = crate::handler::den_read_route(&format!("/den/guest{rest}"));
+            let activity_route = crate::handler::den_activity_route(&format!("/den/guest{rest}"));
             (read && matches!(rest, "/configure" | "/configure/" | "/config-key" | "/manifest.json"))
                 || matches!(
                     (playback, method),
@@ -1748,6 +1749,10 @@ pub fn allowed(addon: &str, method: &Method, rest: &str) -> bool {
                         | (Some("/den/:config/playback/sessions/:id/tracks"), &Method::PUT)
                 )
                 || (read_resource.is_some() && *method == Method::POST)
+                || (matches!(
+                    activity_route,
+                    Some("/den/:config/activity/settings" | "/den/:config/activity/events")
+                ) && *method == Method::POST)
                 || (*method == Method::POST && matches!(rest, "/availability" | "/validate"))
                 || (read
                     && (under("/stream")
@@ -2758,6 +2763,13 @@ mod tests {
             assert!(allowed("den", &post, &format!("/read/{operation}")), "{operation}");
             assert!(!allowed("den", &get, &format!("/read/{operation}")), "{operation}");
         }
+        for operation in ["settings", "events"] {
+            assert!(allowed("den", &post, &format!("/activity/{operation}")), "{operation}");
+            assert!(!allowed("den", &get, &format!("/activity/{operation}")), "{operation}");
+        }
+        assert!(!allowed("den", &get, "/activity/capabilities"));
+        assert!(!allowed("den", &post, "/activity/capabilities"));
+        assert!(!allowed("den", &post, "/activity/unknown"));
         assert!(!allowed("den", &post, "/read/configure"));
         assert!(!allowed("den", &options, "/playback"));
         assert!(!allowed("den", &options, "/validate"));
