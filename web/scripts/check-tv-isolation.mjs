@@ -562,5 +562,7 @@ if (process.argv.includes('--capture')) {
   // routed-library chunk, prewarm DedicatedWorker when SharedWorker is absent, prune offscreen subtrees in
   // pageSnapshot, and eliminate Home/Watchlist/Player reshuffles and GPU blur overhead. Splitting two lazy chunks
   // reduces initial parse while adding gzip framing overhead across dist/. Allow the next 128-byte boundary.
-  if (coreTotalDelta > 151808) throw new Error('Browser total JS/CSS budget exceeded');
+  // Persist AiringStore and confirmed NewEpisodes in localStorage so caught-up and newly aired Continue Watching
+  // cards render immediately on refresh without waiting for Atlas or source rechecks. Allow the next 128-byte boundary.
+  if (coreTotalDelta > 152832) throw new Error('Browser total JS/CSS budget exceeded');
 }
