@@ -558,5 +558,9 @@ if (process.argv.includes('--capture')) {
   // ceiling): the configured catalog shelves and filters, generic metadata/detail route, source/subtitle selection,
   // progress and saved-state identity, and the browser/TV player transport. The screens and HLS decoder stay lazy;
   // the shared route and client protocol remain provider-neutral. Allow the next 128-byte boundary, retaining 102.
-  if (coreTotalDelta > 147968) throw new Error('Browser total JS/CSS budget exceeded');
+  // Home/app performance (#1512 + follow-up): code-split AddonDetail and AddonCatalogues off the initial
+  // routed-library chunk, prewarm DedicatedWorker when SharedWorker is absent, prune offscreen subtrees in
+  // pageSnapshot, and eliminate Home/Watchlist/Player reshuffles and GPU blur overhead. Splitting two lazy chunks
+  // reduces initial parse while adding gzip framing overhead across dist/. Allow the next 128-byte boundary.
+  if (coreTotalDelta > 151808) throw new Error('Browser total JS/CSS budget exceeded');
 }

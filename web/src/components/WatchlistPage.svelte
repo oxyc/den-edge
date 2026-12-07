@@ -559,7 +559,10 @@
       </h2>
       <TypeFilter
         value={savedKind}
-        onchange={(value) => (savedKind = value)}
+        onchange={(value) => {
+          savedKind = value;
+          savedDrawn = STEP;
+        }}
         label="Show in Watchlist"
       />
     </div>
@@ -570,7 +573,7 @@
   </section>
 {/if}
 
-{#if (historyPage?.facets.all ?? history.length) && savedDrawn >= savedShown.length}
+{#if historyPage?.facets.all ?? history.length}
   <section aria-label="Watched">
     <div class="heading">
       <h2>Watched <span class="count">{shownTotal}</span></h2>

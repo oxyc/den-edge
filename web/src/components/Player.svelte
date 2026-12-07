@@ -10140,6 +10140,9 @@
   .web-custom-player.web-controls-hidden .web-centre,
   .web-custom-player.web-controls-hidden .web-centre-glyph,
   .web-custom-player.web-controls-hidden .web-bar {
+    --web-glass-blur: none;
+    --glass-blur: none;
+
     opacity: 0;
   }
 

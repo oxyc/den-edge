@@ -59,8 +59,12 @@
    * it mounts (`loaded`), with no fade at all.
    */
   let painted = $state('');
+  let settled = $state('');
   function loaded(node: HTMLImageElement) {
-    if (node.complete && node.naturalWidth) painted = node.src;
+    if (node.complete && node.naturalWidth) {
+      painted = node.src;
+      settled = node.src;
+    }
   }
   $effect(() => {
     void artwork;
@@ -673,7 +677,11 @@
 
 <div class="media" bind:this={frame} data-detail-media>
   {#if backdrop || poster}
-    {#if placeholder && backdrop}<img class="under" src={placeholder} alt="" />{/if}
+    {#if placeholder && backdrop && settled !== backdrop}<img
+        class="under"
+        src={placeholder}
+        alt=""
+      />{/if}
     <img
       class="backdrop"
       class:portrait={!backdrop}
@@ -684,15 +692,24 @@
       use:loaded
       onload={(event) => {
         const image = event.currentTarget as HTMLImageElement;
-        painted = image.src;
+        const src = image.src;
+        painted = src;
         canMountTrailer = true;
         // A one-off animation rather than a standing `transition`, which kept the picture on a layer of its
         // own for good and shifted the antialiasing of what is drawn beside it.
-        if (!reduced && placeholder)
-          image.animate([{ opacity: 0 }, {}], {
+        if (!reduced && placeholder) {
+          const animation = image.animate([{ opacity: 0 }, {}], {
             duration: 150,
             easing: 'ease-out',
           });
+          void animation.finished
+            .then(() => {
+              if (painted === src) settled = src;
+            })
+            .catch(() => {});
+        } else {
+          settled = src;
+        }
       }}
       onerror={() => (canMountTrailer = true)}
     />

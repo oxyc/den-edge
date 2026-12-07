@@ -50,27 +50,36 @@ export function capturePage(
       return effect instanceof KeyframeEffect ? effect.target : null;
     }),
   );
-  const seen = (node: HTMLElement) => {
-    if (animated.has(node)) return true;
-    const box = node.getBoundingClientRect();
-    // An empty box can still hold what paints (a wrapper, a zero-height positioning parent).
-    if (box.width === 0 || box.height === 0) return true;
-    return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
-  };
   /** Each node scrolled away from its origin, by node: a copy made later finds its own by the same walk. */
   const offsets = new Map<Element, { x: number; y: number }>();
   const painted = new Map<Element, string[]>();
-  for (const node of [source, ...source.querySelectorAll<HTMLElement>('*')]) {
+  const walk = (node: HTMLElement) => {
     if (node.scrollLeft || node.scrollTop)
       offsets.set(node, { x: node.scrollLeft, y: node.scrollTop });
-    // The page's own opacity is its entrance (RoutePage), not its content: a copy taken mid-fade stays opaque.
-    if (node === source || !seen(node)) continue;
-    const style = getComputedStyle(node);
-    painted.set(
-      node,
-      PAINTED.map((property) => style.getPropertyValue(property)),
-    );
-  }
+    let visitChildren = true;
+    if (node !== source) {
+      const isAnimated = animated.has(node);
+      const box = node.getBoundingClientRect();
+      const empty = box.width === 0 || box.height === 0;
+      const inView =
+        box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+      if (!isAnimated && !empty && !inView) {
+        // Skip entire offscreen subtrees instead of walking thousands of off-viewport cards.
+        visitChildren = false;
+      } else if (isAnimated || (!empty && inView)) {
+        const style = getComputedStyle(node);
+        painted.set(
+          node,
+          PAINTED.map((property) => style.getPropertyValue(property)),
+        );
+      }
+    }
+    if (!visitChildren) return;
+    for (let child = node.firstElementChild; child; child = child.nextElementSibling) {
+      if (child instanceof HTMLElement) walk(child);
+    }
+  };
+  walk(source);
   let made:
     | {
         copy: HTMLElement;

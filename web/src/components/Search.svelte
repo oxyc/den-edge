@@ -257,28 +257,30 @@
   // elsewhere must not empty a grid someone is scrolling. It waits while a query is typed, and is still where it
   // was once the query is cleared.
   const feed = $derived.by(() => {
-    const refs = watchedRefs.filter((ref) => exploreType === 'all' || ref.type === exploreType);
-    const row =
-      history === true && !catalogSelection.length
-        ? {
-            id: `seen-${exploreType}`,
-            title: 'Seen',
-            load: async (page: number, signal?: AbortSignal) => {
-              const batch = refs.slice((page - 1) * 20, page * 20);
-              return batch.length
-                ? (await content.query({ kind: 'titles', titles: batch }, signal)).titles
-                : [];
-            },
-          }
-        : exploreFeed(catalogSelection, exploreType, {
-            pages: contentPages(content),
-            atlas,
-            seeds: untrack(() => seeds),
-            owned: untrack(() => owned),
-            minYear,
-            title,
-            content,
-          });
+    const useSeen = history === true && !catalogSelection.length;
+    const refs = useSeen
+      ? watchedRefs.filter((ref) => exploreType === 'all' || ref.type === exploreType)
+      : [];
+    const row = useSeen
+      ? {
+          id: `seen-${exploreType}`,
+          title: 'Seen',
+          load: async (page: number, signal?: AbortSignal) => {
+            const batch = refs.slice((page - 1) * 20, page * 20);
+            return batch.length
+              ? (await content.query({ kind: 'titles', titles: batch }, signal)).titles
+              : [];
+          },
+        }
+      : exploreFeed(catalogSelection, exploreType, {
+          pages: contentPages(content),
+          atlas,
+          seeds: untrack(() => seeds),
+          owned: untrack(() => owned),
+          minYear,
+          title,
+          content,
+        });
     const admitted = (title: Title) =>
       !historyUnavailable && historyAdmits(title) && shown(title) && (row.filter?.(title) ?? true);
     return { pager: new Pager(row.load, admitted), admitted };
