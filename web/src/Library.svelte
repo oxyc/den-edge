@@ -2340,10 +2340,6 @@
    */
   let homeTaste = $state.raw<HomeTasteTitle[]>([]);
   $effect(() => {
-    if (!session.kid) {
-      homeTaste = [];
-      return;
-    }
     const policyReady = atlasReady;
     const shelvesNamed = shelvesReady && seedsNamed;
     if (!shelvesNamed || !policyReady) {
