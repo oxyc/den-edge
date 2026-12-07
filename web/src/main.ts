@@ -35,10 +35,16 @@ startupMark('page boot');
 // which already has a library to open, without constructing an authority before its exact shared identity is known.
 if (!__DEN_TV__ && !import.meta.env.DEN_E2E) {
   const openingLibrary = openingLibraryIdentity();
-  if (openingLibrary && typeof SharedWorker !== 'undefined')
-    void import('./lib/libraryServiceSharedWorkerTransport')
-      .then(({ prewarmSharedLibraryWorker }) => prewarmSharedLibraryWorker(openingLibrary))
-      .catch(() => undefined);
+  if (openingLibrary) {
+    if (typeof SharedWorker !== 'undefined')
+      void import('./lib/libraryServiceSharedWorkerTransport')
+        .then(({ prewarmSharedLibraryWorker }) => prewarmSharedLibraryWorker(openingLibrary))
+        .catch(() => undefined);
+    else if (typeof Worker !== 'undefined')
+      void import('./lib/libraryWorkerStart')
+        .then(({ startLibraryWorkers, openingWorkers }) => startLibraryWorkers(openingWorkers()))
+        .catch(() => undefined);
+  }
 }
 const start = () => {
   const bootstrapFinished = beginStartupRenderPhase('bootstrap');

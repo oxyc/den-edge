@@ -37,6 +37,8 @@ export function lazy<C extends Component<any, any, any>>(load: () => Promise<{ d
 }
 
 export const DetailScreen = lazy(() => import('../components/Detail.svelte'));
+export const AddonDetailScreen = lazy(() => import('../components/AddonDetail.svelte'));
+export const AddonCataloguesScreen = lazy(() => import('../components/AddonCatalogues.svelte'));
 export const PersonScreen = lazy(() => import('../components/Person.svelte'));
 export const SearchScreen = lazy(() => import('../components/Search.svelte'));
 export const PeopleScreen = lazy(() => import('../components/People.svelte'));
