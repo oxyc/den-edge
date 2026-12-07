@@ -1012,6 +1012,7 @@
    * answer's hour runs out. */
   const followCandidateSeries = $derived([...(policy?.candidates ?? [])].sort((a, b) => a - b));
   const followedKey = $derived(followCandidateSeries.join(','));
+  let airingLoaded = $state(false);
   $effect(() => {
     void followedKey;
     const ids = untrack(() => followCandidateSeries);
@@ -1021,7 +1022,10 @@
     // Advance after the refresh even when its value is unchanged: a profile transition can give this store the dates
     // before the active library's shapes settle, and that authority still needs one observation after the refresh.
     const refresh = () =>
-      void store.follow(ids.map((tmdb) => ({ tmdb }))).finally(() => airingTick++);
+      void store.follow(ids.map((tmdb) => ({ tmdb }))).finally(() => {
+        airingLoaded = true;
+        airingTick++;
+      });
     refresh();
     const timer = setInterval(refresh, 5 * 60_000);
     return () => clearInterval(timer);
@@ -1043,8 +1047,15 @@
       if (releasedViews === leases) releasedViews = new Map();
     };
   });
-  /** Which released episodes have sources. Searched for afresh, never more than every half hour each. */
-  const newEpisodes = new NewEpisodes();
+  /** Which released episodes have sources. Confirmed episodes persist across refreshes in `localStorage`. */
+  const newEpisodesStorage = (() => {
+    try {
+      return globalThis.localStorage;
+    } catch {
+      return undefined;
+    }
+  })();
+  const newEpisodes = new NewEpisodes(Date.now, newEpisodesStorage);
   onDestroy(() => newEpisodes.retain());
   /**
    * den-core's new episodes, each as the episode that plays: the viewer's Continue Watching entry, which is the released
@@ -1144,7 +1155,19 @@
   /** Released, unstarted, and with sources: the billboard's first slide and the head of Continue Watching. */
   const newEpisodeList = $derived.by(() => {
     void newEpisodesVersion;
-    return unstartedEpisodes.filter((episode) => newEpisodes.has(episode));
+    if (!profileActivity && !continueView) return [];
+    return (policy?.new ?? []).flatMap(({ series, season, episode }): NewEpisode[] => {
+      const next = { series, season, episode };
+      if (!newEpisodes.has(next)) return [];
+      const view = releasedViews.get(series)?.snapshot.value;
+      if (view) {
+        const row = view.episodes.find(
+          (item) => item.season === season && item.episode === episode,
+        );
+        if (row && (row.watched || row.fraction > 0)) return [];
+      }
+      return [next];
+    });
   });
   /**
    * The resume points playback and title actions act on. A series waiting for an episode not out yet has none: it is
@@ -3168,8 +3191,18 @@
   $effect(() => {
     void airingTick;
     const library = model;
-    const facts = continueAiringFacts(airingsOf(followCandidateSeries));
     if (!library || !active) return;
+    // Before the library's first snapshot names candidates, seed the worker with cached release dates from the
+    // previous visit so caught-up series appear on the very first Continue Watching projection.
+    if (!followCandidateSeries.length && !continueView && !profileActivity) {
+      if (airings.all.size)
+        void library.observeAiring(continueAiringFacts(airings.all)).catch(() => {});
+      return;
+    }
+    const facts = continueAiringFacts(airingsOf(followCandidateSeries));
+    // Never wipe seeded or live SharedWorker airing facts with an empty observation before Atlas has answered
+    // (including the flush where continueView arrives before the async policy query names candidates).
+    if (!facts.series.length && !airingLoaded) return;
     void library.observeAiring(facts).catch(() => {});
   });
   /** "Coming up" (den-core): each followed series' next episode or season premiere within a month, soonest first. */

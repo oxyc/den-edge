@@ -313,12 +313,57 @@ export type NewEpisodeClaim = readonly [string];
  * A found episode stays found. Whether it is shown is den-core's `new_episodes` answer, which leaves it out once the
  * viewer starts it or a newer episode comes out.
  */
+const NEW_EPISODES_STORAGE_KEY = 'den.newEpisodes.v1';
+const NEW_EPISODES_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+const NEW_EPISODES_MAX = 64;
+
+type StoragePort = Pick<Storage, 'getItem' | 'setItem'>;
+
 export class NewEpisodes {
   readonly #checked = new Map<string, number | NewEpisodeClaim | null>();
-  constructor(private readonly now: () => number = Date.now) {}
+  readonly #confirmedAt = new Map<string, number>();
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly storage?: StoragePort,
+  ) {
+    this.#hydrate();
+  }
 
   static key(episode: NewEpisode): string {
     return `${episode.series}:${episode.season}:${episode.episode}`;
+  }
+
+  #hydrate(): void {
+    if (!this.storage) return;
+    try {
+      const raw = this.storage.getItem(NEW_EPISODES_STORAGE_KEY);
+      if (!raw) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (!record(parsed)) return;
+      const cutoff = this.now() - NEW_EPISODES_TTL_MS;
+      for (const [key, at] of Object.entries(parsed)) {
+        if (!/^\d+:\d+:\d+$/.test(key) || typeof at !== 'number' || !Number.isFinite(at)) continue;
+        if (at < cutoff) continue;
+        this.#checked.set(key, null);
+        this.#confirmedAt.set(key, at);
+      }
+    } catch {
+      // Malformed or inaccessible storage never blocks startup.
+    }
+  }
+
+  #persist(): void {
+    if (!this.storage) return;
+    try {
+      const cutoff = this.now() - NEW_EPISODES_TTL_MS;
+      const entries = [...this.#confirmedAt.entries()]
+        .filter(([, at]) => at >= cutoff)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, NEW_EPISODES_MAX);
+      this.storage.setItem(NEW_EPISODES_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    } catch {
+      // Quota or private-mode failures are harmless; in-memory state stays authoritative.
+    }
   }
 
   /** Claim one due search. A concurrent caller gets no claim and therefore starts no duplicate request. */
@@ -346,6 +391,10 @@ export class NewEpisodes {
       return true;
     }
     this.#checked.set(key, sources > 0 ? null : this.now());
+    if (sources > 0) {
+      this.#confirmedAt.set(key, this.now());
+      this.#persist();
+    }
     return true;
   }
 

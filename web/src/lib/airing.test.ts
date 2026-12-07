@@ -303,6 +303,31 @@ describe('new episodes', () => {
       { title: waiting.title, fraction: 0, episode: { season: 2, episode: 2 }, isNew: true },
     ]);
   });
+
+  it('remembers confirmed new episodes across refreshes and drops expired ones', () => {
+    const backed = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => backed.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        backed.set(key, value);
+      },
+    };
+    const now = 1_000_000;
+    const confirmed = { series: DEXTER, season: 2, episode: 2 };
+    const empty = { series: DEXTER + 1, season: 1, episode: 3 };
+
+    const first = new NewEpisodes(() => now, storage);
+    expect(first.settle(first.claim(confirmed)!, 2)).toBe(true);
+    expect(first.settle(first.claim(empty)!, 0)).toBe(true);
+
+    const reloaded = new NewEpisodes(() => now + 60_000, storage);
+    expect(reloaded.has(confirmed)).toBe(true);
+    expect(reloaded.claim(confirmed)).toBeNull();
+    expect(reloaded.has(empty)).toBe(false);
+
+    const expired = new NewEpisodes(() => now + 15 * 24 * 60 * 60 * 1000, storage);
+    expect(expired.has(confirmed)).toBe(false);
+  });
 });
 
 describe('Continue Watching’s release dates', () => {
