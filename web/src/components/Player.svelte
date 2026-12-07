@@ -10127,13 +10127,15 @@
   .web-custom-player > header,
   .web-custom-player .web-centre,
   .web-bar {
-    transition: opacity 250ms ease;
+    transition:
+      opacity 250ms ease,
+      visibility 0s linear 0s;
   }
 
   .web-custom-player:not(.web-controls-hidden) > header,
   .web-custom-player:not(.web-controls-hidden) .web-centre,
   .web-custom-player:not(.web-controls-hidden) .web-bar {
-    transition-duration: 150ms;
+    transition-duration: 150ms, 0s;
   }
 
   .web-custom-player.web-controls-hidden > header,
@@ -10141,6 +10143,12 @@
   .web-custom-player.web-controls-hidden .web-centre-glyph,
   .web-custom-player.web-controls-hidden .web-bar {
     opacity: 0;
+    visibility: hidden;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    transition:
+      opacity 250ms ease,
+      visibility 0s linear 250ms;
   }
 
   /* Empty, the first box only holds the Cast button's place. Invisible controls cannot intercept a pointer meant for

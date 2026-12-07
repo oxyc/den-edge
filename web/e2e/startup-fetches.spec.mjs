@@ -34,7 +34,10 @@ async function countedLoad(page, path) {
     timeout: 30_000,
   });
   await expect
-    .poll(() => Object.values(seen).every((list) => list.length > 0), { timeout: 30_000 })
+    .poll(
+      () => seen.startupWasm.length > 0 && seen.deferredWasm.length > 0 && seen.routes.length > 0,
+      { timeout: 30_000 },
+    )
     .toBe(true);
   await page.waitForTimeout(3_000);
   page.context().off('request', count);
@@ -118,7 +121,7 @@ test('a profile household’s load downloads den-core once and asks each startup
       startupWasm: 1,
       deferredWasm: 1,
       routes: 1,
-      profiles: 1,
+      profiles: 0,
     });
     // Settings asks /routes of its own as it opens, beside the session's.
     const settings = await countedLoad(page, '/settings');
@@ -126,7 +129,7 @@ test('a profile household’s load downloads den-core once and asks each startup
       startupWasm: 1,
       deferredWasm: 1,
       routes: 1,
-      profiles: 1,
+      profiles: 0,
     });
 
     // Both Workers run den-core from the page's one compile: the Owner's library still reads and shows what it holds.

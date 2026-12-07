@@ -673,7 +673,11 @@
 
 <div class="media" bind:this={frame} data-detail-media>
   {#if backdrop || poster}
-    {#if placeholder && backdrop}<img class="under" src={placeholder} alt="" />{/if}
+    {#if placeholder && backdrop && painted !== backdrop}<img
+        class="under"
+        src={placeholder}
+        alt=""
+      />{/if}
     <img
       class="backdrop"
       class:portrait={!backdrop}

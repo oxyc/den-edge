@@ -1229,7 +1229,7 @@
   $effect(() => () => (session.playerOpen = false));
   $effect(() => {
     session.live = playingElsewhere || playOnTv.active;
-    if (!playingAnywhere || !foreground) return;
+    if (!playingAnywhere || !foreground || playing !== null) return;
     // Four times a second, not once: the clock's seconds don't line up with this timer's, so a one-second tick that
     // lands a little late skips a second and the next shows it twice.
     const timer = setInterval(() => (now = Date.now()), 250);
@@ -2340,9 +2340,13 @@
    */
   let homeTaste = $state.raw<HomeTasteTitle[]>([]);
   $effect(() => {
+    if (!session.kid) {
+      homeTaste = [];
+      return;
+    }
     const policyReady = atlasReady;
     const shelvesNamed = shelvesReady && seedsNamed;
-    if (!shelvesNamed || (session.kid && !policyReady)) {
+    if (!shelvesNamed || !policyReady) {
       homeTaste = [];
       return;
     }
