@@ -3200,8 +3200,9 @@
       return;
     }
     const facts = continueAiringFacts(airingsOf(followCandidateSeries));
-    // Never wipe a live SharedWorker's airing facts with an empty observation before Atlas has answered.
-    if (!facts.series.length && followCandidateSeries.length && !airingLoaded) return;
+    // Never wipe seeded or live SharedWorker airing facts with an empty observation before Atlas has answered
+    // (including the flush where continueView arrives before the async policy query names candidates).
+    if (!facts.series.length && !airingLoaded) return;
     void library.observeAiring(facts).catch(() => {});
   });
   /** "Coming up" (den-core): each followed series' next episode or season premiere within a month, soonest first. */
