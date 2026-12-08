@@ -923,9 +923,13 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
 
   async #loadContinue(): Promise<boolean> {
     if (!(await this.#loadCapabilities(['continue']))) return false;
-    if (this.#continueFresh()) return true;
-    // Kept past its reconsider time: facts complete at the same head say what Continue is now, without the log.
+    const needsAiring =
+      Boolean(this.#airing?.series.length) && !this.#factHome && Boolean(this.factStore);
+    if (this.#continueFresh() && !needsAiring) return true;
+    // Kept past its reconsider time, or airing dates arrived before Continue was loaded: facts complete at the same
+    // head say what Continue is now, without opening the whole log.
     if (!this.factStore) return false;
+    this.#preferFacts = true;
     delete this.cached.pieces.continue;
     return (await this.#loadFactCapabilities(['continue'])) && this.#continueFresh();
   }
@@ -1005,7 +1009,7 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
     more?: unknown;
   }): Promise<boolean> {
     if (!this.factStore || first.generation !== this.cached.identity.generation) return false;
-    const loaded = (
+    const initialLoaded = (
       ['watchlist', 'continue', 'recommendations', 'settings', 'runtime', 'devices'] as const
     ).filter((capability) => this.cached.pieces[capability] !== undefined);
     let page = first;
@@ -1069,6 +1073,16 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
     const manifest = await this.factStore.manifest();
     if (!manifest?.complete || manifest.generation !== this.cached.identity.generation)
       return false;
+    // Wait for any in-flight airing/import refill before snapshotting and replacing loaded pieces so a pre-delta
+    // refill cannot overwrite capabilities after this delta advances the identity head.
+    await this.#refilling;
+    if (this.#closed || this.#full) return true;
+    const loaded = (
+      ['watchlist', 'continue', 'recommendations', 'settings', 'runtime', 'devices'] as const
+    ).filter(
+      (capability) =>
+        initialLoaded.includes(capability) || this.cached.pieces[capability] !== undefined,
+    );
     Object.assign(
       this.cached.identity,
       factViewIdentity(this.cached.identity.libraryId, manifest, this.cached.identity.reconsiderAt),

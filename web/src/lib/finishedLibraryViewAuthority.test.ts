@@ -1372,6 +1372,29 @@ it('refills Continue from facts when airing dates arrive on a saved-views open',
   });
   expect(openFull).not.toHaveBeenCalled();
   await reopened!.authority.close?.();
+
+  // Reconnect replays airing observations before binding `continue`: Continue must still project those dates.
+  const reconnectedOpenFull = vi.fn(async () => fullAuthority());
+  const reconnected = await openFinishedLibraryViewAuthority(
+    request,
+    vault,
+    reconnectedOpenFull,
+    named,
+    vi.fn(),
+  );
+  expect(reconnected?.views).toBe('saved');
+  await reconnected!.authority.observe({
+    kind: 'airing',
+    today: '2026-11-01',
+    series: [
+      { title: series, episodes: [{ season: 2, episode: 1, date: '2026-10-25' }], ended: false },
+    ],
+  });
+  await expect(reconnected!.authority.select({ kind: 'continue' })).resolves.toMatchObject({
+    items: [expect.objectContaining({ title: series, episode: { season: 2, episode: 1 } })],
+  });
+  expect(reconnectedOpenFull).not.toHaveBeenCalled();
+  await reconnected!.authority.close?.();
 });
 
 it('names the device a Continue item was watched on, as the full log does', async () => {
