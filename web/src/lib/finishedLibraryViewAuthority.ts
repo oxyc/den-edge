@@ -717,7 +717,7 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
         };
         return { outcome: 'applied' as const, affected: [{ kind: 'continue' as const }] };
       }
-      if (this.factStore && this.#preferFacts && this.cached.pieces.continue) this.#refill();
+      if (this.factStore && this.cached.pieces.continue) this.#refill();
       return { outcome: 'applied' as const, affected: [] };
     }
     if (observation.kind === 'title-shape' && this.documents) {
@@ -816,6 +816,7 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
           (capability) => this.cached.pieces[capability] !== undefined,
         );
         if (!loaded.length) continue;
+        this.#preferFacts = true;
         for (const capability of loaded) delete this.cached.pieces[capability];
         this.#factHome = undefined;
         this.#factHomeComplete = false;
@@ -1142,6 +1143,33 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
     // Cached metadata normally comes from ContentAuthority's own local values. If it needs a provider credential,
     // promote once so the ordinary authority can bind the encrypted keys held in the library log.
     if (contentNotConfigured) void this.#promote('content:not-configured').catch(() => undefined);
+    // Every layout answered here is kept before any further await, even one that matches the kept views: a later fact
+    // projection (another device's write, a refill) reads Continue from these alone, a promotion starting after this
+    // point replays them into the full log, and the page never asks again for a series it has already named.
+    for (const { shape } of found) {
+      if (!shape) continue;
+      this.#factShapes.set(`${shape.title.type}:${shape.title.id}`, {
+        counts: new Map(shape.seasons.map(({ season, episodes }) => [season, episodes])),
+        ...(shape.lastAired ? { lastAired: shape.lastAired } : {}),
+      });
+    }
+    // If promotion already handed off to the full log while the lookups above were in flight, its replay loop has
+    // already run; forward these shapes directly so Continue Watching does not lose series the page will not name again.
+    if (this.#full && !this.#closed) {
+      const affected: LibrarySelectionScope[] = [];
+      for (const { shape } of found) {
+        if (!shape) continue;
+        affected.push(...(await this.#full.observe({ kind: 'title-shape', ...shape })).affected);
+      }
+      if (affected.length) this.#emit({ kind: 'changed', affected });
+      return {
+        kind: 'library.metadata',
+        titles: found.map(({ title }) => title),
+        shapes: found.flatMap(({ shape }) => (shape ? [shape] : [])),
+        retryable,
+        ...(retryAfterMs > 0 ? { retryAfterMs } : {}),
+      };
+    }
     // The shape of a series whose page this authority serves (`#titleFromFacts`) is observed, as the full log observes
     // it, so the page counts its episodes. Only those: every title Home names would otherwise reach the log with it.
     if (this.documents) {
@@ -1152,51 +1180,44 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
       if (affected.length) this.#emit({ kind: 'changed', affected });
     }
 
-    const cached = this.cached.pieces.continue!;
-    const needs = new Set(cached.view.needsShapes.map((ref) => `${ref.type}:${ref.id}`));
-    let layoutChange: 'needed' | 'mismatch' | undefined;
-    for (const { title, shape } of found) {
-      const key = `${title.type}:${title.id}`;
-      const previous = cached.layouts[key];
-      if (needs.has(key) && shape) layoutChange = 'needed';
-      else if (previous !== undefined && (!shape || libraryMetadataShapeDigest(shape) !== previous))
-        layoutChange = 'mismatch';
-    }
-    // Every layout answered here is kept, even one that matches the kept views: a later fact projection (another
-    // device's write, a refill) reads Continue from these alone, and the page never asks again for a series it has
-    // already named. Kept only for a matching layout's next projection, it dropped every series offered by its next
-    // episode as soon as any write arrived.
-    if (this.factStore)
-      for (const { shape } of found) {
-        if (!shape) continue;
-        this.#factShapes.set(`${shape.title.type}:${shape.title.id}`, {
-          counts: new Map(shape.seasons.map(({ season, episodes }) => [season, episodes])),
-          ...(shape.lastAired ? { lastAired: shape.lastAired } : {}),
-        });
+    if (!this.#full) {
+      const cached = this.cached.pieces.continue!;
+      const needs = new Set(cached.view.needsShapes.map((ref) => `${ref.type}:${ref.id}`));
+      let layoutChange: 'needed' | 'mismatch' | undefined;
+      for (const { title, shape } of found) {
+        const key = `${title.type}:${title.id}`;
+        const previous = cached.layouts[key];
+        if (needs.has(key) && shape) layoutChange = 'needed';
+        else if (
+          previous !== undefined &&
+          (!shape || libraryMetadataShapeDigest(shape) !== previous)
+        )
+          layoutChange = 'mismatch';
       }
-    if (layoutChange && this.factStore && this.#factHome) {
-      this.cached.pieces.continue = {
-        view: factContinue(
-          this.#factHome,
-          this.#factShapes,
-          this.#factProjector,
-          this.#factDevices,
-          this.#self,
-        ),
-        layouts: {
-          ...cached.layouts,
-          ...Object.fromEntries(
-            found.flatMap(({ shape }) =>
-              shape
-                ? [[`${shape.title.type}:${shape.title.id}`, libraryMetadataShapeDigest(shape)]]
-                : [],
-            ),
+      if (layoutChange && this.factStore && this.#factHome) {
+        this.cached.pieces.continue = {
+          view: factContinue(
+            this.#factHome,
+            this.#factShapes,
+            this.#factProjector,
+            this.#factDevices,
+            this.#self,
           ),
-        },
-      };
-      this.#emit({ kind: 'changed', affected: [{ kind: 'continue' }] });
-      this.#viewWriter?.schedule(true);
-    } else if (layoutChange) void this.#promote(`layout:${layoutChange}`).catch(() => undefined);
+          layouts: {
+            ...cached.layouts,
+            ...Object.fromEntries(
+              found.flatMap(({ shape }) =>
+                shape
+                  ? [[`${shape.title.type}:${shape.title.id}`, libraryMetadataShapeDigest(shape)]]
+                  : [],
+              ),
+            ),
+          },
+        };
+        this.#emit({ kind: 'changed', affected: [{ kind: 'continue' }] });
+        this.#viewWriter?.schedule(true);
+      } else if (layoutChange) void this.#promote(`layout:${layoutChange}`).catch(() => undefined);
+    }
     return {
       kind: 'library.metadata',
       titles: found.map(({ title }) => title),
