@@ -119,8 +119,10 @@
           aria-selected={value === tab.value}
           tabindex={value === tab.value ? 0 : -1}
           class:on={value === tab.value}
-          onkeydown={(e) => keyboard(e, i)}>{i18n.phrase(tab.label)}</a
+          onkeydown={(e) => keyboard(e, i)}
         >
+          {i18n.phrase(tab.label)}
+        </a>
       {/each}
     </div>
   </div>

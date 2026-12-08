@@ -7856,20 +7856,23 @@
               type="button"
               onclick={() =>
                 video && (video.currentTime = Math.max(0, video.currentTime - SKIP_SECS))}
-              >−10s</button
             >
+              −10s
+            </button>
             <button
               type="button"
               onclick={() => (video?.paused ? void video.play() : video?.pause())}
-              >{tvPaused ? 'Play' : 'Pause'}</button
             >
+              {tvPaused ? 'Play' : 'Pause'}
+            </button>
             <button
               type="button"
               onclick={() =>
                 video &&
                 (video.currentTime = Math.min(length() || Infinity, video.currentTime + SKIP_SECS))}
-              >+10s</button
             >
+              +10s
+            </button>
             {#if onnext && nextHref}<a href={nextHref} onclick={advanceLink}>Next</a>{/if}
             <button type="button" onclick={close}>Close</button>
           </nav>
@@ -7882,26 +7885,27 @@
             aria-label={i18n.text('player.subtitleTiming')}
             role="group"
           >
-            {#if webTransport}<button type="button" onclick={() => adjustSubtitleOffset(-0.5)}
-                >{i18n.text('player.subtitleEarlier')}</button
-              >{:else}<span>‹ {i18n.text('player.subtitleEarlier')}</span>{/if}
-            <strong role="status" aria-label={formattedSubtitleOffset(undefined, 'spoken')}
-              >{formattedSubtitleOffset()}</strong
-            >
-            {#if webTransport}<button type="button" onclick={() => adjustSubtitleOffset(0.5)}
-                >{i18n.text('player.subtitleLater')}</button
-              >{:else}<span>{i18n.text('player.subtitleLater')} ›</span>{/if}
+            {#if webTransport}<button type="button" onclick={() => adjustSubtitleOffset(-0.5)}>
+                {i18n.text('player.subtitleEarlier')}
+              </button>{:else}<span>‹ {i18n.text('player.subtitleEarlier')}</span>{/if}
+            <strong role="status" aria-label={formattedSubtitleOffset(undefined, 'spoken')}>
+              {formattedSubtitleOffset()}
+            </strong>
+            {#if webTransport}<button type="button" onclick={() => adjustSubtitleOffset(0.5)}>
+                {i18n.text('player.subtitleLater')}
+              </button>{:else}<span>{i18n.text('player.subtitleLater')} ›</span>{/if}
             {#if webTransport}
               <div class="web-timing-actions">
                 <button
                   type="button"
                   disabled={subtitleOffset === 0}
                   onclick={() => adjustSubtitleOffset(-subtitleOffset)}
-                  >{i18n.text('player.subtitleReset')}</button
                 >
-                <button type="button" onclick={() => void closeSubtitleTiming()}
-                  >{i18n.text('player.subtitleDone')}</button
-                >
+                  {i18n.text('player.subtitleReset')}
+                </button>
+                <button type="button" onclick={() => void closeSubtitleTiming()}>
+                  {i18n.text('player.subtitleDone')}
+                </button>
               </div>
             {:else}
               <small>{i18n.text('player.subtitleTimingInstructions')}</small>
@@ -7990,19 +7994,19 @@
               {@render globe()}
               <!-- A track this browser gets with fewer channels says what it gets beside its name, quietly: a known
                    limit of the conversion, not a fault. -->
-              <span class="value" aria-hidden="true"
-                >{trackLabel(playingTrack, session.audioTrack)}{#if downmix}<span class="downmix"
-                    >{downmix}</span
-                  >{/if}</span
-              >
+              <span class="value" aria-hidden="true">
+                {trackLabel(playingTrack, session.audioTrack)}{#if downmix}<span class="downmix">
+                    {downmix}
+                  </span>{/if}
+              </span>
               {@render chevron()}
               <select aria-label="Audio track" value={session.audioTrack} onchange={switchAudio}>
                 {#each session.audioTracks as track, n (n)}
-                  <option value={n}
-                    >{trackLabel(track, n)}{downmix && n === session.audioTrack
+                  <option value={n}>
+                    {trackLabel(track, n)}{downmix && n === session.audioTrack
                       ? ` · ${downmix}`
-                      : ''}</option
-                  >
+                      : ''}
+                  </option>
                 {/each}
               </select>
             </div>
@@ -8046,14 +8050,18 @@
             class="player-tv-action beginning-action"
             type="button"
             aria-label="Play from beginning"
-            onclick={playFromBeginning}>{@render beginningIcon()}</button
+            onclick={playFromBeginning}
           >
+            {@render beginningIcon()}
+          </button>
           {#if onnext && nextHref}<a
               class="player-tv-action next-action"
               href={nextHref}
               aria-label={next ? `Next: ${next}` : 'Next episode'}
-              onclick={advanceLink}>{@render nextIcon()}</a
-            >{/if}
+              onclick={advanceLink}
+            >
+              {@render nextIcon()}
+            </a>{/if}
         {/if}
         <!-- Shown whatever the auto-skip setting says, and whatever SkipDB's confidence is: offering a skip
              costs a press to refuse, while acting on uncertain times costs the end of the episode. In
@@ -8067,8 +8075,10 @@
               variant="primary"
               aria-label="Next: {next}"
               href={nextHref}
-              onclick={advanceLink}>Next: {next} <span aria-hidden="true">({upNext})</span></Button
+              onclick={advanceLink}
             >
+              Next: {next} <span aria-hidden="true">({upNext})</span>
+            </Button>
             <Button label="Stay" onclick={stay} />
           {:else if !customTransport}
             <Button
@@ -8193,20 +8203,20 @@
               {#if nextDetail?.stillPath}
                 <span class="web-up-next-thumb">
                   <img src={`https://image.tmdb.org/t/p/w300${nextDetail.stillPath}`} alt="" />
-                  {#if nextDetail.runtime}<span class="web-up-next-runtime"
-                      >{nextDetail.runtime} min</span
-                    >{/if}
+                  {#if nextDetail.runtime}<span class="web-up-next-runtime">
+                      {nextDetail.runtime} min
+                    </span>{/if}
                 </span>
               {/if}
               <p class="web-up-next-text">
                 <small>{i18n.format('player.upNext', 'Up next · {title}', { title: next })}</small>
                 {#if nextDetail?.name}<b>{nextDetail.name}</b>{/if}
-                <span
-                  >{i18n.format('player.playsIn', 'Plays in {seconds} s', {
+                <span>
+                  {i18n.format('player.playsIn', 'Plays in {seconds} s', {
                     seconds: upNext,
                   })}{#if nextDetail?.runtime && !nextDetail.stillPath}
-                    · {nextDetail.runtime} min{/if}</span
-                >
+                    · {nextDetail.runtime} min{/if}
+                </span>
               </p>
             </div>
             <div class="web-up-next-actions">
@@ -8215,8 +8225,10 @@
                 class="web-play-now"
                 ariaLabel={i18n.format('player.playNow', 'Play now: {title}', { title: next })}
                 href={nextHref}
-                onclick={advanceLink}><span>Play now</span></Button
+                onclick={advanceLink}
               >
+                <span>Play now</span>
+              </Button>
               <Button label="Stay" onclick={stay} />
             </div>
           </div>
@@ -8230,15 +8242,15 @@
       {#if tvPaused && (played || awaitingPress)}
         <span class="web-centre-glyph" aria-hidden="true"><ButtonIcon name="play" filled /></span>
       {:else if pictureFlash}
-        <span class="web-centre-glyph web-flash" aria-hidden="true"
-          ><ButtonIcon name="pause" filled /></span
-        >
+        <span class="web-centre-glyph web-flash" aria-hidden="true">
+          <ButtonIcon name="pause" filled />
+        </span>
       {/if}
     {/if}
     {#if seekStreak}
-      <span class="web-ripple" class:web-ripple-forward={seekStreak.side > 0} aria-hidden="true"
-        >{seekStreak.side < 0 ? '−' : '+'}{seekStreak.count * SKIP_SECS} s</span
-      >
+      <span class="web-ripple" class:web-ripple-forward={seekStreak.side > 0} aria-hidden="true">
+        {seekStreak.side < 0 ? '−' : '+'}{seekStreak.count * SKIP_SECS} s
+      </span>
     {/if}
     <div class="web-bar" bind:this={webBar}>
       {#if transport}
@@ -8291,13 +8303,13 @@
             }}
           />
           <span class="web-elapsed" aria-hidden="true">{clockTime(tvPosition)}</span>
-          <span class="web-remaining" aria-hidden="true"
-            >−{clockTime(Math.max(0, tvDuration - tvPosition))}</span
-          >
+          <span class="web-remaining" aria-hidden="true">
+            −{clockTime(Math.max(0, tvDuration - tvPosition))}
+          </span>
           {#if timelineHover}
-            <span class="web-bubble" style:left={`${timelineHover.x * 100}%`} aria-hidden="true"
-              >{clockTime(timelineHover.at)}</span
-            >
+            <span class="web-bubble" style:left={`${timelineHover.x * 100}%`} aria-hidden="true">
+              {clockTime(timelineHover.at)}
+            </span>
           {/if}
         </div>
         <!-- Under the timeline, not on a picture: casting, where this page is the receiver's remote, and on an upright
@@ -8346,9 +8358,9 @@
                 onclose={scheduleWebControls}
                 items={audioSubtitleItems}
               >
-                {#snippet glyph()}{@render subtitlesIcon()}<span class="web-label"
-                    >Audio & subtitles</span
-                  >{/snippet}
+                {#snippet glyph()}{@render subtitlesIcon()}<span class="web-label">
+                    Audio & subtitles
+                  </span>{/snippet}
               </ActionMenu>
             </span>
           {/if}
@@ -8362,8 +8374,9 @@
               data-tip={i18n.phrase('Next episode')}
               data-key="Shift N"
               onclick={advanceLink}
-              >{@render nextIcon()}<span class="web-label">Next episode</span></a
             >
+              {@render nextIcon()}<span class="web-label">Next episode</span>
+            </a>
           {/if}
           {#if session && listsEpisodes}
             <span class="web-tip" data-tip={i18n.phrase('Episodes')}>
@@ -8379,8 +8392,9 @@
                 }}
                 items={() => episodeRows.map((row) => row.menuItem)}
               >
-                {#snippet glyph()}{@render episodesIcon()}<span class="web-label">Episodes</span
-                  >{/snippet}
+                {#snippet glyph()}{@render episodesIcon()}<span class="web-label">
+                    Episodes
+                  </span>{/snippet}
               </ActionMenu>
             </span>
           {/if}
@@ -8394,8 +8408,10 @@
                 type="button"
                 aria-label="Picture in picture"
                 data-tip={i18n.phrase('Picture in picture')}
-                onclick={() => void togglePictureInPicture()}>{@render pipIcon()}</button
+                onclick={() => void togglePictureInPicture()}
               >
+                {@render pipIcon()}
+              </button>
             {/if}
             {#if castStage && frameFullscreen}
               <!-- The frame's fullscreen button sits here, in its place and of its size: only a press in the frame
@@ -8430,8 +8446,10 @@
             >
               {#snippet glyph()}<ButtonIcon name="more" /><span
                   class="web-source"
-                  data-testid="playback-source">{playbackSource}</span
-                >{/snippet}
+                  data-testid="playback-source"
+                >
+                  {playbackSource}
+                </span>{/snippet}
             </ActionMenu>
           </span>
         </div>
@@ -8548,9 +8566,9 @@
     class={item.description ? 'item described' : item.value || item.page ? 'item valued' : 'item'}
     onclick={(event) => (item.page ? void showOptionsPage(item.label) : run(item, event))}
   >
-    {#if item.description}<span class="item-description" id={`option-${i}`}
-        >{i18n.phrase(item.description)}</span
-      >{/if}
+    {#if item.description}<span class="item-description" id={`option-${i}`}>
+        {i18n.phrase(item.description)}
+      </span>{/if}
     {#if item.value}<span class="item-value" aria-hidden="true">{item.value}</span>{/if}
     {#if item.page}<span class="item-chevron" aria-hidden="true">›</span>{/if}
   </Button>
@@ -8595,8 +8613,9 @@
             aria-label={seasonLabel(item.number)}
             class="episode-season"
             onclick={() => (listedSeason = item.number)}
-            >{item.number === 0 ? i18n.phrase('Specials') : item.number}</button
           >
+            {item.number === 0 ? i18n.phrase('Specials') : item.number}
+          </button>
         {/each}
       </div>
     {/if}
@@ -8643,8 +8662,10 @@
           tabindex="0"
           class="item episode-row"
           aria-current={current || undefined}
-          onclick={(event: MouseEvent) => run(menuItem, event)}>{@render rowContent()}</a
+          onclick={(event: MouseEvent) => run(menuItem, event)}
         >
+          {@render rowContent()}
+        </a>
       {:else}
         <button
           type="button"
@@ -8653,8 +8674,10 @@
           class="item episode-row"
           aria-current={current || undefined}
           aria-disabled={menuItem.disabled || undefined}
-          onclick={(event: MouseEvent) => run(menuItem, event)}>{@render rowContent()}</button
+          onclick={(event: MouseEvent) => run(menuItem, event)}
         >
+          {@render rowContent()}
+        </button>
       {/if}
     {/each}
   </div>
@@ -8687,12 +8710,13 @@
       label={SKIP_LABEL[active.kind]}
       aria-describedby={counting ? 'auto-skip-notice' : undefined}
       onclick={skipActive}
-      >{#if counting}<span class="auto-skip-in" aria-hidden="true"
-          >{i18n.format('player.autoSkipIn', 'Auto-skip in {seconds}s', {
-            seconds: autoSkipIn!,
-          })}</span
-        >{/if}</Button
     >
+      {#if counting}<span class="auto-skip-in" aria-hidden="true">
+          {i18n.format('player.autoSkipIn', 'Auto-skip in {seconds}s', {
+            seconds: autoSkipIn!,
+          })}
+        </span>{/if}
+    </Button>
     {#if counting}
       <p id="auto-skip-notice" class="web-sr" role="status">
         {i18n.format(
@@ -8776,10 +8800,11 @@
     role="status"
   >
     {#if options.busy}<span class="status-spinner" aria-hidden="true"></span>{/if}
-    <span class="notice-copy"
-      >{text}{#if options.clock}<span class="clock" aria-hidden="true">&nbsp;· {options.clock}</span
-        >{/if}</span
-    >
+    <span class="notice-copy">
+      {text}{#if options.clock}<span class="clock" aria-hidden="true">
+          &nbsp;· {options.clock}
+        </span>{/if}
+    </span>
     {#if options.action}<Button
         variant="tertiary"
         size="compact"

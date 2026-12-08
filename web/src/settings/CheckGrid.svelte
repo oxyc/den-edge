@@ -43,10 +43,10 @@
           disabled={disabled || option.disabled}
           onchange={(event) => onchange(option.value, event.currentTarget.checked)}
         />
-        <span class="name"
-          >{i18n.phrase(option.label)}{#if option.note}
-            <small>{i18n.phrase(option.note)}</small>{/if}</span
-        >
+        <span class="name">
+          {i18n.phrase(option.label)}{#if option.note}
+            <small>{i18n.phrase(option.note)}</small>{/if}
+        </span>
         <!-- Right after the label rather than at the cell's far end, where in a grid cell wider than its label it
              would read as belonging to the next one. -->
         <svg class="mark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">

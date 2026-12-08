@@ -347,23 +347,23 @@
     {:else if kidFormLoading}
       <p role="status">{i18n.text('profile.loadingKidControls')}</p>
     {:else if pending}
-      <button class="back" type="button" disabled={switching} onclick={backToProfiles}
-        >{i18n.phrase('← Profiles')}</button
-      >
+      <button class="back" type="button" disabled={switching} onclick={backToProfiles}>
+        {i18n.phrase('← Profiles')}
+      </button>
       <div class="pending-profile">
         <ProfileAvatar choice={pending} />
         {#if settingPin}
           <div>
-            <strong
-              >{i18n.phrase(firstPin === null ? 'Set an Owner PIN' : 'Enter the PIN again')}</strong
-            >
-            <span
-              >{i18n.format(
+            <strong>
+              {i18n.phrase(firstPin === null ? 'Set an Owner PIN' : 'Enter the PIN again')}
+            </strong>
+            <span>
+              {i18n.format(
                 'profile.ownerPinNeeded',
                 'Needed to switch from {value} back to the Owner',
                 { value: pending.name },
-              )}</span
-            >
+              )}
+            </span>
           </div>
         {:else}
           <div>
@@ -412,12 +412,13 @@
             type="button"
             disabled={switching || !/^\d{4}$/.test(pin)}
             onclick={() => void setPin(pin)}
-            >{switching
+          >
+            {switching
               ? i18n.phrase('Saving…')
               : firstPin === null
                 ? i18n.phrase('Continue')
-                : pendingLabel}</button
-          >
+                : pendingLabel}
+          </button>
         {:else}
           <button
             class="primary"
@@ -426,12 +427,13 @@
               switching ||
               (pinConfigured === true && !/^\d{4}$/.test(pin))}
             onclick={() => void switchTo(pending!)}
-            >{switching ? i18n.phrase('Switching…') : pendingLabel}</button
           >
+            {switching ? i18n.phrase('Switching…') : pendingLabel}
+          </button>
         {/if}
-        <button type="button" disabled={switching} onclick={() => dialog?.close()}
-          >{i18n.phrase('Cancel')}</button
-        >
+        <button type="button" disabled={switching} onclick={() => dialog?.close()}>
+          {i18n.phrase('Cancel')}
+        </button>
       </div>
     {:else}
       <p class="intro">
@@ -455,9 +457,9 @@
                 <strong>{choice.name}</strong>
                 <small>{choiceDescription(choice)}</small>
               </span>
-              {#if choiceKey(choice) === choiceKey(active)}<span class="current-label"
-                  >{i18n.phrase('Current')}</span
-                >{/if}
+              {#if choiceKey(choice) === choiceKey(active)}<span class="current-label">
+                  {i18n.phrase('Current')}
+                </span>{/if}
             </button>
           </div>
         {/each}
@@ -471,8 +473,10 @@
             class="add-kid"
             type="button"
             disabled={busy}
-            onclick={() => void beginKidCreation()}>{i18n.text('profile.addKid')}</button
+            onclick={() => void beginKidCreation()}
           >
+            {i18n.text('profile.addKid')}
+          </button>
         {:else if pinConfigured === false}
           <p class="kid-pin-handoff">
             <a href="/settings#owner-pin">{i18n.text('profile.setPinBeforeKid')}</a>
@@ -480,9 +484,9 @@
         {/if}
       {/if}
       <div class="actions">
-        <button type="button" disabled={busy} onclick={() => dialog?.close()}
-          >{i18n.text('common.done')}</button
-        >
+        <button type="button" disabled={busy} onclick={() => dialog?.close()}>
+          {i18n.text('common.done')}
+        </button>
       </div>
     {/if}
   </form>

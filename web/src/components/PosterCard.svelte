@@ -314,13 +314,15 @@
         aria-label="{title.ratingSource === 'justwatch-imdb'
           ? 'IMDb'
           : 'TMDB'} rating {title.rating.toFixed(1)}"
-        >{title.ratingSource === 'justwatch-imdb' ? 'IMDb' : '★'} {title.rating.toFixed(1)}</span
       >
+        {title.ratingSource === 'justwatch-imdb' ? 'IMDb' : '★'}
+        {title.rating.toFixed(1)}
+      </span>
     {/if}
     {#if release}
-      <time class="release" datetime={release.date} aria-label={release.accessibilityLabel}
-        >{release.text}</time
-      >
+      <time class="release" datetime={release.date} aria-label={release.accessibilityLabel}>
+        {release.text}
+      </time>
     {/if}
     {#if downloadBadge}
       <span
@@ -349,10 +351,10 @@
     {:else if live}
       <!-- The standing corner's play glyph, grown to carry the clock while it plays on some device. -->
       <span class="standing live" class:raised={progress}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"
-          ><path class="filled" d="M8 5.5v13l10.5-6.5z" /></svg
-        >{live}</span
-      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="filled" d="M8 5.5v13l10.5-6.5z" />
+        </svg>{live}
+      </span>
     {:else if standing}
       <span
         class="standing"
@@ -373,9 +375,9 @@
       </span>
     {/if}
     {#if progress !== undefined && progress > 0}
-      <span class="progress"
-        ><span class="progress-fill" style:width={`${progress * 100}%`}></span></span
-      >
+      <span class="progress">
+        <span class="progress-fill" style:width={`${progress * 100}%`}></span>
+      </span>
     {/if}
   </span>
   <span class="meta">
@@ -412,8 +414,10 @@
       onpointercancel={(event) => {
         drop(event);
         cancelLongPress();
-      }}>{@render body()}</a
+      }}
     >
+      {@render body()}
+    </a>
   {:else}
     <figure bind:this={cardElement} class="card" class:faded class:landscape>
       {@render body()}

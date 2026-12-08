@@ -1448,8 +1448,10 @@
           type="button"
           disabled={extrasBusy}
           aria-busy={extrasBusy}
-          onclick={retryExtras}>{i18n.phrase('Try again')}</button
+          onclick={retryExtras}
         >
+          {i18n.phrase('Try again')}
+        </button>
       </div>
     {:else if extrasRecovered}
       <p bind:this={extrasRecoveryStatus} class="extras-recovered" role="status" tabindex="-1">
@@ -1514,11 +1516,11 @@
         </p>
         <div class="section-heading">
           <h2>{i18n.phrase('Episodes')}</h2>
-          {#if series && series.total > 0}<span class="watched-count"
-              >{series.watched === series.total
+          {#if series && series.total > 0}<span class="watched-count">
+              {series.watched === series.total
                 ? 'All watched'
-                : `${series.watched} of ${series.total} watched`}</span
-            >{/if}
+                : `${series.watched} of ${series.total} watched`}
+            </span>{/if}
         </div>
         <div class="season-bar" data-spatial-section>
           <DetailTabs

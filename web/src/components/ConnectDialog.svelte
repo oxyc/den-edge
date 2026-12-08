@@ -324,11 +324,11 @@
         <input type="checkbox" bind:checked={allowWrite} disabled={working} />
         <span>
           Allow changes to my library and playing on my TV
-          <small
-            >It can add to and remove from your watchlist, mark titles seen or unseen, and rate
-            them, and play a title or its trailer on your TV while Den is open there.{#if !allowRead}
-              It still can’t see your library.{/if}</small
-          >
+          <small>
+            It can add to and remove from your watchlist, mark titles seen or unseen, and rate them,
+            and play a title or its trailer on your TV while Den is open there.{#if !allowRead}
+              It still can’t see your library.{/if}
+          </small>
         </span>
       </label>
     {/if}
@@ -337,10 +337,10 @@
         <input type="checkbox" bind:checked={allowRead} disabled={working} />
         <span>
           Allow reading my watchlist and history
-          <small
-            >It can see your watchlist, what you’re in the middle of, and what you’ve watched, as of
-            when Den last had it open. Never your settings, accounts or devices.</small
-          >
+          <small>
+            It can see your watchlist, what you’re in the middle of, and what you’ve watched, as of
+            when Den last had it open. Never your settings, accounts or devices.
+          </small>
         </span>
       </label>
     {/if}

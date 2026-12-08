@@ -18,7 +18,7 @@
   style={state === 'failed' ? failedLayout : layout}
 >
   <span>{i18n.phrase(message[state])}</span>
-  {#if state === 'failed'}<button type="button" class="undo" onclick={retry}
-      >{i18n.phrase('Try again')}</button
-    >{/if}
+  {#if state === 'failed'}<button type="button" class="undo" onclick={retry}>
+      {i18n.phrase('Try again')}
+    </button>{/if}
 </p>

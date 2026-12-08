@@ -84,9 +84,9 @@
   }
 </script>
 
-<button class="back" type="button" disabled={creating} onclick={onclose}
-  >← {i18n.text('profile.backToProfiles')}</button
->
+<button class="back" type="button" disabled={creating} onclick={onclose}>
+  ← {i18n.text('profile.backToProfiles')}
+</button>
 <h2 id="add-kid-title">{i18n.text('profile.addKidTitle')}</h2>
 
 {#if phase === 'checking'}
@@ -94,9 +94,9 @@
 {:else if phase === 'blocked'}
   <p class="denied" role="alert">{i18n.text('profile.kidCreationRecovery')}</p>
   <div class="actions">
-    <button class="primary" type="button" onclick={() => void recover()}
-      >{i18n.text('profile.retryKidCreation')}</button
-    >
+    <button class="primary" type="button" onclick={() => void recover()}>
+      {i18n.text('profile.retryKidCreation')}
+    </button>
     <button type="button" onclick={onclose}>{i18n.text('common.cancel')}</button>
   </div>
 {:else}
@@ -141,10 +141,13 @@
       class="primary"
       type="button"
       disabled={creating || !validName || !validAge || !/^\d{4}$/.test(pin)}
-      onclick={() => void create()}>{i18n.text('profile.createKid')}</button
+      onclick={() => void create()}
     >
-    <button type="button" disabled={creating} onclick={onclose}>{i18n.text('common.cancel')}</button
-    >
+      {i18n.text('profile.createKid')}
+    </button>
+    <button type="button" disabled={creating} onclick={onclose}>
+      {i18n.text('common.cancel')}
+    </button>
   </div>
 {/if}
 

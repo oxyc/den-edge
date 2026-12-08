@@ -143,24 +143,24 @@
 
 {#snippet about(interactive: boolean)}
   <span class="about">
-    <span class="episode-heading"
-      ><strong>{episode.name}</strong><span class="facts"
-        >{[episode.runtime ? `${episode.runtime} min` : '', !upcoming ? date : '']
+    <span class="episode-heading">
+      <strong>{episode.name}</strong><span class="facts">
+        {[episode.runtime ? `${episode.runtime} min` : '', !upcoming ? date : '']
           .filter(Boolean)
-          .join(' · ')}</span
-      ></span
-    >
+          .join(' · ')}
+      </span>
+    </span>
     {#if downloadState}<span class="download-state">
         {#if interactive}<DetailIcon name="download" />{/if}{downloadState === 'ready'
           ? 'Downloaded'
           : 'Downloading'}
       </span>{/if}
-    {#if outLabel}<span class="air-date" data-out
-        ><time datetime={episode.airDate}>{outLabel}</time></span
-      >
-    {:else if upcoming}<span class="air-date"
-        >Airs <time datetime={episode.airDate}>{date}</time></span
-      >
+    {#if outLabel}<span class="air-date" data-out>
+        <time datetime={episode.airDate}>{outLabel}</time>
+      </span>
+    {:else if upcoming}<span class="air-date">
+        Airs <time datetime={episode.airDate}>{date}</time>
+      </span>
     {/if}
     {#if episode.overview}<span class="overview">{cleanedOverview(episode)}</span>{/if}
   </span>
@@ -219,10 +219,9 @@
         <span class="number">{episode.number}</span>
         {#if seen}<span class="watched"><DetailIcon name="check" /></span>{/if}
         {#if !held}<span class="play-glyph"><DetailIcon name="play" filled /></span>{/if}
-        {#if progress > RESUME_FLOOR}<span class="progress"
-            ><span class="progress-fill" style:width={`${seen ? 100 : progress * 100}%`}
-            ></span></span
-          >{/if}
+        {#if progress > RESUME_FLOOR}<span class="progress">
+            <span class="progress-fill" style:width={`${seen ? 100 : progress * 100}%`}></span>
+          </span>{/if}
       </span>
       {@render about(true)}
     </a>

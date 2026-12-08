@@ -76,16 +76,16 @@
   </a>
   <p>
     This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved
-    by TMDB. <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer noopener"
-      >themoviedb.org</a
-    >
+    by TMDB. <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer noopener">
+      themoviedb.org
+    </a>
   </p>
   {#each [...own, ...credits] as credit (credit.text)}
     {@const parts = linkParts(credit)}
     <p>
-      {#if parts}{parts.before}<a href={credit.url} target="_blank" rel="noreferrer noopener"
-          >{parts.link}</a
-        >{parts.after}{:else}{credit.text}{/if}
+      {#if parts}{parts.before}<a href={credit.url} target="_blank" rel="noreferrer noopener">
+          {parts.link}
+        </a>{parts.after}{:else}{credit.text}{/if}
     </p>
   {/each}
 </div>

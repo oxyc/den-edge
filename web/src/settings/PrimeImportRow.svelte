@@ -172,10 +172,10 @@
                   else session.excluded.add(line.key);
                 }}
               />
-              <span
-                >{line.label}{#if line.episodes}
-                  · {plural(line.episodes, 'episode')}{/if}</span
-              >
+              <span>
+                {line.label}{#if line.episodes}
+                  · {plural(line.episodes, 'episode')}{/if}
+              </span>
             </label>
           </li>
         {/each}
@@ -185,8 +185,7 @@
       <details class="foot">
         <summary>{plural(sourceMisses + matchMisses, 'line')} couldn’t be matched safely</summary>
         <ul class="unmatched">
-          {#each [...session.state.source.diagnostics.unmatched, ...session.state.source.diagnostics.ambiguous, ...session.state.plan.unmatched, ...session.state.plan.ambiguous] as title, at (`${title}:${at}`)}<li
-            >
+          {#each [...session.state.source.diagnostics.unmatched, ...session.state.source.diagnostics.ambiguous, ...session.state.plan.unmatched, ...session.state.plan.ambiguous] as title, at (`${title}:${at}`)}<li>
               {title}
             </li>{/each}
         </ul>

@@ -204,13 +204,13 @@
         {#each links.list as linked (linked.inboxKey)}
           {@const current = linked.inboxKey === link?.inboxKey}
           <li class="line">
-            <span class="label"
-              >{libraryName(linked, link?.libraryKey)}<small
-                >{current
+            <span class="label">
+              {libraryName(linked, link?.libraryKey)}<small>
+                {current
                   ? 'Open on this browser'
-                  : `Saved on this browser${linked.name ? ` · joined through ${linked.name}` : ''}`}</small
-              ></span
-            >
+                  : `Saved on this browser${linked.name ? ` · joined through ${linked.name}` : ''}`}
+              </small>
+            </span>
             {#if current}
               <Confirm
                 label="Sign out on this browser"

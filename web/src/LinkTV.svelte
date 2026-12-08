@@ -232,9 +232,9 @@
     }}
   >
     <div class="code">
-      <span class="mask" aria-hidden="true"
-        ><span class="typed">{code}</span>{MASK.slice(code.length)}</span
-      >
+      <span class="mask" aria-hidden="true">
+        <span class="typed">{code}</span>{MASK.slice(code.length)}
+      </span>
       <input
         value={code}
         oninput={typed}
@@ -246,11 +246,11 @@
       />
     </div>
     <label class="name">
-      <span
-        >{__DEN_TV__
+      <span>
+        {__DEN_TV__
           ? 'Your other device will see this TV as'
-          : 'The TV will ask to allow this device as'}</span
-      >
+          : 'The TV will ask to allow this device as'}
+      </span>
       <input
         value={thisDevice.chosen}
         placeholder={thisDevice.guess}

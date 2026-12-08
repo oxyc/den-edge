@@ -350,9 +350,9 @@
             if (route.page !== 'search') navigate(searchHref(''));
           }}
         >
-          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"
-            ><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg
-          >
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
+          </svg>
         </button>
         {#each tabs as tab (tab.page)}
           <a
@@ -372,14 +372,14 @@
   {:else}
     <header class="bar glass" class:searching={expanded} class:people={onPeople}>
       <div class="leading">
-        <a class="brand" href="/" aria-label={i18n.phrase('Den home')}
-          ><img src={icon} width="54" height="32" alt="" /></a
-        >
+        <a class="brand" href="/" aria-label={i18n.phrase('Den home')}>
+          <img src={icon} width="54" height="32" alt="" />
+        </a>
         {#if route.page === 'title' || route.page === 'person' || route.page === 'search'}
           <button class="back" type="button" onclick={navigateBack} aria-label="Back">
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
-              ><path d="m14 5-7 7 7 7" /></svg
-            >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="m14 5-7 7 7 7" />
+            </svg>
             Back
           </button>
         {/if}
@@ -403,9 +403,9 @@
           }
         }}
       >
-        <svg class="search-glyph" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
-          ><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg
-        >
+        <svg class="search-glyph" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
+        </svg>
         <input
           name="search"
           bind:this={input}
@@ -443,9 +443,9 @@
         />
         <button class="cancel" type="button" onclick={closeSearch}>Cancel</button>
         {#if showRecent}
-          <span class="recent-status" role="status"
-            >Recent searches available. Press Down Arrow to review.</span
-          >
+          <span class="recent-status" role="status">
+            Recent searches available. Press Down Arrow to review.
+          </span>
           <!-- Pressing in the list keeps the field focused. iOS Safari doesn't focus a tapped button, so the field's
              blur had nowhere to go, the bar took search as left, and the list was gone before the tap's click.
              The handler only holds focus; the list's buttons are what is interactive. -->
@@ -468,10 +468,11 @@
                     type="button"
                     onclick={() => useRecent(value)}
                     onkeydown={(event) => moveRecent(event, index)}
-                    ><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
-                      ><path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="8" /></svg
-                    ><span>{value}</span></button
-                  ><button
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                      <path d="M12 7v5l3 2" /><circle cx="12" cy="12" r="8" />
+                    </svg><span>{value}</span>
+                  </button><button
                     class="recent-remove"
                     type="button"
                     aria-label={i18n.format(
@@ -479,8 +480,10 @@
                       'Remove {value} from recent searches',
                       { value },
                     )}
-                    onclick={() => removeRecent(value)}>×</button
+                    onclick={() => removeRecent(value)}
                   >
+                    ×
+                  </button>
                 </li>
               {/each}
             </ul>
@@ -494,8 +497,9 @@
             class:home={tab.page === 'library'}
             aria-current={route.page === tab.page ? 'page' : undefined}
           >
-            {#if tab.icon}<DetailIcon name={tab.icon} /><span class="label">{tab.label}</span
-              >{:else}{tab.label}{/if}
+            {#if tab.icon}<DetailIcon name={tab.icon} /><span class="label">
+                {tab.label}
+              </span>{:else}{tab.label}{/if}
           </a>
         {/each}
       </nav>
@@ -512,9 +516,9 @@
         onclick={openSearch}
         bind:this={toggle}
       >
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
-          ><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg
-        >
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
+        </svg>
       </button>
       {@render openingLine()}
     </header>

@@ -275,16 +275,16 @@
         <ul class="list">
           {#each connections as connection (connection.sid)}
             <li class="line">
-              <span class="label"
-                >{connection.client}{#if connection.redirectHost}<small
-                    >{connection.redirectHost}</small
-                  >{/if}<small
-                  >{connection.kind === 'guest'
+              <span class="label">
+                {connection.client}{#if connection.redirectHost}<small>
+                    {connection.redirectHost}
+                  </small>{/if}<small>
+                  {connection.kind === 'guest'
                     ? `Guest${connection.guest ? ` · ${connection.guest}` : ''}`
                     : 'Member'} · {may(connection)} · connected
-                  {day(connection.createdAt)} · last used {day(connection.usedAt)}</small
-                ></span
-              >
+                  {day(connection.createdAt)} · last used {day(connection.usedAt)}
+                </small>
+              </span>
               <Confirm
                 label="Disconnect"
                 ariaLabel="Disconnect {connection.client}"
@@ -378,12 +378,12 @@
     <ul class="list">
       {#each list as grant (grant.grant)}
         <li class="line">
-          <span class="label"
-            >{grant.client ?? 'An assistant'}<small
-              >{grantState(grant, may)}{#if grant.createdAt}
-                · allowed {day(grant.createdAt)}{/if}</small
-            ></span
-          >
+          <span class="label">
+            {grant.client ?? 'An assistant'}<small>
+              {grantState(grant, may)}{#if grant.createdAt}
+                · allowed {day(grant.createdAt)}{/if}
+            </small>
+          </span>
           {#if grant.state !== 'revoked' && revokeGrant}
             <Confirm
               label="Revoke"

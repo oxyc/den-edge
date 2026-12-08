@@ -165,8 +165,8 @@
     {/snippet}
   </Router>
   {#if toast}<div class="fixture-toast" role="status">
-      <span>{toast}</span>{#if toastAction}<button type="button" onclick={toastAction.run}
-          >{toastAction.label}</button
-        >{/if}
+      <span>{toast}</span>{#if toastAction}<button type="button" onclick={toastAction.run}>
+          {toastAction.label}
+        </button>{/if}
     </div>{/if}
 </main>

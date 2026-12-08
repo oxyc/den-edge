@@ -33,10 +33,11 @@
         href={href(chip)}
         data-chip={chip.id}
         onclick={(event) => plain(event) && onpick(chip)}
-        >{i18n.phrase(chip.label)}<span class="kind"
-          >{` · ${i18n.phrase(chip.kind ?? KIND[chip.group])}`}</span
-        ></a
       >
+        {i18n.phrase(chip.label)}<span class="kind">
+          {` · ${i18n.phrase(chip.kind ?? KIND[chip.group])}`}
+        </span>
+      </a>
     {/each}
   </div>
 {/if}

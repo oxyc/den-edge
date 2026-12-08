@@ -217,8 +217,9 @@
                 class="more load-more"
                 use:reachEnd={{ group: group.id, total: group.films.length, active }}
                 onclick={() => more(group.id)}
-                >Show more ({group.films.length - (counts[group.id] ?? 20)})</button
               >
+                Show more ({group.films.length - (counts[group.id] ?? 20)})
+              </button>
             {/if}
           </section>
         {/each}

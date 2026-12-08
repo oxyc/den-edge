@@ -3679,9 +3679,9 @@
     <p class="note">Downloads are managed by the Owner.</p>
   {:else if !downloadsModel && !scout?.jobs}
     <p class="note">
-      Downloads live in your library, which this browser can’t keep. <a href="/settings"
-        >Link a TV</a
-      > to keep them there.
+      Downloads live in your library, which this browser can’t keep. <a href="/settings">
+        Link a TV
+      </a> to keep them there.
     </p>
   {:else if !DownloadsScreen.current}
     <ScreenLoading screen={DownloadsScreen} />
@@ -3691,9 +3691,9 @@
 {:else if route.page === 'watchlist'}
   {#if !model && !profileActivity}
     <p class="note">
-      Your watchlist lives in your library, which this browser can’t keep. <a href="/settings"
-        >Link a TV</a
-      > to keep it there.
+      Your watchlist lives in your library, which this browser can’t keep. <a href="/settings">
+        Link a TV
+      </a> to keep it there.
     </p>
   {:else if !shelvesReady}
     <div data-route-loading><Loading label="Loading your watchlist" page /></div>

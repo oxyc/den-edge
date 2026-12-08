@@ -145,8 +145,10 @@
     data-pair-start={pairStart}
     {onkeydown}
     {onpointerdown}
-    onclick={activate}>{@render contents()}</a
+    onclick={activate}
   >
+    {@render contents()}
+  </a>
 {:else}
   <button
     bind:this={element}
@@ -171,6 +173,8 @@
     {onkeydown}
     {onpointerdown}
     {disabled}
-    onclick={activate}>{@render contents()}</button
+    onclick={activate}
   >
+    {@render contents()}
+  </button>
 {/if}

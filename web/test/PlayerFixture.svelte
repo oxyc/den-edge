@@ -200,13 +200,15 @@
   <button
     type="button"
     data-testid="replace-player-episode"
-    onclick={() => (playingAt = { season: 2, episode: 1 })}>Replace episode</button
+    onclick={() => (playingAt = { season: 2, episode: 1 })}
   >
+    Replace episode
+  </button>
 {/if}
 {#if query.has('autoSkip')}
-  <button type="button" data-testid="auto-skip-off" onclick={() => (autoSkip = false)}
-    >Turn auto-skip off</button
-  >
+  <button type="button" data-testid="auto-skip-off" onclick={() => (autoSkip = false)}>
+    Turn auto-skip off
+  </button>
 {/if}
 {#if languageControls}
   {#each ['en', 'es', 'sv'] as language (language)}
@@ -214,8 +216,9 @@
       type="button"
       data-testid={`interface-language-${language}`}
       onclick={() => replaceInterfaceLanguage(language as 'en' | 'es' | 'sv')}
-      >Use {language} interface</button
     >
+      Use {language} interface
+    </button>
   {/each}
 {/if}
 <output data-testid="player-close-count" hidden>{closeCount}</output>

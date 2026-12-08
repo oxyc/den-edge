@@ -358,9 +358,9 @@
     onclick={() => (open = !open)}
   >
     {#if sources}<span class="source-count">{sources.length}</span>{/if}
-    <span class="disclosure-chevron" class:open aria-hidden="true"
-      ><ButtonIcon name="chevron" /></span
-    >
+    <span class="disclosure-chevron" class:open aria-hidden="true">
+      <ButtonIcon name="chevron" />
+    </span>
   </Button>
 </div>
 {#if open}
@@ -486,11 +486,11 @@
             <div class="source-copy">
               <p class="chips">
                 {#each source.badges as badge, i (i)}<span class="chip">{badge}</span>{/each}
-                {#if size(source.sizeBytes)}<span class="chip quiet"
-                    >{size(source.sizeBytes)}{#if source.packSizeBytes}<span class="pack">
-                        · from a {size(source.packSizeBytes)} pack</span
-                      >{/if}</span
-                  >{:else if source.packSizeBytes}<!-- The episode's own size is unknown (scout never names a
+                {#if size(source.sizeBytes)}<span class="chip quiet">
+                    {size(source.sizeBytes)}{#if source.packSizeBytes}<span class="pack">
+                        · from a {size(source.packSizeBytes)} pack
+                      </span>{/if}
+                  </span>{:else if source.packSizeBytes}<!-- The episode's own size is unknown (scout never names a
                     pack's whole total as if it were a single file's) — show what the number actually is
                     rather than nothing at all. -->
                   <span class="chip quiet">{size(source.packSizeBytes)} pack</span>{/if}

@@ -995,11 +995,11 @@
         <ul class="list">
           {#each servers as server (server.kind)}
             <li class="line">
-              <span class="label"
-                >{server.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'}<small
-                  >{hostOf(server.url)}</small
-                ></span
-              >
+              <span class="label">
+                {server.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'}<small>
+                  {hostOf(server.url)}
+                </small>
+              </span>
               <Confirm
                 label="Remove"
                 question="Remove your {server.kind === 'jellyfin' ? 'Jellyfin' : 'Plex'} server?"
@@ -1043,11 +1043,12 @@
             Den held back these watchlist removals because there were so many at once:
             {#each heldRemovals as title, i (`${title.type}:${title.id}`)}<a
                 href={routePath({ page: 'title', type: title.type, id: title.id })}
-                >{title.name ??
+              >
+                {title.name ??
                   (title.type === 'movie'
                     ? i18n.format('simkl.movieFallback', 'Movie {id}', { id: title.id })
-                    : i18n.format('simkl.seriesFallback', 'Series {id}', { id: title.id }))}</a
-              >{i < heldRemovals.length - 1 ? ', ' : '.'}{/each}
+                    : i18n.format('simkl.seriesFallback', 'Series {id}', { id: title.id }))}
+              </a>{i < heldRemovals.length - 1 ? ', ' : '.'}{/each}
             Approve to remove them from your SIMKL watchlist too. Approving here counts for every device.
           </p>
           <Confirm
@@ -1096,9 +1097,9 @@
         {@const link = httpsOnly(simklPin.verificationUrl)}
         <div class="pair">
           <p>
-            Go to {#if link}<a href={link} target="_blank" rel="noreferrer noopener"
-                >{simklPin.verificationUrl.replace(/^https:\/\//, '')}</a
-              >{:else}{simklPin.verificationUrl}{/if} and enter this code:
+            Go to {#if link}<a href={link} target="_blank" rel="noreferrer noopener">
+                {simklPin.verificationUrl.replace(/^https:\/\//, '')}
+              </a>{:else}{simklPin.verificationUrl}{/if} and enter this code:
           </p>
           <b class="code">{simklPin.userCode}</b>
           <p class="status" role="status">Waiting for SIMKL…</p>
@@ -1210,17 +1211,18 @@
             {@const pinned = plugin.signingKey}
             {@const waitingOn = plugin.pendingApprovalOn}
             <li class="line addon-line">
-              <span class="label"
-                >{den?.label ?? hostOf(url)}<small
-                  >{den ? `${den.role} · ${hostOf(url)}` : 'Plugin'}</small
-                >{#if pinned}<small>Verified — Den checks this plugin’s signature</small
-                  >{/if}{#if waitingOn.length}<small
-                    >Waiting for approval on {waitingOn.map((d) => d.name).join(', ')}: approve it
-                    there under Settings › Plugins</small
-                  >{:else if added === url}<small
-                    >Approve it on your Apple TV under Settings › Plugins</small
-                  >{/if}</span
-              >
+              <span class="label">
+                {den?.label ?? hostOf(url)}<small>
+                  {den ? `${den.role} · ${hostOf(url)}` : 'Plugin'}
+                </small>{#if pinned}<small>
+                    Verified — Den checks this plugin’s signature
+                  </small>{/if}{#if waitingOn.length}<small>
+                    Waiting for approval on {waitingOn.map((d) => d.name).join(', ')}: approve it
+                    there under Settings › Plugins
+                  </small>{:else if added === url}<small>
+                    Approve it on your Apple TV under Settings › Plugins
+                  </small>{/if}
+              </span>
               <span class="addon-menu">
                 <ActionMenu
                   bind:this={
@@ -1313,11 +1315,11 @@
               hasSharedMediaSettings(grant.addons),
             )}
             <li class="line addon-line">
-              <span class="label"
-                >Den Hearth<small
-                  >{hasOverride ? 'Using your settings' : 'Using shared settings'}</small
-                ></span
-              >
+              <span class="label">
+                Den Hearth<small>
+                  {hasOverride ? 'Using your settings' : 'Using shared settings'}
+                </small>
+              </span>
               <span class="addon-menu">
                 <ActionMenu
                   bind:this={
@@ -1348,9 +1350,9 @@
           {/each}
           {#each sharedAddons as shared (`${shared.gid}/${shared.addon}`)}
             <li class="line">
-              <span class="label"
-                >{sharedLabels[shared.addon]}<small>Shared access · read-only</small></span
-              >
+              <span class="label">
+                {sharedLabels[shared.addon]}<small>Shared access · read-only</small>
+              </span>
             </li>
           {/each}
         </ul>
@@ -1428,8 +1430,8 @@
                 />
               {:else}
                 {row.name}
-              {/if}<small>{deviceStatus(row, selfId, link?.libraryKey, day)}</small></span
-            >
+              {/if}<small>{deviceStatus(row, selfId, link?.libraryKey, day)}</small>
+            </span>
             <div
               class="device-action"
               class:self={row.device?.id === selfId}
@@ -1529,8 +1531,10 @@
               if (event.key !== 'Enter' && event.key !== ' ') return;
               event.preventDefault();
               selectCode(event);
-            }}>{formatCode(code).text}</b
+            }}
           >
+            {formatCode(code).text}
+          </b>
           <p class="status" role="status">
             {codeCopied ? 'Copied. ' : ''}Waiting for your device…
           </p>

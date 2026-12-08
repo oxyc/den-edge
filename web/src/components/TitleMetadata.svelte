@@ -84,60 +84,75 @@
   <div class="ratings" class:expanded={pending} aria-label="Ratings">
     {#if primary !== undefined}
       {@const primaryLabel = `${imdb !== undefined ? 'IMDb' : 'TMDB'} rating ${primary.toFixed(1)}`}
-      {#snippet primaryRating()}<span class="star" aria-hidden="true">★</span><b
-          >{primary.toFixed(1)}</b
-        ><span class="source">{imdb !== undefined ? 'IMDb' : 'TMDB'}</span>{#if votes}<span
-            class="votes">({compact(votes)})</span
-          >{/if}{/snippet}
-      {#if __DEN_TV__}<span class="primary" aria-label={primaryLabel}
-          >{@render primaryRating()}</span
-        >{:else}<a
+      {#snippet primaryRating()}<span class="star" aria-hidden="true">★</span><b>
+          {primary.toFixed(1)}
+        </b><span class="source">{imdb !== undefined ? 'IMDb' : 'TMDB'}</span>{#if votes}<span
+            class="votes"
+          >
+            ({compact(votes)})
+          </span>{/if}{/snippet}
+      {#if __DEN_TV__}<span class="primary" aria-label={primaryLabel}>
+          {@render primaryRating()}
+        </span>{:else}<a
           class="primary"
           data-spatial-skip
           href={primaryHref}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={primaryLabel}>{@render primaryRating()}</a
-        >{/if}
+          aria-label={primaryLabel}
+        >
+          {@render primaryRating()}
+        </a>{/if}
     {/if}
     {#if imdb !== undefined && tmdb !== undefined}
       {#if __DEN_TV__}<span
           aria-label={i18n.format('rating.tmdb', 'TMDB rating {rating}', {
             rating: tmdb.toFixed(1),
-          })}><b>{tmdb.toFixed(1)}</b><span class="source">TMDB</span></span
-        >{:else}<a
+          })}
+        >
+          <b>{tmdb.toFixed(1)}</b><span class="source">TMDB</span>
+        </span>{:else}<a
           data-spatial-skip
           href={tmdbHref}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={i18n.format('rating.tmdb', 'TMDB rating {rating}', {
             rating: tmdb.toFixed(1),
-          })}><b>{tmdb.toFixed(1)}</b><span class="source">TMDB</span></a
-        >{/if}
+          })}
+        >
+          <b>{tmdb.toFixed(1)}</b><span class="source">TMDB</span>
+        </a>{/if}
     {/if}
     {#if enabled.includes('rottenTomatoes') && ratings?.rottenTomatoes !== undefined}<span
         aria-label={i18n.format('rating.rottenTomatoes', 'Rotten Tomatoes {rating}%', {
           rating: ratings.rottenTomatoes,
-        })}><b>{ratings.rottenTomatoes}%</b><span class="source">RT</span></span
-      >{/if}
+        })}
+      >
+        <b>{ratings.rottenTomatoes}%</b><span class="source">RT</span>
+      </span>{/if}
     {#if enabled.includes('metacritic') && ratings?.metacritic !== undefined}<span
         aria-label={i18n.format('rating.metacritic', 'Metacritic {rating} out of 100', {
           rating: ratings.metacritic,
-        })}><b>{ratings.metacritic}</b><span class="source">MC</span></span
-      >{/if}
+        })}
+      >
+        <b>{ratings.metacritic}</b><span class="source">MC</span>
+      </span>{/if}
   </div>
 {/if}
 <div class="facts">
-  {#each facts as fact, i (`${i}:${fact}`)}{#if i}<span aria-hidden="true">·</span
-      >{/if}{#if factHref(fact, i) && !__DEN_TV__}<a
+  {#each facts as fact, i (`${i}:${fact}`)}{#if i}<span aria-hidden="true">
+        ·
+      </span>{/if}{#if factHref(fact, i) && !__DEN_TV__}<a
         class="filter-link"
         data-spatial-skip
-        href={factHref(fact, i)}>{i18n.phrase(fact)}</a
-      >{:else}<span>{i18n.phrase(fact)}</span>{/if}{/each}
+        href={factHref(fact, i)}
+      >
+        {i18n.phrase(fact)}
+      </a>{:else}<span>{i18n.phrase(fact)}</span>{/if}{/each}
   {#if d.certification}<span class="chip">{d.certification}</span>{/if}
-  {#if status}<span class="chip" data-series-status
-      >{status === 'Ended' ? 'Ended' : 'Returning'}</span
-    >{/if}
+  {#if status}<span class="chip" data-series-status>
+      {status === 'Ended' ? 'Ended' : 'Returning'}
+    </span>{/if}
   {#if !__DEN_TV__}<ContentWarnings {warnings} />{/if}
   {#if displayedProviders.length}
     <span
@@ -147,14 +162,14 @@
       })}
     >
       {#each displayedProviders as provider (provider.id)}
-        {#if __DEN_TV__}<span class="provider" title={provider.name}
-            >{#if provider.logoPath}<img
+        {#if __DEN_TV__}<span class="provider" title={provider.name}>
+            {#if provider.logoPath}<img
                 src={`https://image.tmdb.org/t/p/w92${provider.logoPath}`}
                 alt=""
                 width="26"
                 height="26"
-              />{:else}{provider.name}{/if}</span
-          >{:else if provider.routeID !== undefined}<a
+              />{:else}{provider.name}{/if}
+          </span>{:else if provider.routeID !== undefined}<a
             class="provider"
             data-spatial-skip
             href={serviceHref(provider.routeID, region, provider.name)}
@@ -162,27 +177,35 @@
               value: provider.name,
             })}
             title={i18n.format('actions.browse', 'Browse {value}', { value: provider.name })}
-            >{#if provider.logoPath}<img
+          >
+            {#if provider.logoPath}<img
                 src={`https://image.tmdb.org/t/p/w92${provider.logoPath}`}
                 alt=""
                 width="26"
                 height="26"
-              />{:else}{provider.name}{/if}</a
-          >{:else}<span class="provider" role="img" aria-label={provider.name} title={provider.name}
-            >{#if provider.logoPath}<img
+              />{:else}{provider.name}{/if}
+          </a>{:else}<span
+            class="provider"
+            role="img"
+            aria-label={provider.name}
+            title={provider.name}
+          >
+            {#if provider.logoPath}<img
                 src={`https://image.tmdb.org/t/p/w92${provider.logoPath}`}
                 alt=""
                 width="26"
                 height="26"
-              />{:else}{provider.name}{/if}</span
-          >{/if}
+              />{:else}{provider.name}{/if}
+          </span>{/if}
       {/each}{#if __DEN_TV__}<span class="attribution">JustWatch</span>{:else}<a
           class="attribution"
           data-spatial-skip
           href={d.watchLink ?? 'https://www.justwatch.com/'}
           target="_blank"
-          rel="noopener noreferrer">JustWatch</a
-        >{/if}
+          rel="noopener noreferrer"
+        >
+          JustWatch
+        </a>{/if}
     </span>
   {/if}
 </div>
@@ -194,15 +217,18 @@
     {maturity.join('  ·  ')}
   </p>{/if}
 {#if d.genres.length}<p class="genres">
-    {#each d.genres as genre, i (genre.id)}{#if i}<span class="separator" aria-hidden="true">·</span
-        >{/if}{#if __DEN_TV__}<span>{genre.name}</span>{:else}<a
+    {#each d.genres as genre, i (genre.id)}{#if i}<span class="separator" aria-hidden="true">
+          ·
+        </span>{/if}{#if __DEN_TV__}<span>{genre.name}</span>{:else}<a
           class="filter-link"
           data-spatial-skip
           href={searchHref('', {
             type: d.title.type === 'tv' ? 'tv' : 'movie',
             chips: [`genre-${genre.id}`],
-          })}>{genre.name}</a
-        >{/if}{/each}
+          })}
+        >
+          {genre.name}
+        </a>{/if}{/each}
   </p>{/if}
 
 <style>

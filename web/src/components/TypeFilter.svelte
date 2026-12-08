@@ -34,14 +34,17 @@
         href={href(filter.value)}
         aria-current={value === filter.value ? 'page' : undefined}
         onclick={(event) => activateLinkInPlace(event, () => onchange(filter.value))}
-        >{i18n.phrase(filter.label)}</a
       >
+        {i18n.phrase(filter.label)}
+      </a>
     {:else}
       <button
         type="button"
         aria-pressed={value === filter.value}
-        onclick={() => onchange(filter.value)}>{i18n.phrase(filter.label)}</button
+        onclick={() => onchange(filter.value)}
       >
+        {i18n.phrase(filter.label)}
+      </button>
     {/if}
   {/each}
 </div>

@@ -27,8 +27,9 @@
         aria-label="Remove {chip.label}"
         data-chip={chip.id}
         onclick={() => onremove(chip.id)}
-        >{i18n.phrase(chip.label)}<span class="x" aria-hidden="true">✕</span></button
       >
+        {i18n.phrase(chip.label)}<span class="x" aria-hidden="true">✕</span>
+      </button>
     {/each}
     <button type="button" class="clear" onclick={onclear}>Clear all</button>
     {#if picks.some((p) => p.paused)}

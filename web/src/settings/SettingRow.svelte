@@ -48,9 +48,9 @@
       aria-controls="{id}-panel"
       onclick={() => rows.toggle(id)}
     >
-      <span class="label"
-        >{i18n.phrase(label)}{#if detail}<small>{i18n.phrase(detail)}</small>{/if}</span
-      >
+      <span class="label">
+        {i18n.phrase(label)}{#if detail}<small>{i18n.phrase(detail)}</small>{/if}
+      </span>
       {#if value}<span class="value">{i18n.phrase(value)}</span>{/if}
       <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
         <path d="m9 6 6 6-6 6" />
@@ -74,11 +74,12 @@
     </div>
   {:else}
     <div class="row static" data-spatial-anchor>
-      <span class="label" id="{id}-label"
-        >{i18n.phrase(label)}{#if detail}<small>{i18n.phrase(detail)}</small>{/if}</span
-      >
-      {#if control}{@render control()}{:else if value}<span class="value">{i18n.phrase(value)}</span
-        >{/if}
+      <span class="label" id="{id}-label">
+        {i18n.phrase(label)}{#if detail}<small>{i18n.phrase(detail)}</small>{/if}
+      </span>
+      {#if control}{@render control()}{:else if value}<span class="value">
+          {i18n.phrase(value)}
+        </span>{/if}
     </div>
   {/if}
 </div>

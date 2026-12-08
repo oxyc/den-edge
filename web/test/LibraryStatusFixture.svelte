@@ -39,9 +39,9 @@
 <section aria-label="Notice fixture">
   <button type="button" onclick={() => notify(1_000)}>Notify briefly</button>
   <button type="button" onclick={() => notifyUndo('first', 1_000)}>First Undo notice</button>
-  <button type="button" onclick={() => notifyUndo('replacement', 1_000)}
-    >Replacement Undo notice</button
-  >
+  <button type="button" onclick={() => notifyUndo('replacement', 1_000)}>
+    Replacement Undo notice
+  </button>
   <LibraryStatus
     toast={session.toast}
     presentation={session.toastPresentation}

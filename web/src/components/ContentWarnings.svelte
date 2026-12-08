@@ -58,9 +58,9 @@
     <!-- Beside the age certificate, carrying the same border and size: what a title contains belongs in
          the row where what it is rated is already read. This one answers to hover and focus, which the
          certificate never does, and the label carries the count for anyone who cannot see the mark. -->
-    <summary class="chip" aria-label="Content warnings: {warnings.length}"
-      ><DetailIcon name="warning" />{warnings.length}</summary
-    >
+    <summary class="chip" aria-label="Content warnings: {warnings.length}">
+      <DetailIcon name="warning" />{warnings.length}
+    </summary>
     <!-- The sheet's own way out, and the larger of the two: a press anywhere behind it. Drawn on a phone
          only, where the panel covers the page rather than hanging off the mark. -->
     <button
@@ -86,18 +86,18 @@
       <div class="top">
         <p class="heading">Content warnings</p>
         <button class="close" aria-label="Close" onclick={() => (open = false)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"
-            ><path d="m6 6 12 12M18 6 6 18" /></svg
-          >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="m6 6 12 12M18 6 6 18" />
+          </svg>
         </button>
       </div>
       <ul>
         {#each warnings as warning (warning.id)}<li>{i18n.phrase(warning.label)}</li>{/each}
       </ul>
       <!-- The wording doesthedogdie's API terms require wherever their data shows (§6), word for word. -->
-      <a href="https://www.doesthedogdie.com" target="_blank" rel="noopener noreferrer"
-        >Powered by DoesTheDogDie.com</a
-      >
+      <a href="https://www.doesthedogdie.com" target="_blank" rel="noopener noreferrer">
+        Powered by DoesTheDogDie.com
+      </a>
     </div>
   </details>
 {/if}
