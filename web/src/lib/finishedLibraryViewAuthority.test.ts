@@ -1253,7 +1253,7 @@ it('hands the promoted log series shapes whose metadata lookup finished after pr
 
   // Start naming before promotion; the lookup stays in flight while promotion hands off to the full log.
   const metadata = opened!.authority.query({ kind: 'library.metadata', titles: [series] });
-  await vi.waitFor(() => expect(named.title).toHaveBeenCalledOnce());
+  await waitFor(() => expect(named.title).toHaveBeenCalledOnce());
 
   await opened!.authority.command(
     { kind: 'watchlist.add', title: { type: 'movie', id: 9 } },

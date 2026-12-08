@@ -1153,9 +1153,18 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
         ...(shape.lastAired ? { lastAired: shape.lastAired } : {}),
       });
     }
+    if (this.#closed) {
+      return {
+        kind: 'library.metadata',
+        titles: found.map(({ title }) => title),
+        shapes: found.flatMap(({ shape }) => (shape ? [shape] : [])),
+        retryable,
+        ...(retryAfterMs > 0 ? { retryAfterMs } : {}),
+      };
+    }
     // If promotion already handed off to the full log while the lookups above were in flight, its replay loop has
     // already run; forward these shapes directly so Continue Watching does not lose series the page will not name again.
-    if (this.#full && !this.#closed) {
+    if (this.#full) {
       const affected: LibrarySelectionScope[] = [];
       for (const { shape } of found) {
         if (!shape) continue;
@@ -1180,8 +1189,8 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
       if (affected.length) this.#emit({ kind: 'changed', affected });
     }
 
-    if (!this.#full) {
-      const cached = this.cached.pieces.continue!;
+    const cached = this.#full || this.#closed ? undefined : this.cached.pieces.continue;
+    if (cached) {
       const needs = new Set(cached.view.needsShapes.map((ref) => `${ref.type}:${ref.id}`));
       let layoutChange: 'needed' | 'mismatch' | undefined;
       for (const { title, shape } of found) {
