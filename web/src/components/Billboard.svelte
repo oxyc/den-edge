@@ -1095,9 +1095,9 @@
                 {#if __DEN_TV__}
                   <span class="tv-title">{title.title}</span>
                 {:else}
-                  <a class="title-link" href={titleHref(title)} data-spatial-skip tabindex="-1"
-                    >{title.title}</a
-                  ><span class="mobile-title">{title.title}</span>
+                  <a class="title-link" href={titleHref(title)} data-spatial-skip tabindex="-1">
+                    {title.title}
+                  </a><span class="mobile-title">{title.title}</span>
                 {/if}
               </h2>
               {#if reason}
@@ -1123,8 +1123,10 @@
                   data-tv-carousel-action={__DEN_TV__ ? 'hero' : undefined}
                   data-spatial-page-entry={n === index ? '' : undefined}
                   use:remotePaging
-                  tabindex={n === index ? 0 : -1}>More</a
+                  tabindex={n === index ? 0 : -1}
                 >
+                  More
+                </a>
                 {#if !__DEN_TV__ && rowOf && onwatchlist && onseen}
                   <TitleActions
                     compact

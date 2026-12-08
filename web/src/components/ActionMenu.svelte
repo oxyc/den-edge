@@ -634,9 +634,9 @@
         class={item.description ? 'item described' : 'item'}
         onclick={(event) => run(item, event)}
       >
-        {#if item.description}<span class="item-description" id={`${menuId}-${i}`}
-            >{i18n.phrase(item.description)}</span
-          >{/if}
+        {#if item.description}<span class="item-description" id={`${menuId}-${i}`}>
+            {i18n.phrase(item.description)}
+          </span>{/if}
       </Button>
     {/each}
   {/snippet}

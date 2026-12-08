@@ -26,11 +26,15 @@
 </script>
 
 {#if missing}<p class="library-status" role="alert">
-    <span
-      >{i18n.phrase(
+    <span>
+      {i18n.phrase(
         'This device’s library isn’t on Den. Your changes are kept here—join your household’s library in Settings › Linked devices.',
-      )}</span
-    >{#if route === 'household'}<button type="button" class="undo" onclick={openLinkedDevices}
-        >{i18n.phrase('Open Linked devices')}</button
-      >{/if}
+      )}
+    </span>{#if route === 'household'}<button
+        type="button"
+        class="undo"
+        onclick={openLinkedDevices}
+      >
+        {i18n.phrase('Open Linked devices')}
+      </button>{/if}
   </p>{/if}

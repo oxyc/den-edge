@@ -117,9 +117,9 @@
     detail="Mark everything you watched on Netflix as seen"
   >
     <p class="foot">
-      On netflix.com, open Account › your profile › Viewing activity, and choose <em
-        >Download all</em
-      >. Each film and episode is marked seen on the day you last watched it, and reaches Simkl
+      On netflix.com, open Account › your profile › Viewing activity, and choose <em>
+        Download all
+      </em>. Each film and episode is marked seen on the day you last watched it, and reaches Simkl
       through your Apple TV.
     </p>
     {#if session.state.step === 'idle' || session.state.step === 'failed' || session.state.step === 'done'}

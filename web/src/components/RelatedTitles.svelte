@@ -346,8 +346,10 @@
       class="den-button den-button-compact"
       aria-live="assertive"
       data-spatial-section
-      onclick={retryVersions}>{i18n.phrase('Couldn’t load these. Try again')}</button
+      onclick={retryVersions}
     >
+      {i18n.phrase('Couldn’t load these. Try again')}
+    </button>
   {/if}
   {#each rows as { build, row } (`${build}:${row.id}`)}
     {#if mountedRows.has(`${build}:${row.id}`)}

@@ -96,9 +96,9 @@
     <h2>
       <span class="heading-copy">
         {#if localizedHeadingLink && !__DEN_TV__}
-          {localizedHeadingLink.before}<a class="heading-link" href={localizedHeadingLink.href}
-            >{localizedHeadingLink.label}</a
-          >{localizedHeadingLink.after}
+          {localizedHeadingLink.before}<a class="heading-link" href={localizedHeadingLink.href}>
+            {localizedHeadingLink.label}
+          </a>{localizedHeadingLink.after}
         {:else if localizedHeadingLink}
           {localizedHeadingLink.before}{localizedHeadingLink.label}{localizedHeadingLink.after}
         {:else}
@@ -111,8 +111,9 @@
         class="aside"
         href={aside.href}
         aria-label={aside.ariaLabel ? i18n.phrase(aside.ariaLabel) : undefined}
-        >{i18n.phrase(aside.label)} ›</a
       >
+        {i18n.phrase(aside.label)} ›
+      </a>
     {/if}
   </div>
   <div class="track" bind:this={track}>

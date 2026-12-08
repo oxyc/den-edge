@@ -342,8 +342,9 @@
           target={viewportWidth < 760 ? undefined : '_blank'}
           rel="noopener noreferrer"
           aria-label="Trailer on YouTube"
-          ><ButtonIcon name="trailer" /><span class="den-button-label">Trailer</span></a
         >
+          <ButtonIcon name="trailer" /><span class="den-button-label">Trailer</span>
+        </a>
       {/if}
     </div>
 
@@ -464,8 +465,9 @@
             }}
           >
             <option value="">No rating</option>
-            {#each reactions as [value, label] (value)}<option {value}>{i18n.phrase(label)}</option
-              >{/each}
+            {#each reactions as [value, label] (value)}<option {value}>
+                {i18n.phrase(label)}
+              </option>{/each}
           </select>
         </div>
       {/if}

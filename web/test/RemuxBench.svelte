@@ -881,15 +881,17 @@
                  a range worth naming. It is a fault beside a Dolby Vision variant, where Apple's player drops
                  a PQ stream that declares none without a word — the #26 fault. Flagging every absence
                  reported that fault on every converted session, which is the surest way to be ignored. -->
-            <td class={variant['SUPPLEMENTAL-CODECS'] && !variant['VIDEO-RANGE'] ? 'bad' : ''}
-              >{variant['VIDEO-RANGE'] ?? 'SDR by default'}</td
-            >
+            <td class={variant['SUPPLEMENTAL-CODECS'] && !variant['VIDEO-RANGE'] ? 'bad' : ''}>
+              {variant['VIDEO-RANGE'] ?? 'SDR by default'}
+            </td>
             <!-- Safari passes over an HDR variant that names no frame rate; on an SDR one it is not required. -->
             <td
               class={/PQ|HLG/.test(variant['VIDEO-RANGE'] ?? '') && !variant['FRAME-RATE']
                 ? 'bad'
-                : ''}>{variant['FRAME-RATE'] ?? '—'}</td
+                : ''}
             >
+              {variant['FRAME-RATE'] ?? '—'}
+            </td>
             <td>{variant.RESOLUTION ?? ''}</td>
             <td>
               {variant.BANDWIDTH ? Math.round(Number(variant.BANDWIDTH) / 1_000_000) + ' Mbit' : ''}

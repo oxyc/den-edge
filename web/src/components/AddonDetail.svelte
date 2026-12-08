@@ -261,8 +261,9 @@
                   class="video-download"
                   disabled={downloadingVideo === video.identity.id}
                   onclick={() => void downloadVideo(video)}
-                  >{downloadingVideo === video.identity.id ? 'Starting…' : 'Download'}</button
                 >
+                  {downloadingVideo === video.identity.id ? 'Starting…' : 'Download'}
+                </button>
               {/if}
             </div>
           {/each}

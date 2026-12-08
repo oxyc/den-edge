@@ -67,8 +67,10 @@
           class:filled={value.length > index}
           class:ready={engaged && index === Math.min(value.length, 3)}
           class="pin-slot"
-          data-pin-slot>{value.length > index ? '•' : ''}</span
+          data-pin-slot
         >
+          {value.length > index ? '•' : ''}
+        </span>
       {/each}
     </div>
   </div>

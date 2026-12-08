@@ -637,8 +637,10 @@
               kid: { id: kid.id!, name: kid.name },
               title: approvalTitle,
               allow: !approved,
-            })}>{approved ? 'Remove Fight Club for Kids' : 'Allow Fight Club for Kids'}</button
+            })}
         >
+          {approved ? 'Remove Fight Club for Kids' : 'Allow Fight Club for Kids'}
+        </button>
       {/if}
       <KidTitleAccessDialog
         request={titleApprovalRequest}

@@ -230,8 +230,10 @@
     href={href(item.id)}
     aria-current={item.group === 'for-you' && !typing && selected.length === 0 ? 'page' : undefined}
     data-chip={item.id}
-    onclick={(event) => choose(event, item.id)}>{i18n.phrase(item.label)}</a
+    onclick={(event) => choose(event, item.id)}
   >
+    {i18n.phrase(item.label)}
+  </a>
 {/snippet}
 
 {#if !typing}
@@ -241,8 +243,9 @@
         .flatMap((s) => s.chips.slice(0, STRIP_FIRST))] as item (item.id)}
       {@render chip(item)}
     {/each}
-    <button type="button" class="chip more" aria-haspopup="dialog" onclick={openSheet}>More…</button
-    >
+    <button type="button" class="chip more" aria-haspopup="dialog" onclick={openSheet}>
+      More…
+    </button>
   </nav>
 {/if}
 
@@ -259,8 +262,9 @@
           class="toggle"
           aria-expanded={!!expanded[section.group]}
           onclick={() => (expanded = { ...expanded, [section.group]: !expanded[section.group] })}
-          >{expanded[section.group] ? 'Show fewer' : `Show all ${section.all.length} ›`}</button
         >
+          {expanded[section.group] ? 'Show fewer' : `Show all ${section.all.length} ›`}
+        </button>
       {/if}
     </div>
   {/each}
@@ -308,8 +312,10 @@
               type="button"
               class="chip all"
               aria-label="All {section.heading}"
-              onclick={() => (spread = { ...spread, [section.group]: true })}>All ›</button
+              onclick={() => (spread = { ...spread, [section.group]: true })}
             >
+              All ›
+            </button>
           {/if}
         </div>
       </div>

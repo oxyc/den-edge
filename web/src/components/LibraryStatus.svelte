@@ -24,16 +24,20 @@
     <span>{i18n.phrase(alert)}</span>{#if alertRetry}<button
         type="button"
         class="undo"
-        onclick={alertRetry}>{i18n.phrase('Try again')}</button
-      >{/if}
+        onclick={alertRetry}
+      >
+        {i18n.phrase('Try again')}
+      </button>{/if}
   </p>{/if}
 {#key presentation}
   {#if toast}<p class="library-status toast" role="status">
       <span>{i18n.phrase(toast)}</span>{#if undo}<button
           type="button"
           class="undo"
-          onclick={undo.run}>{i18n.phrase(undo.label)}</button
-        >{/if}
+          onclick={undo.run}
+        >
+          {i18n.phrase(undo.label)}
+        </button>{/if}
     </p>{/if}
 {/key}
 

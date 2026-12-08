@@ -98,9 +98,9 @@
       {:else}
         {#if pending}
           {#each { length: pending }, n (n)}
-            <span class="hold" aria-hidden="true"
-              ><span class="plate"></span><span>&nbsp;</span></span
-            >
+            <span class="hold" aria-hidden="true">
+              <span class="plate"></span><span>&nbsp;</span>
+            </span>
           {/each}
         {/if}
       {/each}
@@ -113,16 +113,18 @@
               aria-label={i18n.phrase('Try again')}
               aria-disabled={recovery === 'retrying'}
               bind:this={retryButton}
-              onclick={retry}>↻</button
+              onclick={retry}
             >
+              ↻
+            </button>
           {:else}
             <span class="plate" aria-hidden="true">—</span>
           {/if}
-          <span role="status"
-            >{i18n.phrase(
+          <span role="status">
+            {i18n.phrase(
               recovery === 'retrying' ? 'Trying again…' : (empty ?? 'Services unavailable'),
-            )}</span
-          >
+            )}
+          </span>
         </span>
       {/if}
     </div>

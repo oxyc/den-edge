@@ -289,9 +289,9 @@
     <table>
       <thead>
         <tr>
-          <th>run</th><th>plan step</th><th>kind</th><th>transport</th><th>size</th><th>meta</th><th
-            >canplay</th
-          ><th>frame</th><th>Reel timing</th><th>bytes</th><th>error</th>
+          <th>run</th><th>plan step</th><th>kind</th><th>transport</th><th>size</th><th>
+            meta
+          </th><th>canplay</th><th>frame</th><th>Reel timing</th><th>bytes</th><th>error</th>
         </tr>
       </thead>
       <tbody>
@@ -305,13 +305,13 @@
             <td>{row.loadedmetadata ?? ''}</td>
             <td>{row.canplay ?? ''}</td>
             <td>{row.firstFrame ?? row.playing ?? ''}</td>
-            <td
-              >{row.server
+            <td>
+              {row.server
                 ? Object.entries(row.server)
                     .map(([key, value]) => `${key} ${value}`)
                     .join(', ')
-                : ''}{row.cached ? ' (browser cache)' : ''}</td
-            >
+                : ''}{row.cached ? ' (browser cache)' : ''}
+            </td>
             <td>{row.bytes ? Math.round(row.bytes / 1024) + 'k' : ''}</td>
             <td>{row.error ?? ''}</td>
           </tr>

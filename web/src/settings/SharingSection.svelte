@@ -667,8 +667,8 @@
           void invite();
         }}
       >
-        <label class="labelled"
-          >Guest’s name
+        <label class="labelled">
+          Guest’s name
           <input
             class="field"
             autocomplete="off"
@@ -677,8 +677,8 @@
             bind:value={name}
           />
         </label>
-        <label class="labelled"
-          >Access lasts
+        <label class="labelled">
+          Access lasts
           <Select
             boxed
             label="How long access lasts"
@@ -693,17 +693,17 @@
           />
         </label>
         {#if trial === 'custom'}
-          <label class="labelled"
-            >Days
+          <label class="labelled">
+            Days
             <input class="field" type="number" min="1" max="365" bind:value={customDays} />
           </label>
         {/if}
-        <label class="labelled"
-          >Redeem within (days)
+        <label class="labelled">
+          Redeem within (days)
           <input class="field" type="number" min="1" max="89" bind:value={redeemBy} />
         </label>
-        <label class="labelled"
-          >Devices
+        <label class="labelled">
+          Devices
           <Select
             value={devices === null ? 'unlimited' : String(devices)}
             options={DEVICE_LIMITS.map(({ value, label }) => ({
@@ -749,17 +749,19 @@
         <ul class="list">
           {#each grants as grant (grant.gid)}
             <li class="line guest-line">
-              <span class="label"
-                >{grant.name}<small>{standing(grant)}</small><small
-                  >{grant.addons.map((addon) => NAMES[addon].label).join(', ')}
+              <span class="label">
+                {grant.name}<small>{standing(grant)}</small><small>
+                  {grant.addons.map((addon) => NAMES[addon].label).join(', ')}
                   · {#if deviceLimit(grant) === null}{grant.deviceCount}
                     {grant.deviceCount === 1 ? 'device' : 'devices'} · unlimited{:else}{grant.deviceCount}
                     of {deviceLimit(grant)}
-                    {deviceLimit(grant) === 1 ? 'device' : 'devices'}{/if}</small
-                >{#if usage(grant)}<small>{usage(grant)}</small>{/if}{#if grant.ownSettings}<small
-                    >Uses their own TorBox settings</small
-                  >{/if}</span
-              >
+                    {deviceLimit(grant) === 1 ? 'device' : 'devices'}{/if}
+                </small>{#if usage(grant)}<small>
+                    {usage(grant)}
+                  </small>{/if}{#if grant.ownSettings}<small>
+                    Uses their own TorBox settings
+                  </small>{/if}
+              </span>
               {#if grant.status !== 'revoked'}
                 <!-- Every control for a guest sits behind one ⋯ at every width, so the row stays the name and
                      where they stand. Revoke is still asked about, in place, below the row. -->
@@ -870,13 +872,13 @@
       <ul class="list">
         {#each held as grant (grant.gid)}
           <li class="line">
-            <span class="label"
-              >Shared addons<small>{accessLine(grant)}</small><small
-                >{Object.keys(grant.addons)
+            <span class="label">
+              Shared addons<small>{accessLine(grant)}</small><small>
+                {Object.keys(grant.addons)
                   .map((addon) => NAMES[addon as GrantAddon].label)
-                  .join(', ')}</small
-              ></span
-            >
+                  .join(', ')}
+              </small>
+            </span>
             <Confirm
               label="Leave"
               ariaLabel="Leave this shared access"

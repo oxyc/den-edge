@@ -131,8 +131,10 @@
         type="button"
         class="control"
         data-tv-focus-key="downloads-reload"
-        onclick={() => location.reload()}>{i18n.phrase('Reload')}</button
+        onclick={() => location.reload()}
       >
+        {i18n.phrase('Reload')}
+      </button>
     {/if}
   </div>
 {:else if jobs?.cutoverInProgress}
@@ -151,8 +153,10 @@
       class="control"
       data-tv-focus-key="downloads-refresh-retry"
       disabled={jobs.loading}
-      onclick={() => void jobs.refresh()}>{i18n.phrase('Try again')}</button
+      onclick={() => void jobs.refresh()}
     >
+      {i18n.phrase('Try again')}
+    </button>
   </div>
 {:else if jobs.availability === 'idle' && !list.length}
   <p class="note" role="status">{i18n.phrase('Opening downloads…')}</p>
@@ -190,8 +194,10 @@
                     type="button"
                     class="control"
                     disabled={busy === download.key}
-                    onclick={() => void retryJob(download)}>{i18n.phrase('Retry')}</button
+                    onclick={() => void retryJob(download)}
                   >
+                    {i18n.phrase('Retry')}
+                  </button>
                 {/if}
                 {#if download.canCancel}
                   <button
@@ -199,18 +205,20 @@
                     class="control"
                     disabled={busy === download.key}
                     onclick={() => void cancelJob(download, false)}
-                    >{i18n.phrase(
-                      download.requestKind === 'season' ? 'Cancel episode' : 'Cancel download',
-                    )}</button
                   >
+                    {i18n.phrase(
+                      download.requestKind === 'season' ? 'Cancel episode' : 'Cancel download',
+                    )}
+                  </button>
                   {#if download.requestKind === 'season'}
                     <button
                       type="button"
                       class="control"
                       disabled={busy === download.key}
                       onclick={() => void cancelJob(download, true)}
-                      >{i18n.phrase('Cancel season')}</button
                     >
+                      {i18n.phrase('Cancel season')}
+                    </button>
                   {/if}
                 {/if}
               </div>

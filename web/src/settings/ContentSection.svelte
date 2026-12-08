@@ -415,19 +415,20 @@
   {/if}
   <SettingRow id="hidden-genres" label="Hidden genres" value={count(hiddenGenreNames.length, '')}>
     <p class="summary">
-      <span
-        >{hiddenGenreNames.length
+      <span>
+        {hiddenGenreNames.length
           ? `${hiddenGenreNames.length} hidden · ${hiddenGenreNames.join(', ')}`
-          : 'None hidden'}</span
-      >
+          : 'None hidden'}
+      </span>
       {#if hiddenGenreNames.length}
         <button
           type="button"
           class="link-button"
           {disabled}
           onclick={() => save({ ...change.excludedGenres([]), ...change.hideAnime(false) })}
-          >Show all</button
         >
+          Show all
+        </button>
       {/if}
     </p>
     <CheckGrid
@@ -475,11 +476,11 @@
   <!-- Services and region are this profile's own (profiles-v1 §6), so every profile edits them here. -->
   <SettingRow id="my-services" label="My services" value={count(effectiveServices.length, '')}>
     <p class="summary">
-      <span
-        >{effectiveServices.length
+      <span>
+        {effectiveServices.length
           ? `${effectiveServices.length} service${effectiveServices.length === 1 ? '' : 's'}${pickNames.length ? ` · ${pickNames.join(', ')}` : ''}`
-          : 'None selected'}</span
-      >
+          : 'None selected'}
+      </span>
     </p>
     <div class="form">
       <Select
@@ -504,9 +505,9 @@
     {#if countriesFailed}
       <p class="status bad">
         Couldn’t refresh the country list. Check your TMDB key in Settings.
-        <button type="button" class="link-button" onclick={() => (countriesRetry += 1)}
-          >Try again</button
-        >
+        <button type="button" class="link-button" onclick={() => (countriesRetry += 1)}>
+          Try again
+        </button>
       </p>
     {/if}
     {#if directoryLoad?.status === 'failed' || directoryLoad?.status === 'partial'}
@@ -514,9 +515,9 @@
         {directoryLoad.status === 'partial'
           ? `Some of ${countryName(shownCountry)}’s services couldn’t be loaded.`
           : `Couldn’t load ${countryName(shownCountry)}’s services.`}
-        <button type="button" class="link-button" onclick={() => loadServices(shownCountry, true)}
-          >Try again</button
-        >
+        <button type="button" class="link-button" onclick={() => loadServices(shownCountry, true)}>
+          Try again
+        </button>
       </p>
     {/if}
     {#if !directoryLoad || (directoryLoad.status === 'loading' && !directory.length)}
@@ -586,18 +587,20 @@
     value={count(prefs.shownWarnings.length, 'All')}
   >
     <p class="summary">
-      <span
-        >{prefs.shownWarnings.length
+      <span>
+        {prefs.shownWarnings.length
           ? `${prefs.shownWarnings.length} shown · ${[...prefs.shownWarnings].sort().join(', ')}`
-          : 'All confirmed warnings show'}</span
-      >
+          : 'All confirmed warnings show'}
+      </span>
       {#if prefs.shownWarnings.length}
         <button
           type="button"
           class="link-button"
           {disabled}
-          onclick={() => save(change.shownWarnings([]))}>Show all</button
+          onclick={() => save(change.shownWarnings([]))}
         >
+          Show all
+        </button>
       {/if}
     </p>
     <div class="warning-groups">

@@ -192,8 +192,9 @@
                   multiple={(extra.maximumSelections ?? 1) > 1}
                 >
                   {#if !extra.required}<option value="">All</option>{/if}
-                  {#each extra.choices as choice (choice)}<option value={choice}>{choice}</option
-                    >{/each}
+                  {#each extra.choices as choice (choice)}<option value={choice}>
+                      {choice}
+                    </option>{/each}
                 </select>
               </label>
             {:else if extra.required}

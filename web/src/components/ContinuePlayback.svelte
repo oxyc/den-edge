@@ -50,11 +50,13 @@
       <strong>{i18n.phrase(label)}</strong>
       {#if episode}<small>S{episode.season} · E{episode.episode}</small>{/if}
       {#if fraction !== undefined}
-        <span class="resume-track"
-          ><span style:width={`${fraction * 100}%`}></span>{#if clock}<span
-              class={`live-clock${ontransport ? ' remote-clock' : ''}`}>{clock}</span
-            >{/if}</span
-        >
+        <span class="resume-track">
+          <span style:width={`${fraction * 100}%`}></span>{#if clock}<span
+              class={`live-clock${ontransport ? ' remote-clock' : ''}`}
+            >
+              {clock}
+            </span>{/if}
+        </span>
       {/if}
     </span>
   </a>
@@ -73,8 +75,8 @@
           <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
             <path d="M17 13H9v-8M10 13a17 17 0 1 1-2 17" />
             <text x="24" y="29">10</text>
-          </svg></button
-        >
+          </svg>
+        </button>
       {/if}
       <button
         class="play-pause"
@@ -98,8 +100,8 @@
           <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
             <path d="M31 13h8v-8M38 13a17 17 0 1 0 2 17" />
             <text x="24" y="29">10</text>
-          </svg></button
-        >
+          </svg>
+        </button>
       {/if}
     </div>
   {/if}

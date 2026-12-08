@@ -193,11 +193,11 @@
       </div>
       <SettingsNav variant="bar" sections={['playback', 'content', 'about']} />
       {#if failure}<div class="banner bad" role="alert">
-          <span
-            >{failure[0] === 'presentation'
+          <span>
+            {failure[0] === 'presentation'
               ? i18n.phrase('Saved, but not shown.')
-              : i18n.text(failure[0])}</span
-          >
+              : i18n.text(failure[0])}
+          </span>
           {#if failure.length > 1}<Button
               variant="secondary"
               label={i18n.phrase('Retry')}

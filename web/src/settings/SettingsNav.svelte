@@ -59,8 +59,10 @@
         onclick={(event) => {
           event.preventDefault();
           go(section.id);
-        }}>{section.label}</a
+        }}
       >
+        {section.label}
+      </a>
     {/each}
   </nav>
 {:else}
@@ -72,8 +74,10 @@
         onclick={(event) => {
           event.preventDefault();
           go(section.id);
-        }}>{section.label}</a
+        }}
       >
+        {section.label}
+      </a>
     {/each}
   </nav>
   <div class="jump glass">
