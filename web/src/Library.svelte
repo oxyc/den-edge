@@ -3966,14 +3966,14 @@
   {/if}
 {/if}
 
-{#if playing && scout && (scout.playback || remux !== null) && !PlayerScreen.current}
+{#if active && playing && scout && (scout.playback || remux !== null) && !PlayerScreen.current}
   <!-- Over the page as the player would be, which it has made inactive: without this a player whose chunk couldn't
        be had left Play doing nothing, and the page's trailer stopped. -->
   <div class="player-screen" role="dialog" aria-modal="true" aria-label={playing.title.title}>
     <ScreenLoading screen={PlayerScreen} />
     <button class="close" onclick={closePlayer}>Close</button>
   </div>
-{:else if playing && scout && (scout.playback || remux !== null) && PlayerScreen.current}
+{:else if active && playing && scout && (scout.playback || remux !== null) && PlayerScreen.current}
   {@const target = playing}
   {@const after = typeof following === 'object' ? following : null}
   <!-- A session names one source: a shared scout goes with the shared subtitles, a library's with its own. -->

@@ -4,9 +4,11 @@
   import type * as TouchNavigation from './lib/touchNavigation';
   import RoutePage from './components/RoutePage.svelte';
   import { Navigation, appPath, foreignProfileEntry, nearest, routeKey } from './lib/navigation';
+  import { pageTitle } from './lib/pageTitle';
   import { parseRoute, type Route } from './lib/route';
   import { swapOnNavigation } from './lib/release';
   import { currentAppPath } from './lib/runtimeUrl';
+  import { clearTabName } from './lib/tabName.svelte';
 
   let {
     children,
@@ -223,6 +225,14 @@
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
       });
     }
+    function updateCurrentRoute(route: Route) {
+      const updated = { ...navigation.current, route };
+      navigation.current = updated;
+      navigation.pages.set(updated.key, updated);
+      current = updated;
+      pages = [...navigation.pages.values()];
+      onchange(updated.route);
+    }
     async function follow(path: string, push: boolean, replace = false, native = false) {
       if (push && appPath(path, location.href) === null) return;
       // A newer release is kept: the page opened next is loaded whole, onto it, rather than drawn in place
@@ -231,17 +241,17 @@
         if (push) writeAddress();
         if (swapOnNavigation(push ? path : null)) return;
       }
-      const key = routeKey(parseRoute(path));
+      const nextRoute = parseRoute(path);
+      const key = routeKey(nextRoute);
       // The same page at a new address: a search query that grew by a letter is not somewhere a person
       // navigated to, and giving it a history entry would bury the page they came from under the spelling
       // of what they typed. The entry is rewritten in place and the page keeps its scroll and its state.
-      if (replace && (!__DEN_TV__ || key === requestedKey)) {
+      if (replace && key === requestedKey && routeKey(current.route) === key) {
         clearTimeout(unwritten?.timer);
         unwritten = { path, timer: setTimeout(writeAddress, ADDRESS_WAIT_MS) };
         // Only the route and, once typing pauses, the address. The page itself is the one already on screen, so
         // its scroll, its snapshot and its place in the ledger are left exactly as they are.
-        current.route = parseRoute(path);
-        onchange(current.route);
+        updateCurrentRoute(nextRoute);
         return;
       }
       if (push) writeAddress();
@@ -288,8 +298,7 @@
           entries.set(position, { routeKey: key, pageKey: requestedPageKey });
           history.pushState({ denNavigation: { scope, position, profile: ownProfile } }, '', path);
         }
-        current.route = parseRoute(path);
-        onchange(current.route);
+        updateCurrentRoute(nextRoute);
         return;
       }
       requestedKey = key;
@@ -314,11 +323,17 @@
       }
       restoring = true;
       if (push && address() !== path) {
+        // Clear the outgoing page's custom tab name and sync document.title before updating history:
+        // WKWebView (iOS Safari / Brave) snapshots document.title synchronously at pushState/replaceState time,
+        // so leaving the previous title until the async page capture and mount finishes sticks the old title
+        // onto the new navigation entry.
+        clearTabName();
+        document.title = pageTitle(nextRoute);
         const pageKey =
           key.startsWith('title/') || key.startsWith('person/') || key.startsWith('service/')
             ? crypto.randomUUID()
             : key;
-        if (__DEN_TV__ && replace) {
+        if (replace) {
           entries.set(position, { routeKey: key, pageKey });
           history.replaceState(
             { denNavigation: { scope, position, profile: ownProfile } },

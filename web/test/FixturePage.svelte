@@ -21,6 +21,7 @@
   style="padding-top:80px"
   data-page={route.page}
   data-route-id={route.page === 'title' || route.page === 'person' ? route.id : undefined}
+  data-route-play={route.page === 'title' && route.play ? 'true' : undefined}
 >
   <h1>{route.page === 'title' && route.id === 13 && failing ? fail() : route.page}</h1>
   <input aria-label="Search" bind:value={query} />
