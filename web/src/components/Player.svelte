@@ -2249,6 +2249,7 @@
         }
       }
     }
+    if (airPlayActive) syncAirPlaySubtitles();
     castSubtitlePreparing = false;
     // Kept past a `letGo`/`session = null` the same way `sessionRoute` already is: den-edge's own outcome report
     // (`finish()`) names the last session's subtitle source even when the player closes between sessions.
@@ -3657,6 +3658,7 @@
       reachAirPlay('started');
       airPlayDelivery = session?.external ? 'direct' : 'remux';
       airPlayStartedAt = performance.now();
+      syncAirPlaySubtitles();
     }
     const availability = (event: Event) => {
       const answer = (event as AirPlayAvailabilityEvent).availability;
@@ -3701,6 +3703,7 @@
       airPlayDelivery ??= session?.external ? 'direct' : 'remux';
       airPlayStartedAt = performance.now();
       clearTimeout(webControlsTimer);
+      syncAirPlaySubtitles();
       watchAirPlayDirectProgress();
       void airPlayHevcAtOnce();
     };
@@ -3718,6 +3721,20 @@
         airPlayAvailability = 'unknown';
       },
     };
+  }
+
+  function syncAirPlaySubtitles() {
+    const current = session;
+    if (!current || subtitleChoice === null) return;
+    if (
+      current.neutral &&
+      current.neutral.selectedSubtitle === 'off' &&
+      current.neutral.allowedActions.includes('select_tracks')
+    ) {
+      void chooseSubtitle(subtitleChoice);
+      return;
+    }
+    applySubtitles();
   }
 
   function offerAirPlay() {
@@ -4958,7 +4975,8 @@
     }
     const language = selectedSubtitleLanguage();
     const sidecars = session?.externalSubtitles ?? [];
-    const sidecar = sidecars.some((track) => track.value === choice);
+    const sidecarTrack = sidecars.find((track) => track.value === choice);
+    const sidecar = sidecarTrack !== undefined;
     if (hls) {
       const languageMatch =
         language === null
@@ -4985,19 +5003,26 @@
     retimeSubtitles();
     const nativeTracks = textTracks.filter((track) => !sidecarValues.has(track.label));
     const nativeTorboxTrack = session?.external ? session.torboxSubtitle : null;
+    const preferNative =
+      !hls &&
+      (airPlayActive || (subtitlesNeedPlaylist() && sidecarTrack?.alignedOffset === undefined));
     const nativeSelected =
-      !hls && !sidecar && choice !== null
+      !hls && choice !== null && (!sidecar || preferNative)
         ? nativeTorboxTrack !== null &&
           nativeTorboxTrack !== undefined &&
           nativeTorboxTrack >= 0 &&
           nativeTorboxTrack < nativeTracks.length
           ? nativeTracks[nativeTorboxTrack]
-          : nativeTracks.find((track) => subtitleLanguagesMatch(track.language, language))
+          : (nativeTracks.find((track) => subtitleLanguagesMatch(track.language, language)) ??
+            (session?.neutral?.selectedSubtitle === choice && nativeTracks.length === 1
+              ? nativeTracks[0]
+              : undefined))
         : undefined;
+    const showSidecar = sidecar && !nativeSelected;
     for (const track of textTracks) {
       if (hls && !sidecarValues.has(track.label)) continue;
       track.mode =
-        choice !== null && (sidecar ? track.label === choice : track === nativeSelected)
+        choice !== null && (showSidecar ? track.label === choice : track === nativeSelected)
           ? 'showing'
           : 'disabled';
     }
@@ -5234,11 +5259,15 @@
     const current = session;
     const previous = subtitleChoice;
     const requested = selectedSubtitle(current, next);
-    const trackPosition = current?.castOrigin ? remoteTime : video?.currentTime;
+    const trackPosition = current?.castOrigin
+      ? remoteTime
+      : played
+        ? video?.currentTime
+        : undefined;
     const trackDuration = length();
     const trackWasPlaying = current?.castOrigin
       ? !remotePaused
-      : video !== undefined && !video.paused;
+      : playWhenMounted === current || (video !== undefined && !video.paused);
     const ownsLoad = () =>
       session === current && selectionGeneration === subtitleSelectionGeneration;
     if (current?.neutral) {
@@ -5253,6 +5282,11 @@
         return;
       }
       subtitleChoice = next;
+      if (!current.castOrigin && updated.playlist === current.playlist) {
+        if (updated.neutral) Object.assign(current.neutral, updated.neutral);
+        applySubtitles();
+        return;
+      }
       installNeutralRepresentation(current, updated, trackPosition, trackDuration, trackWasPlaying);
       return;
     }
@@ -7384,7 +7418,7 @@
   {#if webTransport}
     {#if airPlayActive}
       <!-- AirPlay owns playback: Apple's controls are on the picture, which starts below this bar so none is covered.
-           Den keeps only the way out — Close, and Stop AirPlay, which can only open Safari's list of devices. -->
+           Den keeps Close, Audio & subtitles (so playlist-carried tracks can be switched for AirPlay), and Stop AirPlay. -->
       <header class="web-airplay">
         <button
           class="web-glyph"
@@ -7396,6 +7430,26 @@
           <ButtonIcon name="close" />
         </button>
         <div class="web-heading" role="status"><b>{i18n.phrase('Playing on AirPlay')}</b></div>
+        {#if session && (session.audioTracks.length || directAudioUnknown || session.subtitles?.length)}
+          {@const now = audioSubtitleSummary()}
+          <ActionMenu
+            label={i18n.format(
+              'player.audioAndSubtitles',
+              'Audio and subtitles: {audio}, subtitles {subtitles}',
+              { audio: now.audio, subtitles: now.subtitles },
+            )}
+            heading="Audio & subtitles"
+            note={session.external && directWithoutDenSubtitles
+              ? 'Den subtitles were not requested for this direct stream. This release’s embedded TorBox subtitles remain available.'
+              : undefined}
+            rows={optionRows}
+            triggerClass="web-glyph web-audio-subtitles"
+            sheetQuery={PHONE_SHEET}
+            items={audioSubtitleItems}
+          >
+            {#snippet glyph()}{@render subtitlesIcon()}{/snippet}
+          </ActionMenu>
+        {/if}
         <Button
           variant="player"
           size="compact"
@@ -9382,6 +9436,8 @@
   .web-custom-player.web-airplaying > header.web-airplay {
     position: absolute;
     inset: 0 0 auto;
+    z-index: 5;
+    gap: 8px;
     height: var(--web-airplay-bar);
     padding: var(--player-top) var(--player-side) 0 calc(var(--player-side) - 10px);
     opacity: 1;
@@ -9509,7 +9565,8 @@
     background: rgb(255 255 255 / 0.14);
   }
 
-  .web-transport .icon {
+  .web-transport .icon,
+  .web-airplay .icon {
     width: 24px;
     height: 24px;
     opacity: 1;
