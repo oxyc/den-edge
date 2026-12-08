@@ -810,6 +810,34 @@ describe('a caught-up series waiting for its next episode', () => {
     projector.project(compact);
     expect(projector.dismissed()).toEqual([{ type: 'tv', id: 9 }]);
   });
+
+  it('offers the next aired episode of a flagged-only series even when records are absent', () => {
+    const flaggedOnly: Library = {
+      ...emptyLibrary(),
+      flags: new Map([['tv:211288:3:22', { type: 'tv', id: 211288, season: 3, episode: 22 }]]),
+      shapes: new Map([
+        [
+          'tv:211288',
+          {
+            counts: new Map([
+              [1, 13],
+              [2, 20],
+              [3, 22],
+              [4, 7],
+            ]),
+            lastAired: { season: 4, episode: 4 },
+          },
+        ],
+      ]),
+    };
+    const candidates = new ContinueProjector().project(flaggedOnly);
+    expect(candidates).toEqual([
+      expect.objectContaining({
+        ref: { type: 'tv', id: 211288 },
+        episode: { season: 4, episode: 1 },
+      }),
+    ]);
+  });
 });
 
 describe('episodeAfter (den-core episode_after)', () => {

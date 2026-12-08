@@ -1215,6 +1215,261 @@ it('counts a served series’ episodes once naming finds its shape, and hands th
   expect(openFull).toHaveBeenCalledOnce();
 });
 
+it('hands the promoted log series shapes whose metadata lookup finished after promotion', async () => {
+  await ensureSyncPolicy();
+  const vault = new FactVault();
+  await seriesFacts(vault);
+  const series = { type: 'tv' as const, id: 55 };
+  let finishLookup!: (result: {
+    kind: 'found';
+    value: {
+      title: { type: 'tv'; id: number; title: string };
+      shape: { counts: Map<number, number> };
+    };
+  }) => void;
+  const named = {
+    title: vi.fn(
+      () =>
+        new Promise<{
+          kind: 'found';
+          value: {
+            title: { type: 'tv'; id: number; title: string };
+            shape: { counts: Map<number, number> };
+          };
+        }>((resolve) => {
+          finishLookup = resolve;
+        }),
+    ),
+  };
+  const full = fullAuthority();
+  const observe = vi.spyOn(full, 'observe').mockResolvedValue({
+    outcome: 'applied',
+    affected: [{ kind: 'continue' }],
+  });
+  const openFull = vi.fn(async () => full);
+  const opened = await openFinishedLibraryViewAuthority(request, vault, openFull, named, vi.fn());
+  const changed: unknown[] = [];
+  opened!.authority.listen!((event) => changed.push(event));
+
+  // Start naming before promotion; the lookup stays in flight while promotion hands off to the full log.
+  const metadata = opened!.authority.query({ kind: 'library.metadata', titles: [series] });
+  await waitFor(() => expect(named.title).toHaveBeenCalledOnce());
+
+  await opened!.authority.command(
+    { kind: 'watchlist.add', title: { type: 'movie', id: 9 } },
+    'operation',
+  );
+  expect(openFull).toHaveBeenCalledOnce();
+  expect(observe).not.toHaveBeenCalled();
+
+  finishLookup({
+    kind: 'found',
+    value: {
+      title: { type: 'tv', id: 55, title: 'Series 55' },
+      shape: { counts: new Map([[1, 3]]) },
+    },
+  });
+  await metadata;
+
+  expect(observe).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: 'title-shape', title: series }),
+  );
+  expect(changed).toContainEqual({ kind: 'changed', affected: [{ kind: 'continue' }] });
+});
+
+it('refills Continue from facts when airing dates arrive on a saved-views open', async () => {
+  await ensureSyncPolicy();
+  const vault = new FactVault();
+  const keys = await deriveKeys(raw);
+  const at: [number, number, string] = [Date.parse('2026-05-20T02:00:00Z'), 0, 'device'];
+  const watched = {
+    progress: { value: 1, at, viewing: 0 },
+    imported: false,
+    plays: { 0: at[0] },
+    cleared: null,
+  };
+  const series = { type: 'tv' as const, id: 55 };
+  const rows = [
+    {
+      format: 4,
+      kind: 'title',
+      title: series,
+      status: { value: 'watched', at },
+      addedAt: at[0],
+    },
+    {
+      format: 4,
+      kind: 'season',
+      title: series,
+      season: 1,
+      seasonReset: null,
+      episodes: { 1: watched, 2: watched, 3: watched },
+    },
+  ] as unknown as Parameters<typeof seal>[1][];
+  const entries = await Promise.all(
+    rows.map(async (row, index) => {
+      const sealed = await seal(keys, row);
+      return { k: sealed.k, seq: 10 + index, value: sealed.v, row };
+    }),
+  );
+  const facts = (await LibraryFactStore.open(libraryKey, vault))!;
+  await facts.commitBatch('generation-a', 12, entries, true);
+
+  const named = {
+    title: vi.fn(async () => ({
+      kind: 'found' as const,
+      value: {
+        title: { type: 'tv' as const, id: 55, title: 'Series 55' },
+        shape: {
+          counts: new Map([
+            [1, 3],
+            [2, 5],
+          ]),
+          lastAired: { season: 1, episode: 3 },
+        },
+      },
+    })),
+  };
+  const first = await openFinishedLibraryViewAuthority(
+    request,
+    vault,
+    vi.fn(async () => fullAuthority()),
+    named,
+    vi.fn(),
+  );
+  for (const kind of roots) await first!.authority.select({ kind });
+  await first!.authority.query({ kind: 'library.metadata', titles: [series] });
+  await first!.authority.close?.();
+
+  const openFull = vi.fn(async () => fullAuthority());
+  const reopened = await openFinishedLibraryViewAuthority(request, vault, openFull, named, vi.fn());
+  expect(reopened?.views).toBe('saved');
+  for (const kind of roots) await reopened!.authority.select({ kind });
+  await expect(reopened!.authority.select({ kind: 'continue' })).resolves.toMatchObject({
+    items: [],
+    caughtUp: [series],
+  });
+
+  const changed = vi.fn();
+  reopened!.authority.listen?.(changed);
+  await reopened!.authority.observe({
+    kind: 'airing',
+    today: '2026-11-01',
+    series: [
+      { title: series, episodes: [{ season: 2, episode: 1, date: '2026-10-25' }], ended: false },
+    ],
+  });
+  await waitFor(() =>
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'changed',
+        affected: expect.arrayContaining([{ kind: 'continue' }]),
+      }),
+    ),
+  );
+  await expect(reopened!.authority.select({ kind: 'continue' })).resolves.toMatchObject({
+    items: [expect.objectContaining({ title: series, episode: { season: 2, episode: 1 } })],
+  });
+  expect(openFull).not.toHaveBeenCalled();
+  await reopened!.authority.close?.();
+
+  // Reconnect replays airing observations before binding `continue`: Continue must still project those dates.
+  const reconnectedOpenFull = vi.fn(async () => fullAuthority());
+  const reconnected = await openFinishedLibraryViewAuthority(
+    request,
+    vault,
+    reconnectedOpenFull,
+    named,
+    vi.fn(),
+  );
+  expect(reconnected?.views).toBe('saved');
+  await reconnected!.authority.observe({
+    kind: 'airing',
+    today: '2026-11-01',
+    series: [
+      { title: series, episodes: [{ season: 2, episode: 1, date: '2026-10-25' }], ended: false },
+    ],
+  });
+  await expect(reconnected!.authority.select({ kind: 'continue' })).resolves.toMatchObject({
+    items: [expect.objectContaining({ title: series, episode: { season: 2, episode: 1 } })],
+  });
+  expect(reconnectedOpenFull).not.toHaveBeenCalled();
+  await reconnected!.authority.close?.();
+});
+
+it('re-projects Continue when a flagged-only series learns its layout without being in needsShapes', async () => {
+  await ensureSyncPolicy();
+  const vault = new FactVault();
+  const keys = await deriveKeys(raw);
+  const at: [number, number, string] = [Date.parse('2026-05-20T02:00:00Z'), 0, 'device'];
+  const watched = {
+    progress: { value: 1, at, viewing: 0 },
+    imported: false,
+    plays: {},
+    cleared: null,
+  };
+  const series = { type: 'tv' as const, id: 211288 };
+  const rows = [
+    {
+      format: 4,
+      kind: 'title',
+      title: series,
+      status: { value: 'watched', at },
+      addedAt: at[0],
+    },
+    {
+      format: 4,
+      kind: 'season',
+      title: series,
+      season: 3,
+      seasonReset: null,
+      episodes: { 22: watched },
+    },
+  ] as unknown as Parameters<typeof seal>[1][];
+  const entries = await Promise.all(
+    rows.map(async (row, index) => {
+      const sealed = await seal(keys, row);
+      return { k: sealed.k, seq: 10 + index, value: sealed.v, row };
+    }),
+  );
+  const facts = (await LibraryFactStore.open(libraryKey, vault))!;
+  await facts.commitBatch('generation-a', 12, entries, true);
+
+  const named = {
+    title: vi.fn(async () => ({
+      kind: 'found' as const,
+      value: {
+        title: { type: 'tv' as const, id: 211288, title: 'Tracker' },
+        shape: {
+          counts: new Map([
+            [3, 22],
+            [4, 7],
+          ]),
+          lastAired: { season: 4, episode: 4 },
+        },
+      },
+    })),
+  };
+  const openFull = vi.fn(async () => fullAuthority());
+  const opened = await openFinishedLibraryViewAuthority(request, vault, openFull, named, vi.fn());
+  const changed = vi.fn();
+  opened!.authority.listen?.(changed);
+
+  // Loading `continue` without `recommendations` omits flagged-only series from `needsShapes` and `records`.
+  await expect(opened!.authority.select({ kind: 'continue' })).resolves.toMatchObject({
+    items: [],
+    needsShapes: [],
+  });
+
+  await opened!.authority.query({ kind: 'library.metadata', titles: [series] });
+  expect(changed).toHaveBeenCalledWith({ kind: 'changed', affected: [{ kind: 'continue' }] });
+  await expect(opened!.authority.select({ kind: 'continue' })).resolves.toMatchObject({
+    items: [expect.objectContaining({ title: series, episode: { season: 4, episode: 1 } })],
+  });
+  expect(openFull).not.toHaveBeenCalled();
+  await opened!.authority.close?.();
+});
+
 it('names the device a Continue item was watched on, as the full log does', async () => {
   await ensureSyncPolicy();
   const vault = new FactVault();
