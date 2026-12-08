@@ -1046,9 +1046,14 @@ function continuePlan(
   const asked: (readonly [string, Record<string, unknown>])[] = [];
   for (const key of series) {
     const mark = latest.get(key);
-    // A series known only through a bare watched flag has no mark to identify it, so its record does. Display
-    // fields are deliberately not inspected here: a late name changes presentation, not this policy decision.
-    const ref = mark ? { type: mark.type as MediaType, id: mark.id } : records.get(key)?.title;
+    const flag = flagged.get(key);
+    // A series known only through a bare watched flag has no mark to identify it, so the flag itself (or its record)
+    // does. Display fields are deliberately not inspected here: a late name changes presentation, not this policy decision.
+    const ref = mark
+      ? { type: mark.type as MediaType, id: mark.id }
+      : flag
+        ? { type: flag.type as MediaType, id: flag.id }
+        : records.get(key)?.title;
     if (!ref || (ref.type !== 'movie' && ref.type !== 'tv')) continue;
     const shape = library.shapes.get(key);
     const dated = airing?.series.get(key);

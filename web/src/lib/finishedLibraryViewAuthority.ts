@@ -1206,11 +1206,19 @@ class FinishedLibraryViewAuthority implements LibraryServiceAuthority {
     const cached = this.#full || this.#closed ? undefined : this.cached.pieces.continue;
     if (cached) {
       const needs = new Set(cached.view.needsShapes.map((ref) => `${ref.type}:${ref.id}`));
+      // Flagged series in Continue's fact library may be absent from `needsShapes` when Continue loaded without
+      // recommendation seeds; learning their layout for the first time still changes Continue Watching.
+      const flagged = new Set(
+        [...(this.#factHome?.continueLibrary.flags?.values() ?? [])].map(
+          (flag) => `${flag.type}:${flag.id}`,
+        ),
+      );
       let layoutChange: 'needed' | 'mismatch' | undefined;
       for (const { title, shape } of found) {
         const key = `${title.type}:${title.id}`;
         const previous = cached.layouts[key];
-        if (needs.has(key) && shape) layoutChange = 'needed';
+        if ((needs.has(key) || (previous === undefined && flagged.has(key))) && shape)
+          layoutChange = 'needed';
         else if (
           previous !== undefined &&
           (!shape || libraryMetadataShapeDigest(shape) !== previous)
