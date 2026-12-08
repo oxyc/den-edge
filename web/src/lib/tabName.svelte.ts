@@ -17,6 +17,12 @@ export function tabName(): string | null {
   return shown;
 }
 
+/** Clears the outgoing page's custom name before a cross-route history push or replace. */
+export function clearTabName(): void {
+  owner = null;
+  shown = null;
+}
+
 /** For a page's script: while `name()` answers, the tab carries it. `name()` answers null while the page is hidden. */
 export function nameTab(name: () => string | null | undefined): void {
   $effect(() => {

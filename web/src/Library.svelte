@@ -639,7 +639,13 @@
   let watchlistLease = $state.raw<LibraryModelLease<WatchlistView>>();
   let titleLease = $state.raw<LibraryModelLease<TitleView>>();
 
-  const page = $derived(route.page === 'title' ? { type: route.type, id: route.id } : null);
+  const routePage = $derived(route.page);
+  const pageIdentity = $derived(route.page === 'title' ? `${route.type}:${route.id}` : null);
+  const page = $derived.by(() => {
+    if (!pageIdentity) return null;
+    const [type, id] = pageIdentity.split(':');
+    return { type: type as 'movie' | 'tv', id: Number(id) };
+  });
   $effect(() => {
     const opening = page;
     if (!model || !opening) return;
@@ -655,7 +661,7 @@
   // billboard, so the screen never waits on it (an old TV spends seconds on that read). Then kept asked for.
   let historyAsked = $state(false);
   $effect(() => {
-    if (route.page !== 'watchlist' || !overview || historyAsked) return;
+    if (routePage !== 'watchlist' || !overview || historyAsked) return;
     if (!watchlistLead && !(watchlistNamed && !untrack(() => savedTitles.length))) return;
     // The frame that draws them, then the next: asked for only once they are on screen.
     let frame = requestAnimationFrame(
@@ -664,7 +670,7 @@
     return () => cancelAnimationFrame(frame);
   });
   $effect(() => {
-    if (!model || route.page !== 'watchlist' || !historyAsked) return;
+    if (!model || routePage !== 'watchlist' || !historyAsked) return;
     const lease = model.history();
     const savedLease = model.watchlist();
     historyLease = lease;
@@ -3966,14 +3972,14 @@
   {/if}
 {/if}
 
-{#if playing && scout && (scout.playback || remux !== null) && !PlayerScreen.current}
+{#if active && playing && scout && (scout.playback || remux !== null) && !PlayerScreen.current}
   <!-- Over the page as the player would be, which it has made inactive: without this a player whose chunk couldn't
        be had left Play doing nothing, and the page's trailer stopped. -->
   <div class="player-screen" role="dialog" aria-modal="true" aria-label={playing.title.title}>
     <ScreenLoading screen={PlayerScreen} />
     <button class="close" onclick={closePlayer}>Close</button>
   </div>
-{:else if playing && scout && (scout.playback || remux !== null) && PlayerScreen.current}
+{:else if active && playing && scout && (scout.playback || remux !== null) && PlayerScreen.current}
   {@const target = playing}
   {@const after = typeof following === 'object' ? following : null}
   <!-- A session names one source: a shared scout goes with the shared subtitles, a library's with its own. -->
