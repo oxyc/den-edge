@@ -4975,7 +4975,8 @@
     }
     const language = selectedSubtitleLanguage();
     const sidecars = session?.externalSubtitles ?? [];
-    const sidecar = sidecars.some((track) => track.value === choice);
+    const sidecarTrack = sidecars.find((track) => track.value === choice);
+    const sidecar = sidecarTrack !== undefined;
     if (hls) {
       const languageMatch =
         language === null
@@ -5002,7 +5003,9 @@
     retimeSubtitles();
     const nativeTracks = textTracks.filter((track) => !sidecarValues.has(track.label));
     const nativeTorboxTrack = session?.external ? session.torboxSubtitle : null;
-    const preferNative = !hls && (subtitlesNeedPlaylist() || airPlayActive);
+    const preferNative =
+      !hls &&
+      (airPlayActive || (subtitlesNeedPlaylist() && sidecarTrack?.alignedOffset === undefined));
     const nativeSelected =
       !hls && choice !== null && (!sidecar || preferNative)
         ? nativeTorboxTrack !== null &&
@@ -5256,11 +5259,15 @@
     const current = session;
     const previous = subtitleChoice;
     const requested = selectedSubtitle(current, next);
-    const trackPosition = current?.castOrigin ? remoteTime : video?.currentTime;
+    const trackPosition = current?.castOrigin
+      ? remoteTime
+      : played
+        ? video?.currentTime
+        : undefined;
     const trackDuration = length();
     const trackWasPlaying = current?.castOrigin
       ? !remotePaused
-      : video !== undefined && !video.paused;
+      : playWhenMounted === current || (video !== undefined && !video.paused);
     const ownsLoad = () =>
       session === current && selectionGeneration === subtitleSelectionGeneration;
     if (current?.neutral) {
@@ -9558,7 +9565,8 @@
     background: rgb(255 255 255 / 0.14);
   }
 
-  .web-transport .icon {
+  .web-transport .icon,
+  .web-airplay .icon {
     width: 24px;
     height: 24px;
     opacity: 1;
