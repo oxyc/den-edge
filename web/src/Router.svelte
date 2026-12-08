@@ -273,7 +273,11 @@
           );
         }
       }
-      if (key === requestedKey && (push || entries.get(position)?.pageKey === requestedPageKey)) {
+      if (
+        key === requestedKey &&
+        routeKey(current.route) === key &&
+        (push || entries.get(position)?.pageKey === requestedPageKey)
+      ) {
         // Search is one page at many addresses. Opening a chip or switching Movies and Series is somewhere
         // a person went, so it gets its own entry, and Back returns to the chip before it — on the same
         // page, which keeps its scroll and its state as it does while a query is typed. People is browsed the

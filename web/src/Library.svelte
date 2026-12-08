@@ -639,7 +639,13 @@
   let watchlistLease = $state.raw<LibraryModelLease<WatchlistView>>();
   let titleLease = $state.raw<LibraryModelLease<TitleView>>();
 
-  const page = $derived(route.page === 'title' ? { type: route.type, id: route.id } : null);
+  const routePage = $derived(route.page);
+  const pageIdentity = $derived(route.page === 'title' ? `${route.type}:${route.id}` : null);
+  const page = $derived.by(() => {
+    if (!pageIdentity) return null;
+    const [type, id] = pageIdentity.split(':');
+    return { type: type as 'movie' | 'tv', id: Number(id) };
+  });
   $effect(() => {
     const opening = page;
     if (!model || !opening) return;
@@ -655,7 +661,7 @@
   // billboard, so the screen never waits on it (an old TV spends seconds on that read). Then kept asked for.
   let historyAsked = $state(false);
   $effect(() => {
-    if (route.page !== 'watchlist' || !overview || historyAsked) return;
+    if (routePage !== 'watchlist' || !overview || historyAsked) return;
     if (!watchlistLead && !(watchlistNamed && !untrack(() => savedTitles.length))) return;
     // The frame that draws them, then the next: asked for only once they are on screen.
     let frame = requestAnimationFrame(
@@ -664,7 +670,7 @@
     return () => cancelAnimationFrame(frame);
   });
   $effect(() => {
-    if (!model || route.page !== 'watchlist' || !historyAsked) return;
+    if (!model || routePage !== 'watchlist' || !historyAsked) return;
     const lease = model.history();
     const savedLease = model.watchlist();
     historyLease = lease;
