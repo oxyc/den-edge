@@ -2723,7 +2723,7 @@
         )
           return;
         if (status === 'expired') {
-          if (!(await renewNeutral(current)) && session === current && !ended)
+          if (!(await renewNeutral(current)) && session === current && !ended && !element.ended)
             lose(element.currentTime || lastPosition || 0);
         } else {
           nativeExpiryProbe = undefined;
@@ -4665,17 +4665,17 @@
       progressLength() ?? 0,
       true,
     );
-    if (session) {
+    if (session && !failure && !ended && !video?.ended) {
       const ping = () => {
         const current = session;
-        if (!current || failure || ended) {
+        if (!current || failure || ended || video?.ended) {
           clearInterval(heartbeat);
           return;
         }
         sendHeartbeat(current, undefined, () => {
-          if (session !== current || failure || ended) return;
+          if (session !== current || failure || ended || video?.ended) return;
           void renewNeutral(current).then((renewed) => {
-            if (!renewed && session === current && !failure && !ended) {
+            if (!renewed && session === current && !failure && !ended && !video?.ended) {
               clearInterval(heartbeat);
               lose(video?.currentTime || remoteTime || lastPosition || 0);
             }
@@ -4690,6 +4690,7 @@
 
   /** The end: count down to the next episode, when there is one. */
   function finished() {
+    clearInterval(heartbeat);
     if (tv) setTvPlaybackActive(false);
     if (customTransport) {
       tvPaused = true;

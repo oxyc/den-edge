@@ -311,9 +311,13 @@ describe('neutral Hearth playback', () => {
       const url = String(input);
       if (url.endsWith('/heartbeat')) {
         heartbeats += 1;
-        return heartbeats === 1
-          ? new Response(JSON.stringify({ alive: true, v: 1 }), { status: 200 })
-          : new Response(JSON.stringify({ error: 'session_expired', v: 1 }), { status: 410 });
+        if (heartbeats === 1)
+          return new Response(JSON.stringify({ alive: true, v: 1 }), { status: 200 });
+        if (heartbeats === 2)
+          return new Response(JSON.stringify({ error: 'session_expired', v: 1 }), { status: 410 });
+        if (heartbeats === 3)
+          return new Response(JSON.stringify({ error: 'not_found', v: 1 }), { status: 404 });
+        return new Response('Not Found', { status: 404 });
       }
       return Response.json(answer);
     });
@@ -337,6 +341,8 @@ describe('neutral Hearth playback', () => {
     });
     await expect(session.neutral.heartbeat()).resolves.toBe('alive');
     await expect(session.neutral.heartbeat()).resolves.toBe('expired');
+    await expect(session.neutral.heartbeat()).resolves.toBe('expired');
+    await expect(session.neutral.heartbeat()).resolves.toBe('error');
     expect(String(fetchImpl.mock.calls[1]![0])).toBe(
       '/den/config/playback/sessions/session_opaque/heartbeat',
     );
@@ -344,7 +350,7 @@ describe('neutral Hearth playback', () => {
 
     // Explicit empty subtitleLanguages is preserved so incompatible surfaces can disable external subs.
     await startPlayback('/den/config/playback', { ...want, subtitleLanguages: [] }, fetchImpl);
-    expect(JSON.parse(String(fetchImpl.mock.calls[3]![1]?.body))).toMatchObject({
+    expect(JSON.parse(String(fetchImpl.mock.calls[5]![1]?.body))).toMatchObject({
       subtitleLanguages: [],
     });
   });

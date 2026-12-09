@@ -401,7 +401,11 @@ async function heartbeatSession(
       },
     );
     if (response.ok) return 'alive';
-    if (response.status === 410 || response.status === 404) return 'expired';
+    if (response.status === 410) return 'expired';
+    if (response.status === 404) {
+      const body = record(await response.json().catch(() => null));
+      if (body?.v === 1 && body.error === 'not_found') return 'expired';
+    }
     return 'error';
   } catch {
     return 'error';

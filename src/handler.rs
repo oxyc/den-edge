@@ -1670,11 +1670,7 @@ pub mod tests {
             ),
             ("sessions", "/den/:config/playback/sessions", Method::POST),
             ("sessions/session_opaque/renew", "/den/:config/playback/sessions/:id/:action", Method::POST),
-            (
-                "sessions/session_opaque/heartbeat",
-                "/den/:config/playback/sessions/:id/:action",
-                Method::POST,
-            ),
+            ("sessions/session_opaque/heartbeat", "/den/:config/playback/sessions/:id/:action", Method::POST),
             ("sessions/session_opaque/tracks", "/den/:config/playback/sessions/:id/tracks", Method::PUT),
         ] {
             let path = format!("/den/sealed-config/playback/{suffix}");
