@@ -112,18 +112,43 @@ describe('preview profile preferences', () => {
     const first = new PreviewProfilePreferences(session.identity, session.policy!, storage, null);
     await first.patch({
       playbackSourcePolicy: 'remember',
-      preferredPlaybackSource: 'torbox',
+      preferredPlaybackSource: 'direct',
     });
 
     const second = new PreviewProfilePreferences(session.identity, session.policy!, storage, null);
     expect(second.value).toMatchObject({
       playbackSourcePolicy: 'remember',
-      preferredPlaybackSource: 'torbox',
+      preferredPlaybackSource: 'direct',
     });
 
     await second.patch({ playbackSourcePolicy: 'best' });
     const third = new PreviewProfilePreferences(session.identity, session.policy!, storage, null);
     expect(third.value?.playbackSourcePolicy).toBe('best');
+  });
+
+  it('reads a player choice stored under its old provider names as the neutral delivery', async () => {
+    for (const [old, delivery] of [
+      ['torbox', 'direct'],
+      ['den-remux', 'converted'],
+    ] as const) {
+      const storage = new MemoryStorage();
+      const session = kid();
+      await new PreviewProfilePreferences(session.identity, session.policy!, storage, null).patch({
+        preferredPlaybackSource: 'direct',
+      });
+      const [key, raw] = [...storage.values][0]!;
+      const stored = JSON.parse(raw) as Record<string, unknown>;
+      expect(stored.preferredPlaybackSource).toBe('direct');
+      storage.setItem(key, JSON.stringify({ ...stored, preferredPlaybackSource: old }));
+
+      const reloaded = new PreviewProfilePreferences(
+        session.identity,
+        session.policy!,
+        storage,
+        null,
+      );
+      expect(reloaded.value?.preferredPlaybackSource).toBe(delivery);
+    }
   });
 
   it('defaults a new preview profile to remembering its last source', () => {

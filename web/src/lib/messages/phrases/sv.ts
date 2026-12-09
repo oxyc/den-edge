@@ -61,9 +61,9 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Add Den Scout in': 'Lägg till Den Scout',
   'Add manually': 'Lägg till manuellt',
   'Add plugin': 'Lägg till plugin',
-  'Add your TorBox': 'Lägg till din TorBox',
-  'Playback uses the shared TorBox. Add your own for faster, direct streaming.':
-    'Uppspelningen använder den delade TorBox. Lägg till din egen för snabbare, direkt streaming.',
+  'Add your source service': 'Lägg till din källtjänst',
+  'Playback uses the shared source service. Add your own for faster, direct streaming.':
+    'Uppspelningen använder den delade källtjänsten. Lägg till din egen för snabbare, direkt streaming.',
   'Add-ons can see what you browse and choose what plays. An Apple TV may ask you to approve a new one.':
     'Tillägg kan se vad du bläddrar i och välja vad som ska spelas. En Apple TV kan be dig att godkänna en ny.',
   'Addon catalogs': 'Tilläggskataloger',
@@ -142,8 +142,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Audio track': 'Ljudspår',
   'Audio Track': 'Ljudspår',
   Audio: 'Ljud',
-  'TorBox plays its first audio track. Den Remux lists them all.':
-    'TorBox spelar sitt första ljudspår. Den Remux listar alla.',
+  'The direct stream plays its first audio track. Den Remux lists them all.':
+    'Direktströmmen spelar sitt första ljudspår. Den Remux listar alla.',
   'Audio & subtitles': 'Ljud och undertexter',
   AirPlay: 'AirPlay',
   'Audio:': 'Ljud:',
@@ -480,8 +480,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'har en ny nyckel, så den här enheten måste länkas igen.',
   Gross: 'Grovt',
   'Guest’s name': 'Gästens namn',
-  'Guests never see your addons, keys or watchlist. They can fall back to your debrid account through your home connection, where your Hearth can convert video for their browser. Share with people you trust. Revoking ends their access, playing included.':
-    'Gäster ser aldrig dina tillägg, nycklar eller bevakningslista. De kan falla tillbaka till ditt debridkonto via din hemanslutning, där din härd kan konvertera video till deras webbläsare. Dela med personer du litar på. Återkallelse avslutar deras åtkomst, inklusive spel.',
+  'Guests never see your addons, keys or watchlist. They can fall back to your source service account through your home connection, where your Hearth can convert video for their browser. Share with people you trust. Revoking ends their access, playing included.':
+    'Gäster ser aldrig dina tillägg, nycklar eller bevakningslista. De kan falla tillbaka till ditt konto hos källtjänsten via din hemanslutning, där din härd kan konvertera video till deras webbläsare. Dela med personer du litar på. Återkallelse avslutar deras åtkomst, inklusive spel.',
   'has an Owner PIN. Enter it to bring your history and Kid profiles here into':
     'har en ägar-PIN. Ange den för att ta med din historia och barnprofiler hit',
   Head: 'Huvud',
@@ -1128,8 +1128,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Dessa ändrar hur en Apple TV ritar och spelar, så att varje TV behåller sin egen: Inställningar › Avancerat på TV:n.',
   'They stop being able to browse or play right away, and anything they’re watching ends.':
     'De slutar att kunna bläddra eller spela direkt, och allt de tittar på slutar.',
-  'They stop being able to browse or play right away, and anything they’re watching ends. Their own TorBox settings on this access are deleted too.':
-    'De slutar att kunna bläddra eller spela direkt, och allt de tittar på slutar. Deras egna TorBox-inställningar för den här åtkomsten raderas också.',
+  'They stop being able to browse or play right away, and anything they’re watching ends. Their own source service settings on this access are deleted too.':
+    'De slutar att kunna bläddra eller spela direkt, och allt de tittar på slutar. Deras egna källtjänstinställningar för den här åtkomsten raderas också.',
   This: 'Detta',
   'This browser': 'Denna webbläsare',
   'This browser already had a library of its own, so it keeps that one.':
@@ -1201,7 +1201,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Try another release': 'Prova en annan version',
   'Try Den Remux': 'Prova Den Remux',
   'Try describing it': 'Försök att beskriva det',
-  'Try TorBox without Den subtitles': 'Prova TorBox utan Den undertexter',
+  'Try your source directly, without Den subtitles': 'Prova din källa direkt, utan Den undertexter',
   'Trying again…': 'Försöker igen...',
   Turkish: 'turkiska',
   'Turkish Drama': 'Turkiskt drama',
@@ -1222,7 +1222,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Use the home player for compatible audio and subtitles':
     'Använd hemmaspelaren för kompatibelt ljud och undertexter',
   'Use the new key': 'Använd den nya nyckeln',
-  'Uses their own TorBox settings': 'Använder sina egna TorBox-inställningar',
+  'Uses their own source service settings': 'Använder sina egna källtjänstinställningar',
   'Using shared settings': 'Använda delade inställningar',
   'Using your settings': 'Använder dina inställningar',
   v: 'v',
@@ -1331,11 +1331,13 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Brazilian: 'Brasilianska',
   Mexican: 'Mexikanska',
   'Choose playback source': 'Välj uppspelningskälla',
-  'Playing directly from TorBox': 'Spelas direkt från TorBox',
-  'Playing directly from TorBox. Den subtitles were not requested; embedded TorBox subtitles remain available.':
-    'Spelas direkt från TorBox. Den-undertexter begärdes inte; inbäddade TorBox-undertexter är fortfarande tillgängliga.',
-  'Playing directly from TorBox. Den subtitles were not requested, and this release has no embedded TorBox subtitles.':
-    'Spelas direkt från TorBox. Den-undertexter begärdes inte och utgåvan saknar inbäddade TorBox-undertexter.',
+  'your source': 'din källa',
+  Direct: 'Direkt',
+  'Playing directly from your source': 'Spelas direkt från din källa',
+  'Playing directly from your source. Den subtitles were not requested; the release’s embedded subtitles remain available.':
+    'Spelas direkt från din källa. Den-undertexter begärdes inte; utgåvans inbäddade undertexter är fortfarande tillgängliga.',
+  'Playing directly from your source. Den subtitles were not requested, and this release has no embedded subtitles.':
+    'Spelas direkt från din källa. Den-undertexter begärdes inte och utgåvan saknar inbäddade undertexter.',
   'Playing through Den Remux': 'Spelas via Den Remux',
   'Playback has no active source. Try either path explicitly.':
     'Uppspelningen har ingen aktiv källa. Prova någon av vägarna direkt.',
@@ -1349,7 +1351,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Stänger av undertexter: spelaren visar bara undertexter från Den Remux',
   'Straight from the source, no conversion': 'Direkt från källan, utan konvertering',
   'Play the release directly, without Den subtitles': 'Spela utgåvan direkt, utan Den-undertexter',
-  'This Hearth has no TorBox to play from': 'Den här Hearth har ingen TorBox att spela från',
+  'This Hearth has no source service to play from directly':
+    'Den här Hearth har ingen källtjänst att spela direkt från',
   'Your Watchlist': 'Din lista',
   'Trending Movies This Week': 'Populära filmer den här veckan',
   'Trending Series This Week': 'Populära serier den här veckan',
@@ -1450,9 +1453,10 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Queued: 'I kö',
   'Service unavailable': 'Tjänsten är inte tillgänglig',
   'Release unavailable': 'Utgåvan är inte tillgänglig',
-  'TorBox did not start—refreshing…': 'TorBox startade inte – uppdaterar…',
-  'TorBox stopped—refreshing…': 'TorBox stannade – uppdaterar…',
-  'Trying TorBox without Den subtitles…': 'Provar TorBox utan Den undertexter…',
+  'The direct stream did not start—refreshing…': 'Direktströmmen startade inte – uppdaterar…',
+  'The direct stream stopped—refreshing…': 'Direktströmmen stannade – uppdaterar…',
+  'Trying your source directly, without Den subtitles…':
+    'Provar din källa direkt, utan Den undertexter…',
   'Trying Den Remux…': 'Provar Den Remux…',
   Follow: 'Följ',
   Unfollow: 'Sluta följa',

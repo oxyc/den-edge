@@ -73,10 +73,10 @@ describe('synced prefs', () => {
       readSyncedPrefs(
         row({
           'den.playbackSourcePolicy': { value: { string: 'remember' }, at },
-          'den.preferredPlaybackSource': { value: { string: 'torbox' }, at },
+          'den.preferredPlaybackSource': { value: { string: 'direct' }, at },
         }),
       ),
-    ).toMatchObject({ playbackSourcePolicy: 'remember', preferredPlaybackSource: 'torbox' });
+    ).toMatchObject({ playbackSourcePolicy: 'remember', preferredPlaybackSource: 'direct' });
     expect(
       readSyncedPrefs(
         row({
@@ -94,9 +94,18 @@ describe('synced prefs', () => {
     expect(change.playbackSourcePolicy('best')).toEqual({
       'den.playbackSourcePolicy': { string: 'best' },
     });
-    expect(change.preferredPlaybackSource('den-remux')).toEqual({
-      'den.preferredPlaybackSource': { string: 'den-remux' },
+    expect(change.preferredPlaybackSource('converted')).toEqual({
+      'den.preferredPlaybackSource': { string: 'converted' },
     });
+  });
+
+  it('reads a delivery stored under its old provider names as the neutral delivery', () => {
+    const stored = (value: string) =>
+      readSyncedPrefs(row({ 'den.preferredPlaybackSource': { value: { string: value }, at } }))
+        .preferredPlaybackSource;
+    expect(stored('torbox')).toBe('direct');
+    expect(stored('den-remux')).toBe('converted');
+    expect(stored('converted')).toBe('converted');
   });
 
   it('reads what the TV wrote, an explicit empty rating list as every source off', () => {

@@ -313,6 +313,19 @@ describe('findReel', () => {
     // An origin without Reel answers its app's HTML.
     expect(await findReel([], ROUTES, addons({}).fetchImpl), 'nothing under /reel here').toBeNull();
   });
+
+  // Trailers come from Reel by its id, never from whichever addon serves `meta`: atlas serves `meta` for stock
+  // Stremio clients (oxyc/den-atlas#252) and has no trailers to give.
+  it('is never atlas, though atlas serves meta', async () => {
+    const atlas = {
+      id: 'com.den.atlas',
+      resources: ['dataset', 'catalog', 'meta'],
+      idPrefixes: ['tt', 'tmdb:'],
+    };
+    const { asked, fetchImpl } = addons({ '/atlas/manifest.json': atlas });
+    expect(await findReel(['https://d-atlas.oxy.fi/manifest.json'], ROUTES, fetchImpl)).toBeNull();
+    expect(asked).toEqual(['/reel/health']);
+  });
 });
 
 describe('denAddonOf', () => {

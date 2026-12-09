@@ -85,6 +85,7 @@
     sendStartupReport,
     sizeBucket,
   } from '../lib/startupReport';
+  import type { PlaybackDelivery } from '../lib/playbackDelivery';
   import {
     autoSwitchedNotice,
     autoSwitchNotice,
@@ -175,6 +176,7 @@
   import {
     hlsFatalFromMessage,
     identityOf,
+    playbackCauseOf,
     reportClientFailure,
     reportableLanguage,
     replaceClientFailureGeneration,
@@ -187,7 +189,6 @@
     type Engine,
     type FailSource,
     type PlaybackRouteFailure,
-    type PlaybackRouteCause,
     type PlaybackRouteReport,
     type SwitchReason,
   } from '../lib/diagnosticsReport';
@@ -277,7 +278,7 @@
     autoSkip?: boolean;
     /** Best available may cross sources during recovery; remember retains the viewer's last explicit choice. */
     playbackSourcePolicy?: 'best' | 'remember';
-    preferredPlaybackSource?: 'torbox' | 'den-remux';
+    preferredPlaybackSource?: PlaybackDelivery;
     /** Where the library says this was left. */
     resume: { fraction: number; seconds?: number };
     /** The episode after this one, as `S2 · E4`, when there is one. */
@@ -292,7 +293,7 @@
     onfinalprogress: (fraction: number, seconds: number, at: Episode, playing: false) => void;
     /** Establish the household completion-receipt authority before the first managed playback intent crosses Edge. */
     onmanagedplayback?: (signal: AbortSignal) => Promise<PlaybackReceiptPreparation>;
-    onplaybacksourcepreference?: (source: 'torbox' | 'den-remux') => void;
+    onplaybacksourcepreference?: (source: PlaybackDelivery) => void;
     /** Whether the authorized recovery opens Connections directly or first switches to Owner. */
     playbackReceiptHandoffAsOwner: boolean;
     /** Leaves playback only after handing terminal progress to the host's durable recovery surface. */
@@ -370,17 +371,17 @@
   type Episode = { season?: number; episode?: number };
 
   const REPORT_MS = PLAYBACK_PROGRESS_SAVE_MS;
-  let selectedPlaybackSource = $state<'torbox' | 'den-remux' | undefined>();
+  let selectedPlaybackSource = $state<PlaybackDelivery | undefined>();
   const rememberedPlaybackSource = $derived(selectedPlaybackSource ?? preferredPlaybackSource);
 
   const preferredStartDelivery = (): 'ordinary' | 'direct' | 'fallback' =>
     playbackSourcePolicy !== 'remember' || rememberedPlaybackSource === undefined
       ? 'ordinary'
-      : rememberedPlaybackSource === 'torbox'
+      : rememberedPlaybackSource === 'direct'
         ? 'direct'
         : 'fallback';
 
-  function rememberSource(source: 'torbox' | 'den-remux'): void {
+  function rememberSource(source: PlaybackDelivery): void {
     selectedPlaybackSource = source;
     onplaybacksourcepreference?.(source);
   }
@@ -510,32 +511,6 @@
       'Den’s player took too long to prepare this. Waiting before trying the provider and home player again…',
     temporarilyUnavailable:
       'Den’s player is temporarily unavailable. Waiting as requested before trying again…',
-  };
-  type PlaybackCause = PlaybackRouteCause;
-  const managedCauseMessages: Record<PlaybackCause, string> = {
-    torbox_authentication_failed:
-      'TorBox rejected your API key. Update it in Den Hearth, then try again.',
-    torbox_managed_streaming_unavailable_for_plan:
-      'Your TorBox plan lacks streaming links. Update it or remove TorBox from Den Hearth.',
-    torbox_rate_limited: 'TorBox asked Den to wait. Home playback also failed, so Den is waiting…',
-    torbox_item_not_found:
-      'TorBox no longer has this release. Home playback also failed. Try again.',
-    torbox_dolby_vision_unsupported:
-      'TorBox can’t stream this Dolby Vision release correctly. Home playback also failed. Try again or pick another release.',
-    torbox_receiver_unsupported:
-      'The receiver can’t play this TorBox release, and home playback also failed. Try another release.',
-    torbox_refused:
-      'TorBox refused this stream, and home playback also failed. Check your TorBox account, then try again.',
-    torbox_playlist_unavailable: 'TorBox’s playlist and home playback are unavailable. Try again.',
-    torbox_unavailable: 'TorBox and home playback are temporarily unavailable. Try again.',
-    torbox_unreachable: 'Den could not reach TorBox, and home playback also failed. Try again.',
-    torbox_malformed_response:
-      'TorBox returned an unusable answer, and home playback also failed. Try again.',
-    torbox_unsafe_stream_url:
-      'TorBox returned an unusable streaming link, and home playback also failed. Try again.',
-    managed_prepare_timeout: 'TorBox took too long, and home playback also failed. Try again.',
-    debrid_down: 'TorBox isn’t responding right now. Den will try again when it can…',
-    debrid_slow: 'TorBox is slow right now, so this is taking longer to start. Trying again…',
   };
 
   let playerRoot = $state<HTMLDivElement>();
@@ -731,11 +706,8 @@
       !!session &&
       (castView || (!!lookOrigin && !session.castOrigin && canOfferCurrentCast(session))),
   );
-  /** A closed, non-secret Hearth reason. Never arbitrary provider text. */
-  let managedCause = $state<PlaybackCause>();
   /** Hearth's code and reason for the last refused mid-film change, for the notice that names it (`restart`). */
-  let replacementRefusal:
-    { code?: string; cause?: PlaybackCause; displayText?: string } | undefined;
+  let replacementRefusal: { code?: string; displayText?: string } | undefined;
   const sourceRecovery = $derived(
     !session &&
       !!playback &&
@@ -1113,12 +1085,13 @@
 
   /** Why TorBox can't play here, for a cause Hearth gave that will not pass by trying again; else undefined. */
   function torboxRuledOut(cause: string | undefined): string | undefined {
-    if (cause === 'torbox_authentication_failed') return 'TorBox refused this Hearth’s TorBox key';
+    if (cause === 'torbox_authentication_failed')
+      return 'Your source service refused this Hearth’s API key';
     if (cause === 'torbox_managed_streaming_unavailable_for_plan')
-      return 'This TorBox plan doesn’t include streaming';
+      return 'Your source service’s plan doesn’t include streaming';
     return undefined;
   }
-  const NO_TORBOX = 'This Hearth has no TorBox to play from';
+  const NO_TORBOX = 'This Hearth has no source service to play from directly';
   /** Set while the stamp's switch to the other path is under way (`switchDelivery`). */
   let deliverySwitching = $state(false);
 
@@ -1247,9 +1220,7 @@
   let now = $state(Date.now());
   /** Why an automatic startup attempt after the first one is under way, so it never looks like time reset. */
   let startupRetryNotice = $state<string | null>(null);
-  function automaticRetryNotice(failure: Failure, cause?: PlaybackCause): string {
-    if (cause === 'torbox_rate_limited') return 'TorBox asked Den to wait—trying again…';
-    if (cause === 'debrid_down' || cause === 'debrid_slow') return managedCauseMessages[cause];
+  function automaticRetryNotice(failure: Failure): string {
     if (failure === 'busy') return 'The player is busy—trying again…';
     if (failure === 'starting') return 'The release is still being prepared—trying again…';
     if (failure === 'transcode') return 'The release is still being converted—trying again…';
@@ -1631,7 +1602,6 @@
       letGo();
       failure = null;
       failureDisplayText = undefined;
-      managedCause = undefined;
     }
     swapped = null;
     unchanged = null;
@@ -1913,15 +1883,12 @@
         'displayText' in result && typeof result.displayText === 'string'
           ? result.displayText
           : undefined;
-      // Only `startPlayback` adds this field, after its closed allow-list parser. Legacy Remux refusals do not.
-      const cause = 'cause' in result ? (result.cause as PlaybackCause | undefined) : undefined;
       const retries =
         result.failure === 'busy' ||
         result.failure === 'starting' ||
         result.failure === 'transcode' ||
         result.failure === 'timedOut' ||
-        result.failure === 'temporarilyUnavailable' ||
-        cause === 'torbox_rate_limited';
+        result.failure === 'temporarilyUnavailable';
       if (!retries) {
         const status = 'httpStatus' in result ? result.httpStatus : undefined;
         reportClientFailure({
@@ -1948,13 +1915,11 @@
         requestedSource,
         reason: delivery,
         failure: routeFailure(result.failure),
-        ...(cause ? { cause } : {}),
       });
       if (playback) {
         console.warn('Managed playback could not start.', {
           failure: result.failure,
           code: 'code' in result ? result.code : undefined,
-          cause,
           httpStatus: 'httpStatus' in result ? result.httpStatus : undefined,
           retryMs: result.retryMs,
         });
@@ -1962,21 +1927,18 @@
       if (replacing) {
         replacementRefusal = {
           code: 'code' in result && typeof result.code === 'string' ? result.code : undefined,
-          cause,
           displayText,
         };
         // A failed external session is kept only long enough for `broke` to judge recovery; unlike an ordinary
         // Remux track/release change, it does not carry on. Keep the two log messages truthful and URL-free.
         if (delivery === 'direct') {
-          console.warn(`TorBox could not start (${result.failure}); Den Remux carries on.`);
+          console.warn(
+            `The direct stream could not start (${result.failure}); Den Remux carries on.`,
+          );
           // Refused with no TorBox failure behind it: Hearth had no TorBox to try (den-hearth answers
-          // `direct_unavailable` bare then). A cause that won't pass rules it out as well; any other may.
-          const why =
-            torboxRuledOut(cause) ??
-            ('code' in result && result.code === 'direct_unavailable' && !cause
-              ? NO_TORBOX
-              : undefined);
-          if (why) torbox = { unavailable: why };
+          // `direct_unavailable` bare then).
+          if ('code' in result && result.code === 'direct_unavailable')
+            torbox = { unavailable: NO_TORBOX };
         } else if (replacing.external)
           console.warn(`Managed direct media recovery failed (${result.failure}).`);
         else
@@ -1988,10 +1950,9 @@
           result.failure === 'starting' ||
           result.failure === 'transcode' ||
           result.failure === 'timedOut' ||
-          result.failure === 'temporarilyUnavailable' ||
-          cause === 'torbox_rate_limited'
+          result.failure === 'temporarilyUnavailable'
         ) {
-          const retryMessage = automaticRetryNotice(result.failure, cause);
+          const retryMessage = automaticRetryNotice(result.failure);
           retry = setTimeout(
             () => void begin(pick, extra, replacing, delivery, retryMessage, compatibleSubtitles),
             result.retryMs ?? RETRY_MS,
@@ -1999,7 +1960,6 @@
         }
         return result.failure;
       }
-      managedCause = cause;
       skippedFormats = 'formats' in result ? ((result.formats as string[] | undefined) ?? []) : [];
       // Everything left earlier in the visit leaves nothing to start on: those are only kept off an automatic
       // pick while there is another to make, so the start is asked for again with none left out.
@@ -2052,12 +2012,11 @@
         result.failure === 'starting' ||
         result.failure === 'transcode' ||
         result.failure === 'timedOut' ||
-        result.failure === 'temporarilyUnavailable' ||
-        cause === 'torbox_rate_limited'
+        result.failure === 'temporarilyUnavailable'
       ) {
         // What the server asked for, when it said: a converting GPU can mean minutes, and knocking every
         // twenty seconds until then is work for a box that is already the reason we are waiting.
-        const retryMessage = automaticRetryNotice(result.failure, cause);
+        const retryMessage = automaticRetryNotice(result.failure);
         retry = setTimeout(
           () => void begin(pick, extra, undefined, delivery, retryMessage, compatibleSubtitles),
           result.retryMs ?? RETRY_MS,
@@ -2175,9 +2134,10 @@
         ? 'initial'
         : 'refreshed'
       : null;
+    const directFailure = playbackCauseOf(result.directFailure, result.directFailureNeutral);
     if (result.external) torbox = 'offered';
-    else if (result.directFailure) {
-      const why = torboxRuledOut(result.directFailure);
+    else if (directFailure) {
+      const why = torboxRuledOut(directFailure);
       torbox = why ? { unavailable: why } : 'offered';
     }
     // Hearth would have tried TorBox first, and answered Remux without a word of one that failed: it has none.
@@ -3614,7 +3574,7 @@
         castNotice = {
           text: current.neutral
             ? 'The Chromecast couldn’t play this source, so it’s playing here again.'
-            : 'The Chromecast couldn’t play this TorBox release, so it’s playing here again.',
+            : 'The Chromecast couldn’t play this release directly from your source, so it’s playing here again.',
           retry: moveToCast,
         };
         return;
@@ -3823,8 +3783,8 @@
   /**
    * This TorBox session asked for again as an AirPlay receiver. TorBox managed HLS carries HEVC in MPEG-TS: Apple TV
    * accepts that, but Apple's AirPlay 2 TV contract requires HEVC in fMP4, and an LG receiver never advances it. The
-   * named release is kept when receiver-safe; where it is HEVC, Hearth answers `torbox_receiver_unsupported` and the
-   * unpinned retry selects an H.264 release. True when it moved.
+   * named release is asked for as an AirPlay receiver; Hearth refuses it where the receiver can't take it. True when
+   * it moved.
    */
   async function receiverSafeDirect(current: Session): Promise<boolean> {
     playbackRouteLog({
@@ -3844,17 +3804,11 @@
         null,
         true,
       ).catch((error: unknown): Failure => {
-        console.warn('AirPlay receiver-safe TorBox recovery got no answer.', error);
+        console.warn('AirPlay receiver-safe direct recovery got no answer.', error);
         return 'unreachable';
       });
     };
-    let moved = await receiverDirect({ filename: current.release.filename });
-    if (
-      moved !== true &&
-      session === current &&
-      replacementRefusal?.cause === 'torbox_receiver_unsupported'
-    )
-      moved = await receiverDirect(undefined);
+    const moved = await receiverDirect({ filename: current.release.filename });
     if (moved !== true) return false;
     airPlayReceiverSafeSession = session ?? undefined;
     airPlayFallbackSession = undefined;
@@ -3907,7 +3861,7 @@
 
     if (
       playbackSourcePolicy === 'remember' &&
-      rememberedPlaybackSource === 'torbox' &&
+      rememberedPlaybackSource === 'direct' &&
       session === current
     ) {
       airPlayFailed = true;
@@ -4070,9 +4024,7 @@
     // Whatever the cast page reports is about this session alone: an earlier cast's position must not stand in for it.
     remoteTime = 0;
     const pending = showTransition('Starting Chromecast…');
-    // A TorBox stream is cast as TorBox only: Remux is not a usable path to a Chromecast for remote households. A
-    // receiver Hearth says can't take this release (`torbox_receiver_unsupported`: say HEVC, which no Cast receiver
-    // plays from TorBox's MPEG-TS) is asked once more for the best release it can play; only then is it named.
+    // A TorBox stream is cast as TorBox only: Remux is not a usable path to a Chromecast for remote households.
     restart(
       sameStream(session),
       () => {
@@ -4083,7 +4035,6 @@
       },
       undefined,
       pending,
-      true,
     );
   }
 
@@ -4474,7 +4425,7 @@
         return;
       }
       const recovering = showTransition(
-        `TorBox ${played ? 'stopped' : 'did not start'}—refreshing…`,
+        `The direct stream ${played ? 'stopped' : 'did not start'}—refreshing…`,
       );
       const moved = await begin(
         undefined,
@@ -5945,9 +5896,6 @@
     undo?: () => void,
     asked?: 'direct' | 'ordinary',
     pending?: number,
-    /** A receiver that can't take the release asked for (`torbox_receiver_unsupported`) is asked once more with no
-     * release named, so Hearth picks the best one it can play. */
-    otherRelease = false,
   ) {
     const current = session;
     if (!current) {
@@ -5959,27 +5907,19 @@
     report();
     carryPosition();
     if (played) {
-      const move = (
-        asking: { audioTrack?: number; subtitleTrack?: number; filename: string } | undefined,
-        retry: boolean,
-      ) =>
-        void begin(asking, { transcode: 'never' }, current, delivery, null, compatibleSubtitles)
-          .catch((error: unknown): Failure => {
-            console.warn('den: player change failed; keeping current', error);
-            return 'unreachable';
-          })
-          .then((moved) => {
-            // False is a player closed, or a session replaced, meanwhile: nothing to say.
-            if (typeof moved === 'string' && session === current && retry)
-              if (replacementRefusal?.cause === 'torbox_receiver_unsupported')
-                return move(undefined, false);
-            if (moved !== true) clearTransition(pending);
-            if (typeof moved !== 'string' || session !== current) return;
-            startAt = null;
-            undo?.();
-            unchanged = unchangedNotice(moved, guestGrants.endedText(), replacementRefusal);
-          });
-      move(pick, otherRelease && pick !== undefined);
+      void begin(pick, { transcode: 'never' }, current, delivery, null, compatibleSubtitles)
+        .catch((error: unknown): Failure => {
+          console.warn('den: player change failed; keeping current', error);
+          return 'unreachable';
+        })
+        .then((moved) => {
+          if (moved !== true) clearTransition(pending);
+          // False is a player closed, or a session replaced, meanwhile: nothing to say.
+          if (typeof moved !== 'string' || session !== current) return;
+          startAt = null;
+          undo?.();
+          unchanged = unchangedNotice(moved, guestGrants.endedText(), replacementRefusal);
+        });
       return;
     }
     void begin(pick, {}, undefined, delivery, null, compatibleSubtitles)
@@ -6002,14 +5942,14 @@
   }
 
   /**
-   * The stamp's switch: the same release from the second it is at, from the other path — TorBox to Den Remux, or Den
-   * Remux to TorBox. Always a replacement, so what plays now plays on until the other has started, and for good
+   * The stamp's switch: the same release from the second it is at, from the other path — direct to Den Remux, or Den
+   * Remux to direct. Always a replacement, so what plays now plays on until the other has started, and for good
    * where the other path refuses, which the viewer is told and `undo` puts back what was set for it.
    */
   function switchDelivery(undo?: () => void, label?: string) {
     const current = session;
     if (!current || switching || deliverySwitching) return;
-    const to = current.external ? 'Den Remux' : 'TorBox';
+    const to: PlaybackDelivery = current.external ? 'converted' : 'direct';
     playbackRouteLog({
       event: 'viewer_selection',
       from: current.external ? 'torbox' : 'den_remux',
@@ -6017,7 +5957,10 @@
       context: 'active_session',
     });
     const pending = showTransition(
-      label ?? i18n.format('player.switchingTo', 'Switching to {source}…', { source: to }),
+      label ??
+        i18n.format('player.switchingTo', 'Switching to {source}…', {
+          source: deliveryName(to),
+        }),
     );
     report();
     carryPosition();
@@ -6036,7 +5979,7 @@
         if (moved === true) {
           switchCount += 1;
           lastSwitchReason = 'user';
-          rememberSource(current.external ? 'den-remux' : 'torbox');
+          rememberSource(to);
           return;
         }
         clearTransition(pending);
@@ -6051,21 +5994,23 @@
   }
 
   /** A final managed failure has no session to replace, but it must not remove the viewer's route choice. */
-  function trySourceWithoutSession(source: 'torbox' | 'den-remux') {
+  function trySourceWithoutSession(source: PlaybackDelivery) {
     if (session || !playback || deliverySwitching || switching) return;
     const previousSubtitle = subtitleChoice;
-    const compatibleSubtitles = source !== 'torbox';
+    const compatibleSubtitles = source !== 'direct';
     if (!compatibleSubtitles) {
       pendingDirectSubtitleRestore = previousSubtitle;
       subtitleChoice = null;
     }
     const pending = showTransition(
-      source === 'torbox' ? 'Trying TorBox without Den subtitles…' : 'Trying Den Remux…',
+      source === 'direct'
+        ? 'Trying your source directly, without Den subtitles…'
+        : 'Trying Den Remux…',
     );
     playbackRouteLog({
       event: 'viewer_selection',
       from: 'unavailable',
-      to: source === 'torbox' ? 'torbox' : 'den_remux',
+      to: source === 'direct' ? 'torbox' : 'den_remux',
       context: 'no_session',
       subtitleConstraint: compatibleSubtitles ? 'allowed' : 'den_subtitles_disabled',
     });
@@ -6074,7 +6019,7 @@
       chosenRelease ? { filename: chosenRelease } : undefined,
       {},
       undefined,
-      source === 'torbox' ? 'direct' : 'fallback',
+      source === 'direct' ? 'direct' : 'fallback',
       null,
       compatibleSubtitles,
     )
@@ -6570,22 +6515,28 @@
     return list.find((notice) => notice.urgent) ?? list[0];
   });
 
-  /** Hearth names a neutral source; legacy sessions retain their old transport label. */
+  /** How a delivery is named in copy: Den Remux by its name, the direct path by its role. */
+  function deliveryName(delivery: PlaybackDelivery): string {
+    return delivery === 'converted' ? 'Den Remux' : i18n.phrase('your source');
+  }
+
+  /** Hearth names a neutral source; legacy sessions show their delivery. */
   const playbackSource = $derived(
     session
       ? session.neutral
         ? session.release.label
         : session.external
-          ? 'TorBox'
+          ? i18n.phrase('Direct')
           : 'Den Remux'
       : 'Source',
   );
-  /** Why the switch to TorBox is off while Den Remux plays, for a cause that will not pass by trying again. */
+  /** Why the switch to direct play is off while Den Remux plays, for a cause that will not pass by trying again. */
   const sourceRuledOut = $derived(
     session?.neutral || session?.external === true
       ? undefined
-      : (torboxRuledOut(managedCause) ??
-          (typeof torbox === 'object' ? torbox.unavailable : undefined)),
+      : typeof torbox === 'object'
+        ? torbox.unavailable
+        : undefined,
   );
 
   /**
@@ -6606,7 +6557,9 @@
 
   function sourceLabel(): string {
     return session
-      ? i18n.format('player.playingFrom', 'Playing from {source}', { source: playbackSource })
+      ? i18n.format('player.playingFrom', 'Playing from {source}', {
+          source: !session.neutral && session.external ? deliveryName('direct') : playbackSource,
+        })
       : i18n.phrase('Choose playback source');
   }
 
@@ -6626,12 +6579,12 @@
       return directWithoutDenSubtitles
         ? session.subtitles?.some((track) => track.torboxTrack !== undefined)
           ? i18n.phrase(
-              'Playing directly from TorBox. Den subtitles were not requested; embedded TorBox subtitles remain available.',
+              'Playing directly from your source. Den subtitles were not requested; the release’s embedded subtitles remain available.',
             )
           : i18n.phrase(
-              'Playing directly from TorBox. Den subtitles were not requested, and this release has no embedded TorBox subtitles.',
+              'Playing directly from your source. Den subtitles were not requested, and this release has no embedded subtitles.',
             )
-        : i18n.phrase('Playing directly from TorBox');
+        : i18n.phrase('Playing directly from your source');
     return sourceRuledOut
       ? i18n.format('player.playingThroughReason', 'Playing through Den Remux. {reason}.', {
           reason: i18n.phrase(sourceRuledOut),
@@ -6650,17 +6603,17 @@
       return [
         {
           kind: 'item',
-          label: i18n.phrase('Try TorBox without Den subtitles'),
+          label: i18n.phrase('Try your source directly, without Den subtitles'),
           description: i18n.phrase(ruledOut ?? 'Play the release directly, without Den subtitles'),
           disabled: !!ruledOut || deliverySwitching || switching,
-          onselect: () => trySourceWithoutSession('torbox'),
+          onselect: () => trySourceWithoutSession('direct'),
         },
         {
           kind: 'item',
           label: 'Try Den Remux',
           description: 'Use the home player for compatible audio and subtitles',
           disabled: deliverySwitching || switching,
-          onselect: () => trySourceWithoutSession('den-remux'),
+          onselect: () => trySourceWithoutSession('converted'),
         },
       ];
     const external = session.external === true;
@@ -6670,7 +6623,7 @@
       {
         kind: 'item',
         label: i18n.format('player.switchTo', 'Switch to {source}', {
-          source: external ? 'Den Remux' : 'TorBox',
+          source: deliveryName(external ? 'converted' : 'direct'),
         }),
         description: external
           ? i18n.phrase('For audio or subtitles this browser can’t play, or a stream that stalls')
@@ -6764,7 +6717,7 @@
   function subtitleNeedsRemuxText(track: NonNullable<Session['subtitles']>[number]): string {
     return i18n.format(
       'player.subtitleNeedsRemux',
-      '{subtitle} subtitles need Den Remux on this player. TorBox keeps playing until you switch.',
+      '{subtitle} subtitles need Den Remux on this player. The direct stream keeps playing until you switch.',
       { subtitle: subtitleLabel(track) },
     );
   }
@@ -6867,7 +6820,7 @@
               kind: 'item' as const,
               label: switchToRemuxLabel(),
               description: i18n.phrase(
-                'TorBox plays its first audio track. Den Remux lists them all.',
+                'The direct stream plays its first audio track. Den Remux lists them all.',
               ),
               disabled: deliverySwitching || switching,
               onselect: () => switchDelivery(),
@@ -7481,7 +7434,7 @@
             )}
             heading="Audio & subtitles"
             note={session.external && directWithoutDenSubtitles
-              ? 'Den subtitles were not requested for this direct stream. This release’s embedded TorBox subtitles remain available.'
+              ? 'Den subtitles were not requested for this direct stream. This release’s embedded subtitles remain available.'
               : undefined}
             rows={optionRows}
             triggerClass="web-glyph web-audio-subtitles"
@@ -7531,7 +7484,7 @@
               class="web-glyph output-action"
               type="button"
               aria-label={i18n.format('player.switchTo', 'Switch to {source}', {
-                source: 'TorBox',
+                source: deliveryName('direct'),
               })}
               data-tip={i18n.phrase('AirPlay')}
               disabled={deliverySwitching || switching}
@@ -7660,15 +7613,6 @@
             That isn’t one of the homelab’s browser keys.
           </p>{/if}
       </form>
-    {:else if failure === 'sourceUnavailable' && managedCause === 'torbox_rate_limited'}
-      {@render banner(managedCauseMessages[managedCause], { busy: true, startup: true })}
-    {:else if failure === 'sourceUnavailable' && managedCause}
-      <div class="terminal-message error" role="alert">
-        <p>{managedCauseMessages[managedCause]}</p>
-        {#if managedCause !== 'torbox_managed_streaming_unavailable_for_plan'}
-          <Button variant="primary" label="Try again" onclick={tryAgain} />
-        {/if}
-      </div>
     {:else if failure === 'none' && skippedFormats.length}
       <div class="terminal-message error" role="alert">
         <p>
@@ -7679,13 +7623,7 @@
         </p>
       </div>
     {:else if failure === 'busy' || failure === 'starting' || failure === 'transcode' || failure === 'timedOut' || failure === 'temporarilyUnavailable'}
-      {@render banner(
-        failureDisplayText ??
-          (managedCause === 'debrid_down' || managedCause === 'debrid_slow'
-            ? managedCauseMessages[managedCause]
-            : waits[failure]),
-        { busy: true, startup: true },
-      )}
+      {@render banner(failureDisplayText ?? waits[failure], { busy: true, startup: true })}
     {:else if failure === 'lost'}
       <div class="terminal-message" role="alert">
         <p>The connection was gone too long for this to carry on.</p>
@@ -8065,7 +8003,7 @@
               })}
               heading="Subtitles"
               note={session.external && directWithoutDenSubtitles
-                ? 'Den subtitles were not requested for this direct stream. This release’s embedded TorBox subtitles remain available.'
+                ? 'Den subtitles were not requested for this direct stream. This release’s embedded subtitles remain available.'
                 : undefined}
               triggerClass="pick"
               onclose={scheduleWebControls}
@@ -8391,7 +8329,7 @@
                 )}
                 heading="Audio & subtitles"
                 note={session.external && directWithoutDenSubtitles
-                  ? 'Den subtitles were not requested for this direct stream. This release’s embedded TorBox subtitles remain available.'
+                  ? 'Den subtitles were not requested for this direct stream. This release’s embedded subtitles remain available.'
                   : undefined}
                 rows={optionRows}
                 triggerClass="web-glyph web-labelled web-audio-subtitles"

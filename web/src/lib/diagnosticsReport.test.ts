@@ -11,6 +11,7 @@ import {
   loadRelease,
   moduleOf,
   pageError,
+  playbackCauseOf,
   reportableLanguage,
   routeKindOf,
   sendCastReport,
@@ -23,6 +24,26 @@ import {
   type PlaybackOutcomeReport,
   type PlaybackRouteReport,
 } from './diagnosticsReport';
+
+describe('playbackCauseOf', () => {
+  it('reads Hearth’s neutral alias as the cause Den reasons with', () => {
+    expect(playbackCauseOf('torbox_authentication_failed', 'source_auth_refused')).toBe(
+      'torbox_authentication_failed',
+    );
+    expect(playbackCauseOf(undefined, 'source_plan_unsupported')).toBe(
+      'torbox_managed_streaming_unavailable_for_plan',
+    );
+    expect(playbackCauseOf(undefined, 'source_service_down')).toBe('debrid_down');
+  });
+
+  it('keeps the code as sent when there is no alias, or one Den doesn’t know', () => {
+    expect(playbackCauseOf('torbox_refused', undefined)).toBe('torbox_refused');
+    expect(playbackCauseOf('managed_prepare_timeout', undefined)).toBe('managed_prepare_timeout');
+    expect(playbackCauseOf('torbox_refused', 'source_something_new')).toBe('torbox_refused');
+    expect(playbackCauseOf(undefined, 'toString')).toBeUndefined();
+    expect(playbackCauseOf('', undefined)).toBeUndefined();
+  });
+});
 
 describe('routeKindOf', () => {
   it('names only home, title and settings; everything else is other', () => {
@@ -349,7 +370,6 @@ describe('sendPlaybackRoute', () => {
       requestedSource: 'torbox',
       reason: 'direct',
       failure: 'source_unavailable',
-      cause: 'torbox_authentication_failed',
       subtitleConstraint: 'den_subtitles_disabled',
       replacement: false,
     };

@@ -1783,14 +1783,15 @@
     return () => clearTimeout(timer);
   });
 
-  // The debrid service behind playback, as Hearth's health said on the latest discovery: told once per change of
+  // The source service behind playback, as Hearth's health said on the latest discovery: told once per change of
   // state, so navigation and rediscovery never repeat it, and a recovery says nothing.
   let debridTold: DebridState | null = null;
   $effect(() => {
-    const state = shown.services.debrid;
+    const report = shown.services.debrid;
+    const state = report?.state ?? null;
     if (state === debridTold) return;
     debridTold = state;
-    const message = debridNotice(state);
+    const message = debridNotice(state, report?.providerName);
     if (message) untrack(() => shown.notify(message));
   });
 

@@ -607,8 +607,8 @@ function preferencesPatch(value: unknown): value is LibraryPreferencesPatch {
     ) &&
     optional(
       value.preferredPlaybackSource,
-      (candidate): candidate is 'torbox' | 'den-remux' | null =>
-        candidate === null || candidate === 'torbox' || candidate === 'den-remux',
+      (candidate): candidate is 'direct' | 'converted' | null =>
+        candidate === null || candidate === 'direct' || candidate === 'converted',
     ) &&
     (sources === undefined ||
       (record(sources) &&
@@ -1480,8 +1480,8 @@ function preferencesView(value: unknown): boolean {
     ) &&
     optional(
       value.preferredPlaybackSource,
-      (candidate): candidate is 'torbox' | 'den-remux' =>
-        candidate === 'torbox' || candidate === 'den-remux',
+      (candidate): candidate is 'direct' | 'converted' =>
+        candidate === 'direct' || candidate === 'converted',
     ) &&
     list(sources, ratingSource, PROFILE_RATING_SOURCES.size) &&
     unique(sources) &&

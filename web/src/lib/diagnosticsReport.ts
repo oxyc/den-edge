@@ -525,6 +525,34 @@ export type PlaybackRouteCause =
   | 'debrid_down'
   | 'debrid_slow';
 
+/** Hearth's neutral alias of each provider-named cause (`causeNeutral`, `directFailureNeutral`), sent beside it. */
+const CAUSE_OF_NEUTRAL: Record<string, PlaybackRouteCause> = {
+  source_auth_refused: 'torbox_authentication_failed',
+  source_dolby_vision_unsupported: 'torbox_dolby_vision_unsupported',
+  source_item_not_found: 'torbox_item_not_found',
+  source_malformed_response: 'torbox_malformed_response',
+  source_plan_unsupported: 'torbox_managed_streaming_unavailable_for_plan',
+  source_playlist_unavailable: 'torbox_playlist_unavailable',
+  source_rate_limited: 'torbox_rate_limited',
+  source_receiver_unsupported: 'torbox_receiver_unsupported',
+  source_refused: 'torbox_refused',
+  source_service_unavailable: 'torbox_unavailable',
+  source_unreachable: 'torbox_unreachable',
+  source_unsafe_stream_url: 'torbox_unsafe_stream_url',
+  source_service_down: 'debrid_down',
+  source_service_slow: 'debrid_slow',
+};
+
+/**
+ * The cause Den reasons and reports with, from a Hearth answer's code and its neutral alias: the alias when Den knows
+ * it, so a Hearth that one day sends only the alias still reads; else the code as sent.
+ */
+export function playbackCauseOf(code: unknown, neutral: unknown): string | undefined {
+  if (typeof neutral === 'string' && Object.hasOwn(CAUSE_OF_NEUTRAL, neutral))
+    return CAUSE_OF_NEUTRAL[neutral];
+  return typeof code === 'string' && code ? code : undefined;
+}
+
 /**
  * One route transition, made entirely of closed values. In particular this carries no media URL, release name,
  * provider response, token, title identity, address, language, track, or raw error.
@@ -540,7 +568,6 @@ export interface PlaybackRouteReport {
   stage?: 'startup' | 'mid_playback';
   attempt?: 'initial' | 'refreshed';
   failure?: PlaybackRouteFailure;
-  cause?: PlaybackRouteCause;
   subtitleConstraint?: PlaybackSubtitleConstraint;
   replacement?: boolean;
   embeddedSubtitles?: 'none' | 'available';

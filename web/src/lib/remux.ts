@@ -86,6 +86,8 @@ export interface Session {
   narrow?: boolean;
   /** Hearth tried TorBox first and fell back to this Remux session: TorBox's closed reason (`PlaybackCause`). */
   directFailure?: string;
+  /** The same reason as Hearth's neutral alias (`source_auth_refused`, …), sent beside `directFailure`. */
+  directFailureNeutral?: string;
   /** Seconds. */
   duration: number;
   release: {

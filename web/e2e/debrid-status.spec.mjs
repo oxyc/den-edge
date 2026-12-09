@@ -1,13 +1,14 @@
-// The household's debrid service (TorBox, behind Den Hearth) as Hearth's `/health` reports it, through the real app:
-// a library kept in this browser lists Hearth's combined addon, and opening the app reads that Hearth's health once.
-// A down or slow service is said in the page toast; a healthy one, or a Hearth that says nothing of it, is not.
+// The household's source service (behind Den Hearth) as Hearth's `/health` reports it, through the real app: a
+// library kept in this browser lists Hearth's combined addon, and opening the app reads that Hearth's health once.
+// A down or slow service is said in the page toast, by the display name Hearth sends (`providerName`), else by its
+// role, and never by the provider id `/health` carries; a healthy one, or a Hearth that says nothing of it, is not.
 import { test, expect } from '@playwright/test';
 import { E2E_ORIGIN } from './base-url.mjs';
 import { routeTmdb } from './network.mjs';
 
 const INSTALL = `${E2E_ORIGIN}/den/hearthcfg/manifest.json`;
-const DOWN = 'TorBox isn’t responding right now — playback may fail.';
-const SLOW = 'TorBox is slow right now — streams may take longer to start.';
+const DOWN = 'Your source service isn’t responding right now — playback may fail.';
+const SLOW = 'Your source service is slow right now — streams may take longer to start.';
 
 /** The app open on Home, with Hearth's `/health` answering `health`. Returns how many times it was asked. */
 async function openWith(page, health) {
@@ -69,11 +70,31 @@ test('a down debrid service is said once in the page toast when the app opens', 
     }),
   );
   await expect(page.getByRole('status').filter({ hasText: DOWN })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/TorBox/i)).toHaveCount(0);
   expect(asked.health).toBe(1);
   // Moving about the app is not a new state: nothing is asked or said again.
   await page.getByRole('link', { name: 'Watchlist' }).first().click();
   await expect(page.getByRole('status').filter({ hasText: DOWN })).toBeHidden({ timeout: 10_000 });
   expect(asked.health).toBe(1);
+});
+
+test('a down debrid service is named as Hearth names it', async ({ page }) => {
+  await openWith(
+    page,
+    hearth({
+      provider: 'realdebrid',
+      providerName: 'Real-Debrid',
+      state: 'down',
+      since: Date.now() - 60_000,
+      reason: 'unreachable',
+    }),
+  );
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'Real-Debrid isn’t responding right now — playback may fail.' }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/realdebrid/)).toHaveCount(0);
 });
 
 test('a slow debrid service is said in the page toast', async ({ page }) => {
@@ -93,6 +114,6 @@ for (const [name, debrid] of [
     await expect.poll(() => asked.health, { timeout: 30_000 }).toBe(1);
     // Give the answer time to reach the page before saying nothing came of it.
     await page.waitForTimeout(1_000);
-    await expect(page.getByText(/TorBox/)).toHaveCount(0);
+    await expect(page.getByText(/source service/)).toHaveCount(0);
   });
 }
