@@ -1798,7 +1798,8 @@ pub fn query_names(query: Option<&str>, keys: &[&str]) -> bool {
         .any(|(k, _)| keys.iter().any(|n| k.eq_ignore_ascii_case(n)))
 }
 
-/// What a debrid service is called in a manifest, which tells a guest whose account is being spent.
+/// What a debrid service is called in a manifest, which tells a guest whose account is being spent. A name in free
+/// text has no shape the credential rule below can find, so these stay listed beside it.
 const DEBRID: [&str; 12] = [
     "real-debrid",
     "realdebrid",
@@ -1828,15 +1829,63 @@ fn scrub_text(text: &str) -> String {
     out
 }
 
-/// A manifest as a guest may see it: without the host's install id, and without naming their debrid service.
+/// A member that holds a credential in an install config: the install id, a debrid account or its token, a
+/// provider key (`osKey`, `apiKey`), a secret or a password. Read from the name alone, in any letter case and with
+/// `_` and `-` ignored, so no service has to be named for its credentials to go.
+fn credential_key(key: &str) -> bool {
+    let name: String =
+        key.chars().filter(|c| !matches!(c, '_' | '-')).collect::<String>().to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "deninstallid"
+            | "iid"
+            | "debrid"
+            | "account"
+            | "accounts"
+            | "credentials"
+            | "auth"
+            | "authorization"
+            | "cookie"
+    ) || ["token", "tokens", "key", "keys", "secret", "secrets", "password"]
+        .iter()
+        .any(|end| name.ends_with(end))
+}
+
+/// A config segment: base64url of a sealed box (`0x01`, a 32-byte ephemeral key and a 16-byte tag at least) or of
+/// a plaintext config object. Either one is an install, whichever service or key it belongs to.
+fn config_segment(word: &str) -> bool {
+    valid_den_segment(word)
+        && b64url_decode(word).is_some_and(|bytes| {
+            bytes.first() == Some(&1) && bytes.len() >= 1 + 32 + 16
+                || serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes).is_ok()
+        })
+}
+
+/// Text with each config segment in it (a whole path, query or word piece) replaced by `~`.
+fn strip_segments(text: &str) -> String {
+    let delimiter = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    text.split_inclusive(delimiter)
+        .map(|part| {
+            let word = part.trim_end_matches(delimiter);
+            if config_segment(word) {
+                format!("~{}", &part[word.len()..])
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect()
+}
+
+/// A manifest as a guest may see it: without any credential-bearing part of an install config (`credential_key`
+/// members, `config_segment`s), and without naming the host's debrid service.
 pub fn strip_manifest(value: &mut Value) {
     match value {
         Value::Object(map) => {
-            map.remove("denInstallId");
+            map.retain(|key, _| !credential_key(key));
             map.values_mut().for_each(strip_manifest);
         }
         Value::Array(items) => items.iter_mut().for_each(strip_manifest),
-        Value::String(text) => *text = scrub_text(text),
+        Value::String(text) => *text = scrub_text(&strip_segments(text)),
         _ => {}
     }
 }
@@ -2816,6 +2865,117 @@ mod tests {
                 "config": [{ "options": ["debrid", "keep"], "nested": {} }],
             })
         );
+    }
+
+    /// The rule `strip_manifest` replaced: the install id, and the listed debrid names.
+    fn listed_strip(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                map.remove("denInstallId");
+                map.values_mut().for_each(listed_strip);
+            }
+            Value::Array(items) => items.iter_mut().for_each(listed_strip),
+            Value::String(text) => *text = scrub_text(text),
+            _ => {}
+        }
+    }
+
+    /// A sealed segment's shape: `0x01`, then an ephemeral key and a box.
+    fn sealed_segment() -> String {
+        b64url(&[[1u8].as_slice(), &[7u8; 80]].concat())
+    }
+
+    /// Manifests as the addons serve them today, and what the relay hands `strip_manifest`.
+    fn manifests_today() -> Vec<Value> {
+        let hearth = |configured: bool| {
+            let mut manifest = json!({
+                "id": "com.den.hearth", "version": "1.2.3", "name": "Den Hearth",
+                "description": if configured { "Den: streams, subtitles, trailers from your own node." }
+                    else { "Den's self-hosted node: streams through your debrid account, subtitles and trailers — configure to choose which." },
+                "resources": [{ "name": "stream", "types": ["movie", "series"], "idPrefixes": ["tt"] }],
+                "types": ["movie", "series"], "idPrefixes": ["tt", "tmdb:"], "catalogs": [],
+                "behaviorHints": { "configurable": true, "configurationRequired": !configured },
+                "denAttribution": [{ "text": "Subtitles from OpenSubtitles.com.", "link": "OpenSubtitles.com",
+                    "url": "https://www.opensubtitles.com" }],
+            });
+            if configured {
+                manifest["denInstallId"] = json!("s6fLT-p0FJKZgbkp3iEs2w");
+            }
+            manifest
+        };
+        vec![
+            hearth(true),
+            hearth(false),
+            json!({ "id": "com.den.reel", "name": "Den Reel", "resources": ["meta"], "catalogs": [],
+                "description": "Direct-URL trailers (TMDB/KinoCheck → yt-dlp service) for inline playback.",
+                "behaviorHints": { "configurable": true }, "denInstallId": "abc" }),
+            json!({ "id": "com.den.subtitles", "name": "Den Subtitles", "resources": ["subtitles"],
+                "description": "Self-hosted subtitles for Den — configure with your OpenSubtitles key (AI translation optional).",
+                "behaviorHints": { "configurable": true, "configurationRequired": true } }),
+            json!({ "id": "com.den.scout", "denInstallId": "abc", "description": "Streams via TorBox and Real-Debrid",
+                "config": [{ "options": ["realdebrid", "keep"], "nested": { "denInstallId": "x" } }] }),
+            json!({ "id": "x", "description": "via debrid",
+                "stremioAddonsConfig": "http://192.0.2.1/~0123abcd/manifest.json" }),
+        ]
+    }
+
+    /// Today's manifests come out exactly as the listed rule left them, and on anything the credential rule also
+    /// strips, it leaves nothing the listed rule would still take.
+    #[test]
+    fn the_credential_rule_strips_everything_the_list_did_and_changes_nothing_else() {
+        for manifest in manifests_today() {
+            let (mut listed, mut now) = (manifest.clone(), manifest.clone());
+            listed_strip(&mut listed);
+            strip_manifest(&mut now);
+            assert_eq!(now, listed, "a manifest of today is unchanged: {manifest}");
+        }
+        let sealed = sealed_segment();
+        let plain =
+            b64url(br#"{"iid":"s6fLT-p0FJKZgbkp3iEs2w","scout":{"debrid":[{"service":"x","token":"t"}]}}"#);
+        let carrying = json!({
+            "id": "com.example", "denInstallId": "abc", "iid": "s6fLT-p0FJKZgbkp3iEs2w",
+            "description": "Streams via Premiumize",
+            "debrid": [{ "service": "somenewdebrid", "token": "t" }],
+            "subs": { "osKey": "os", "apiKey": "llm", "provider": "openai" },
+            "account": { "email": "a@example.com" }, "client_secret": "s", "Password": "p", "refresh-token": "r",
+            "links": [format!("https://node.example/den/{sealed}/manifest.json"), format!("{plain} and more")],
+        });
+        let (mut listed, mut now) = (carrying.clone(), carrying.clone());
+        listed_strip(&mut listed);
+        strip_manifest(&mut now);
+        assert_eq!(
+            now,
+            json!({
+                "id": "com.example", "description": "Streams via debrid", "subs": { "provider": "openai" },
+                "links": ["https://node.example/den/~/manifest.json", "~ and more"],
+            })
+        );
+        let mut again = now.clone();
+        listed_strip(&mut again);
+        assert_eq!(again, now, "nothing the list strips is left");
+        assert_ne!(listed, now, "and it strips more than the list did");
+    }
+
+    #[test]
+    fn only_a_config_segment_is_taken_from_text() {
+        assert!(config_segment(&sealed_segment()));
+        assert!(config_segment(&b64url(br#"{"scout":{}}"#)));
+        assert!(!config_segment(&b64url(&[1u8; 20])), "too short to be a sealed box");
+        assert!(!config_segment("c2NvdXQtY29uZmlnLXNlZ21lbnQ"), "base64url of text that is no config");
+        assert!(!config_segment("s6fLT-p0FJKZgbkp3iEs2w"));
+        let prose =
+            "Den's self-hosted node: streams through your debrid account — configure to choose which.";
+        assert_eq!(strip_segments(prose), prose);
+        for key in [
+            "configurable",
+            "configurationRequired",
+            "idPrefixes",
+            "denAttribution",
+            "resources",
+            "behaviorHints",
+        ] {
+            assert!(!credential_key(key), "{key} is a manifest's own");
+        }
     }
 
     #[test]
