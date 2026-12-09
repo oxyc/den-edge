@@ -201,6 +201,103 @@ describe('findScout', () => {
   });
 });
 
+/** den-spec capabilities-v1 §5: what Hearth and atlas declare on every manifest. */
+const HEARTH_CAPABILITIES = [
+  'playbackSessions',
+  'readResources',
+  'jobs',
+  'activity',
+  'trailers',
+  'wakeController',
+  'segmentScan',
+];
+
+describe('declared capabilities (den-spec capabilities-v1)', () => {
+  const install = 'http://192.168.1.10:8090/den/sealed-cfg/manifest.json';
+  const hearth = (manifest: Record<string, unknown>): typeof fetch => {
+    const asked: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      asked.push(String(input));
+      if (String(input).endsWith('/playback/capabilities'))
+        return Response.json({ v: 1, playbackSessions: 1, minimumClientVersion: 411 });
+      if (String(input).endsWith('/activity/capabilities'))
+        return Response.json({ v: 1, addonActivity: 1 });
+      return Response.json(manifest);
+    };
+    return Object.assign(fetchImpl, { asked });
+  };
+
+  it('finds Hearth exactly as its id did when the manifest declares what Hearth emits', async () => {
+    const byId = await findScout([install], ROUTES, hearth({ id: DEN.id }));
+    const declared = await findScout(
+      [install],
+      ROUTES,
+      hearth({ id: DEN.id, denCapabilities: HEARTH_CAPABILITIES }),
+    );
+    expect(declared).toEqual(byId);
+    expect(declared).toEqual({
+      install: install.replace('/manifest.json', ''),
+      base: '/den/sealed-cfg',
+      playback: '/den/sealed-cfg/playback',
+      read: '/den/sealed-cfg/read',
+      jobs: '/den/sealed-cfg/jobs',
+      activity: '/den/sealed-cfg/activity',
+    });
+  });
+
+  it('offers only the routes a declared list names, and never probes the others', async () => {
+    const fetchImpl = hearth({ id: DEN.id, denCapabilities: ['playbackSessions', 'jobs'] });
+    expect(await findScout([install], ROUTES, fetchImpl)).toEqual({
+      install: install.replace('/manifest.json', ''),
+      base: '/den/sealed-cfg',
+      playback: '/den/sealed-cfg/playback',
+      jobs: '/den/sealed-cfg/jobs',
+    });
+    expect((fetchImpl as unknown as { asked: string[] }).asked).toEqual([
+      '/den/sealed-cfg/manifest.json',
+      '/den/sealed-cfg/playback/capabilities',
+    ]);
+  });
+
+  it('a declared list decides alone; a malformed one falls back to the id', async () => {
+    expect(
+      await findScout([install], ROUTES, hearth({ id: DEN.id, denCapabilities: ['jobs'] })),
+      'Hearth’s id without playbackSessions in its own list',
+    ).toBeNull();
+    for (const malformed of ['playbackSessions', ['jobs', 1], null, { jobs: true }]) {
+      expect(
+        await findScout([install], ROUTES, hearth({ id: DEN.id, denCapabilities: malformed })),
+        JSON.stringify(malformed),
+      ).toMatchObject({ read: '/den/sealed-cfg/read', jobs: '/den/sealed-cfg/jobs' });
+    }
+  });
+
+  it('finds atlas by its dataset capability, as its id did', async () => {
+    const atlasInstall = ['https://atlas.den.example/manifest.json'];
+    for (const manifest of [
+      { id: 'com.den.atlas' },
+      { id: 'com.den.atlas', denCapabilities: ['dataset'] },
+    ]) {
+      const { fetchImpl } = addons({ '/atlas/manifest.json': manifest });
+      expect(await findAtlas(atlasInstall, ROUTES, fetchImpl), JSON.stringify(manifest)).toEqual({
+        install: 'https://atlas.den.example',
+        base: '/atlas',
+      });
+    }
+    const hearthHere = addons({
+      '/atlas/manifest.json': { id: 'com.den.atlas', denCapabilities: HEARTH_CAPABILITIES },
+    });
+    expect(await findAtlas(atlasInstall, ROUTES, hearthHere.fetchImpl)).toBeNull();
+  });
+
+  it('retired standalone ids are still matched by id alone', async () => {
+    const { fetchImpl } = addons({
+      '/scout/sealed-cfg/manifest.json': { id: DEN.id, denCapabilities: HEARTH_CAPABILITIES },
+    });
+    expect(await findAddon([SCOUT_LAN], ROUTES, SCOUT, fetchImpl)).toBeNull();
+  });
+});
+
 describe('a table that names no address for the service', () => {
   /** What a public name serves: the household's LAN addresses and tailnet name are nobody else's. */
   const PUBLIC_ONLY: Routes = { edge: [{ url: 'https://api.den.example' }] };
