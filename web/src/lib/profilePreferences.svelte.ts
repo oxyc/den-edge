@@ -17,6 +17,7 @@ import {
   PROFILE_WARNING_CATEGORIES,
 } from './profilePreferenceSchema';
 import { isInterfaceLanguage } from './interfaceLanguage';
+import { playbackDeliveryOf } from './playbackDelivery';
 
 const KID_PREFIX = 'den.profile.preferences.preview.v1:';
 const VISITOR_DOCUMENT = 'preferences';
@@ -137,9 +138,7 @@ const readPersonal = (value: unknown): PersonalPreferences => {
     playbackSourcePolicy:
       stored.playbackSourcePolicy === 'best' ? 'best' : defaults.playbackSourcePolicy,
     preferredPlaybackSource:
-      stored.preferredPlaybackSource === 'torbox' || stored.preferredPlaybackSource === 'den-remux'
-        ? stored.preferredPlaybackSource
-        : defaults.preferredPlaybackSource,
+      playbackDeliveryOf(stored.preferredPlaybackSource) ?? defaults.preferredPlaybackSource,
     ratingSources: validRatings(stored.ratingSources) ?? defaults.ratingSources,
     shownWarnings: validWarnings(stored.shownWarnings) ?? defaults.shownWarnings,
     watchRegion: isProfileRegion(stored.watchRegion) ? stored.watchRegion : defaults.watchRegion,
@@ -388,8 +387,8 @@ const assertPersonalPatch = (patch: PreferenceChanges): void => {
       patch.playbackSourcePolicy === 'remember') &&
     (patch.preferredPlaybackSource === undefined ||
       patch.preferredPlaybackSource === null ||
-      patch.preferredPlaybackSource === 'torbox' ||
-      patch.preferredPlaybackSource === 'den-remux') &&
+      patch.preferredPlaybackSource === 'direct' ||
+      patch.preferredPlaybackSource === 'converted') &&
     (patch.watchRegion === undefined ||
       patch.watchRegion === null ||
       isProfileRegion(patch.watchRegion)) &&

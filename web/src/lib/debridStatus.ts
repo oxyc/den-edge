@@ -1,4 +1,4 @@
-// The household's debrid service (TorBox, behind Hearth) as Hearth reports it. Both wire shapes Den reads are in the
+// The household's source service (the account behind Hearth's direct streams) as Hearth reports it. Both wire shapes Den reads are in the
 // two adapters below and nowhere else, so a change to Hearth's contract is a change to one function each.
 
 import { relayFetch } from './relayFetch';
@@ -55,9 +55,14 @@ export async function readDebridState(
   }
 }
 
-/** What the page toast says of a state, or null for one that needs nothing said. */
+/**
+ * What the page toast says of a state, or null for one that needs nothing said. It names the role, not the provider
+ * `/health` reports: Hearth gives a provider id (`torbox`), not a display name.
+ */
 export function debridNotice(state: DebridState | null): string | null {
-  if (state === 'down') return 'TorBox isn’t responding right now — playback may fail.';
-  if (state === 'slow') return 'TorBox is slow right now — streams may take longer to start.';
+  if (state === 'down')
+    return 'Your source service isn’t responding right now — playback may fail.';
+  if (state === 'slow')
+    return 'Your source service is slow right now — streams may take longer to start.';
   return null;
 }

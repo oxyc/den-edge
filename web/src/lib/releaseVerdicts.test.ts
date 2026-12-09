@@ -164,32 +164,49 @@ describe('unchangedNotice', () => {
 
   // A cast refused by Hearth read "Den’s player couldn’t use that request" (2026-11-08), which blamed the page for
   // what was the receiver.
-  it('names Hearth’s reason for refusing a TorBox stream instead of blaming the request', () => {
+  it('names Hearth’s reason for refusing a direct stream instead of blaming the request', () => {
     const refused = (cause?: string) =>
       unchangedNotice('request', null, { code: 'direct_unavailable', cause });
     expect(refused('torbox_receiver_unsupported')).toBe(
-      'The receiver can’t play this release as TorBox streams it, so this carries on as it was.',
+      'The receiver can’t play this release as your source service streams it, so this carries on as it was.',
     );
     expect(refused('torbox_dolby_vision_unsupported')).toContain('Dolby Vision');
-    expect(refused('torbox_item_not_found')).toContain('TorBox no longer has this release');
-    expect(refused('torbox_unreachable')).toContain('TorBox couldn’t prepare that change');
-    expect(refused()).toContain('no TorBox');
+    expect(refused('torbox_item_not_found')).toContain(
+      'Your source service no longer has this release',
+    );
+    expect(refused('torbox_unreachable')).toContain(
+      'Your source service couldn’t prepare that change',
+    );
+    expect(refused()).toContain('no source service');
     expect(refused()).not.toContain('couldn’t use that request');
+  });
+
+  it('never names the provider behind a cause code', () => {
+    for (const cause of [
+      'torbox_receiver_unsupported',
+      'torbox_dolby_vision_unsupported',
+      'torbox_item_not_found',
+      'torbox_unreachable',
+      undefined,
+    ])
+      expect(unchangedNotice('request', null, { code: 'direct_unavailable', cause })).not.toMatch(
+        /torbox/i,
+      );
   });
 });
 
 describe('deliveryUnchangedNotice', () => {
   it('names the path that refused and the one that carries on', () => {
-    expect(deliveryUnchangedNotice('TorBox', 'request')).toBe(
-      'TorBox couldn’t play this release just now, so it carries on from Den Remux.',
+    expect(deliveryUnchangedNotice('direct', 'request')).toBe(
+      'Your source couldn’t play this release directly just now, so it carries on through Den Remux.',
     );
-    expect(deliveryUnchangedNotice('Den Remux', 'transcode')).toBe(
-      'Den Remux couldn’t play this release just now, so it carries on from TorBox.',
+    expect(deliveryUnchangedNotice('converted', 'transcode')).toBe(
+      'Den Remux couldn’t play this release just now, so it carries on directly from your source.',
     );
   });
 
   it('says ended access as itself', () => {
-    expect(deliveryUnchangedNotice('TorBox', 'ended', 'Your access to Kim’s library ended')).toBe(
+    expect(deliveryUnchangedNotice('direct', 'ended', 'Your access to Kim’s library ended')).toBe(
       'Your access to Kim’s library ended, so this carries on as it was.',
     );
   });

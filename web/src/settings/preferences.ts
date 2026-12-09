@@ -6,6 +6,7 @@ import type {
 } from '../lib/libraryServiceProtocol';
 import type { Immutable } from '../lib/libraryModel.svelte';
 import type { SubtitlePreference } from '../lib/subtitlePreference';
+import type { PlaybackDelivery } from '../lib/playbackDelivery';
 import { isInterfaceLanguage, type InterfaceLanguage } from '../lib/interfaceLanguage';
 import {
   isProfileLanguage,
@@ -91,7 +92,7 @@ export const preferenceChange = {
     playbackSourcePolicy,
   }),
   preferredPlaybackSource: (
-    preferredPlaybackSource: 'torbox' | 'den-remux' | undefined,
+    preferredPlaybackSource: PlaybackDelivery | undefined,
   ): PreferenceChanges => ({ preferredPlaybackSource: preferredPlaybackSource ?? null }),
   ratingSources: (values: Iterable<string>): PreferenceChanges => ({
     ratingSources: {

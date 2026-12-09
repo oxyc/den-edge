@@ -739,9 +739,9 @@
       {/if}
       {#if problem}<p class="status bad" role="alert">{problem}</p>{/if}
       <p class="foot">
-        Guests never see your addons, keys or watchlist. They can fall back to your debrid account
-        through your home connection, where your Hearth can convert video for their browser. Share
-        with people you trust. Revoking ends their access, playing included.
+        Guests never see your addons, keys or watchlist. They can fall back to your source service
+        account through your home connection, where your Hearth can convert video for their browser.
+        Share with people you trust. Revoking ends their access, playing included.
       </p>
 
       <h3>Your guests</h3>
@@ -759,7 +759,7 @@
                 </small>{#if usage(grant)}<small>
                     {usage(grant)}
                   </small>{/if}{#if grant.ownSettings}<small>
-                    Uses their own TorBox settings
+                    Uses their own source service settings
                   </small>{/if}
               </span>
               {#if grant.status !== 'revoked'}
@@ -791,7 +791,7 @@
                   question="Revoke {grant.name}’s access?"
                   label="Revoke"
                   detail={grant.ownSettings
-                    ? 'They stop being able to browse or play right away, and anything they’re watching ends. Their own TorBox settings on this access are deleted too.'
+                    ? 'They stop being able to browse or play right away, and anything they’re watching ends. Their own source service settings on this access are deleted too.'
                     : 'They stop being able to browse or play right away, and anything they’re watching ends.'}
                   onclose={() => menus[grant.gid]?.focus()}
                   onconfirm={() => void revoke(grant)}

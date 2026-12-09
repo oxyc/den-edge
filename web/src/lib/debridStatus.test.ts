@@ -75,3 +75,8 @@ it('says something only of a slow or down service', () => {
   expect(debridNotice('ok')).toBeNull();
   expect(debridNotice(null)).toBeNull();
 });
+
+it('names the source service by its role, not a provider', () => {
+  expect(debridNotice('down')).toMatch(/^Your source service /);
+  expect(debridNotice('slow')).toMatch(/^Your source service /);
+});

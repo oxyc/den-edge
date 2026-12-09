@@ -24,7 +24,7 @@ for (const [overrides, nudged] of [
   [[], true],
   [['den'], false],
 ]) {
-  test(`guest "Add your TorBox" action ${nudged ? 'shows without' : 'is absent with'} an override`, async ({
+  test(`guest "Add your source service" action ${nudged ? 'shows without' : 'is absent with'} an override`, async ({
     context,
   }) => {
     await context.addInitScript(
@@ -53,10 +53,12 @@ for (const [overrides, nudged] of [
     await page.getByRole('button', { name: /Plugins/ }).click();
     const plugins = page.getByRole('region', { name: 'Plugins' });
     await expect(plugins).toContainText(nudged ? 'Using shared settings' : 'Using your settings');
-    await expect(plugins.getByRole('button', { name: 'Add your TorBox' })).toHaveCount(
+    await expect(plugins.getByRole('button', { name: 'Add your source service' })).toHaveCount(
       nudged ? 1 : 0,
     );
-    await expect(plugins.getByText(/Playback uses the shared TorBox/)).toHaveCount(nudged ? 1 : 0);
+    await expect(plugins.getByText(/Playback uses the shared source service/)).toHaveCount(
+      nudged ? 1 : 0,
+    );
   });
 }
 

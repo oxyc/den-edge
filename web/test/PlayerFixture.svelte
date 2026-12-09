@@ -11,6 +11,7 @@
   import { rememberGrant } from '../src/lib/relayFetch';
   import { tabName } from '../src/lib/tabName.svelte';
   import { PlaybackCursor } from '../src/lib/reel';
+  import { playbackDeliveryOf } from '../src/lib/playbackDelivery';
 
   const query = new URLSearchParams(location.search);
   const startsClosed = query.has('startClosed');
@@ -45,10 +46,7 @@
   const shownSubtitleLanguages = query.get('shownSubtitles')?.split(',').filter(Boolean);
   const maxSubtitlesPerLanguage = Number(query.get('subtitlesPerLanguage')) || undefined;
   const playbackSourcePolicy = query.get('sourcePolicy') === 'remember' ? 'remember' : 'best';
-  const preferredPlaybackSource =
-    query.get('preferredSource') === 'torbox' || query.get('preferredSource') === 'den-remux'
-      ? (query.get('preferredSource') as 'torbox' | 'den-remux')
-      : undefined;
+  const preferredPlaybackSource = playbackDeliveryOf(query.get('preferredSource'));
   const castPlayMs = Number(query.get('castPlayMs')) || undefined;
   const receiptBoundary = query.has('receiptBoundary');
   const receiptDelayMs = Number(query.get('receiptDelayMs')) || 0;
