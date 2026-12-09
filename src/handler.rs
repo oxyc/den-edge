@@ -2437,7 +2437,7 @@ pub mod tests {
         }
     }
 
-    /// Addresses come from `/routes` alone now (den #16): `/config` is the kill-switch and the update gate.
+    /// Addresses come from `/routes` alone now: `/config` is the kill-switch and the update gate.
     #[tokio::test]
     async fn config_carries_no_addresses() {
         let h = split_harness();

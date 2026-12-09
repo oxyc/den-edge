@@ -65,7 +65,7 @@ After rebasing onto `92de3d0a` (main after #825 and #827, neither touching this 
 
 ### Streamed Home projection: measured and dropped
 
-A follow-up candidate (`8198e29b`, rebased as `47994877`) projected Home straight from the stored v4 documents (`projectHomeLibraryView`) instead of from `LibraryLog.rows()`. It is not on this branch. It is preserved, with the measurement below, on `oxyc/den809-home-stream-dropped`.
+A follow-up candidate (`8198e29b`, rebased as `47994877`) projected Home straight from the stored v4 documents (`projectHomeLibraryView`) instead of from `LibraryLog.rows()`. It was dropped; the measurement below is what is kept of it.
 
 The reason is that `rows()` is the projection History reads too. Before the candidate, a library Worker that served Home's selections and then History built that projection once, and History reused it through `rows()`'s per-version cache. With the candidate, Home's stream did not fill that cache, so History then built the whole projection again. Measured in Node with `libraryFactStore.bench.ts` on the evidence branch, test `Home then History in one library Worker`. The household had 6,000 documents projecting to 18,000 rows. Each sample was five iterations, with three samples per strategy in alternating order:
 
