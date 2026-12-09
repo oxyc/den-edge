@@ -916,6 +916,95 @@ test('an empty early title list discloses late work without claiming authoritati
   }
 });
 
+/** One release of each readiness, with Hearth's neutral `denSource` and without it (a legacy Scout answer). */
+const neutral = (readiness, actions = []) => ({
+  denSource: { sourceOptionId: `src_${readiness}`, contentRef: 'content_x', readiness, actions },
+});
+const release = (filename, attributes, extra = {}) => ({
+  title: filename,
+  url: `http://scout.internal/p/${filename}`,
+  behaviorHints: { filename },
+  attributes,
+  ...extra,
+});
+const readinessReleases = [
+  release(
+    'Ready.1080p.mkv',
+    { cached: true, resolution: '1080p', sizeBytes: 2 * 1024 ** 3 },
+    neutral('ready', ['play']),
+  ),
+  release('Preparing.Known.mkv', { cached: false, seeders: 3 }, neutral('preparing')),
+  release('Preparing.Unknown.mkv', {}, neutral('preparing')),
+  release(
+    'Unavailable.NoSeeders.mkv',
+    { cached: false, seeders: 0 },
+    neutral('unavailable', ['prepare']),
+  ),
+  release('Unknown.mkv', { resolution: '2160p', hdr: true }, neutral('unknown')),
+  release('Legacy.Ready.mkv', { cached: true, audio: 'AAC', audioLanguages: ['en'], probed: true }),
+  release('Legacy.Download.mkv', {
+    cached: false,
+    seeders: 12,
+    sizeBytes: 1024 ** 3,
+    packSizeBytes: 20 * 1024 ** 3,
+  }),
+  release('Legacy.Unknown.Pack.mkv', { packSizeBytes: 30 * 1024 ** 3 }),
+];
+const readinessRows = [
+  { text: '1080p 2.0 GB Ready.1080p.mkv Ready to play Play', ready: true },
+  { text: 'Preparing.Known.mkv Download needed', ready: false },
+  { text: 'Preparing.Unknown.mkv Availability unknown', ready: false },
+  { text: 'Unavailable.NoSeeders.mkv No seeders', ready: false },
+  { text: '4K HDR Unknown.mkv Availability unknown', ready: false },
+  { text: 'AAC Legacy.Ready.mkv Audio: en Ready to play Play', ready: true },
+  { text: '1.0 GB· from a 20.0 GB pack Legacy.Download.mkv Download needed', ready: false },
+  { text: '30.0 GB pack Legacy.Unknown.Pack.mkv Availability unknown', ready: false },
+];
+for (const [name, order] of [
+  ['a ready first release', [0, 1, 2, 3, 4, 5, 6, 7]],
+  ['a release needing a download first', [1, 0, 2, 3, 4, 5, 6, 7]],
+])
+  test(`the source list renders every readiness, with and without denSource, behind ${name}`, async () => {
+    const browser = await chromium.launch({
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await setup(page);
+      await page.route('**/scout/config/stream/movie/**', (route) =>
+        route.fulfill({
+          json: {
+            streams: order.map((i) => readinessReleases[i]),
+            den: { v: 1, answerKind: 'live', coverage: { sources: [] } },
+          },
+        }),
+      );
+      await page.addInitScript(() => history.replaceState(null, '', '/movie/42'));
+      await page.goto(`${E2E_ORIGIN}/test/detail-parity.html`);
+      const active = page.locator('[data-active="true"]');
+      await active
+        .locator('header.hero')
+        .getByRole('button', { name: 'Sources', exact: true })
+        .click();
+      const rows = active.locator('.source-panel li');
+      await expect(rows).toHaveCount(order.length);
+      const rendered = await rows.evaluateAll((items) =>
+        items.map((li) => ({
+          text: li.innerText.replace(/\s+/g, ' ').trim(),
+          ready: li.querySelector('.status')?.classList.contains('ready') ?? false,
+        })),
+      );
+      expect(rendered).toEqual(order.map((i) => readinessRows[i]));
+      await expect(
+        active.getByText('This movie needs a download before it’s ready to play here.', {
+          exact: true,
+        }),
+      ).toHaveCount(order[0] === 1 ? 1 : 0);
+    } finally {
+      await browser.close();
+    }
+  });
+
 test('Check for sources again asks scout afresh, past the cached list, and says what it found', async () => {
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
