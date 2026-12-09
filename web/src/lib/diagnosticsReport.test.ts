@@ -370,7 +370,6 @@ describe('sendPlaybackRoute', () => {
       requestedSource: 'torbox',
       reason: 'direct',
       failure: 'source_unavailable',
-      cause: 'torbox_authentication_failed',
       subtitleConstraint: 'den_subtitles_disabled',
       replacement: false,
     };

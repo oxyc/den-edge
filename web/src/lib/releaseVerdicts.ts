@@ -96,23 +96,11 @@ export function nothingFits(failure: Failure): boolean {
 export function unchangedNotice(
   failure: Failure,
   ended?: string | null,
-  refused?: { code?: string; cause?: string; displayText?: string },
+  refused?: { code?: string; displayText?: string },
 ): string {
   const carriesOn = 'this carries on as it was.';
+  // Hearth's own localized reason, where it gave one: "couldn't use that request" read as a fault in the page.
   if (refused?.displayText) return `${refused.displayText} ${carriesOn}`;
-  // Hearth's own reason for refusing a direct stream, where it gave one: "couldn't use that request" read as a fault
-  // in the page, when what refused was the source service, or the receiver it was meant for. Hearth's cause codes
-  // still name the provider (`torbox_*`); the copy names only the role.
-  switch (refused?.cause) {
-    case 'torbox_receiver_unsupported':
-      return `The receiver can’t play this release as your source service streams it, so ${carriesOn}`;
-    case 'torbox_dolby_vision_unsupported':
-      return `Your source service can’t stream this Dolby Vision release correctly, so ${carriesOn}`;
-    case 'torbox_item_not_found':
-      return `Your source service no longer has this release, so ${carriesOn}`;
-  }
-  if (refused?.cause?.startsWith('torbox_'))
-    return `Your source service couldn’t prepare that change, so ${carriesOn}`;
   if (refused?.code === 'direct_unavailable')
     return `This Hearth has no source service to play that from directly, so ${carriesOn}`;
   switch (failure) {
