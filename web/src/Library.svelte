@@ -91,6 +91,7 @@
   import { setToastContext } from './lib/toast';
   import { sharedInstallOf } from './lib/grants';
   import type { PlaybackReceiptPreparation } from './lib/playbackReceiptSupport';
+  import type { PlaybackDelivery } from './lib/playbackDelivery';
   import { installsOf } from './lib/scout';
   import {
     billboardScope,
@@ -2440,7 +2441,7 @@
   });
 
   /** The source menu is part of playback, but its explicit choice is a profile preference like audio language. */
-  function rememberPlaybackSource(source: 'torbox' | 'den-remux'): void {
+  function rememberPlaybackSource(source: PlaybackDelivery): void {
     const patch = { preferredPlaybackSource: source } as const;
     const saving = session.preferences?.patch(patch) ?? model?.patchPreferences(patch);
     if (saving)

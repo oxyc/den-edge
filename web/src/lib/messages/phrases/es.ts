@@ -64,9 +64,9 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Add Den Scout in': 'Añadir Den Scout en',
   'Add manually': 'Agregar manualmente',
   'Add plugin': 'Agregar complemento',
-  'Add your TorBox': 'Añade tu TorBox',
-  'Playback uses the shared TorBox. Add your own for faster, direct streaming.':
-    'La reproducción usa el TorBox compartido. Añade el tuyo para una transmisión directa y más rápida.',
+  'Add your source service': 'Añade tu servicio de fuentes',
+  'Playback uses the shared source service. Add your own for faster, direct streaming.':
+    'La reproducción usa el servicio de fuentes compartido. Añade el tuyo para una transmisión directa y más rápida.',
   'Add-ons can see what you browse and choose what plays. An Apple TV may ask you to approve a new one.':
     'Los complementos pueden ver lo que navegas y elegir lo que se reproduce. Un Apple TV puede pedirle que apruebe uno nuevo.',
   'Addon catalogs': 'Catálogos de complementos',
@@ -145,8 +145,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Audio track': 'Pista de audio',
   'Audio Track': 'Pista de audio',
   Audio: 'Audio',
-  'TorBox plays its first audio track. Den Remux lists them all.':
-    'TorBox reproduce su primera pista de audio. Den Remux las muestra todas.',
+  'The direct stream plays its first audio track. Den Remux lists them all.':
+    'La transmisión directa reproduce su primera pista de audio. Den Remux las muestra todas.',
   'Audio & subtitles': 'Audio y subtítulos',
   AirPlay: 'AirPlay',
   'Audio:': 'Audio:',
@@ -491,8 +491,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Obtuve una nueva clave, por lo que este dispositivo debe vincularse nuevamente.',
   Gross: 'bruto',
   'Guest’s name': 'Nombre del invitado',
-  'Guests never see your addons, keys or watchlist. They can fall back to your debrid account through your home connection, where your Hearth can convert video for their browser. Share with people you trust. Revoking ends their access, playing included.':
-    'Los invitados nunca ven sus complementos, claves o lista de seguimiento. Pueden recurrir a su cuenta debrid a través de la conexión de su hogar, donde su Hearth puede convertir videos para su navegador. Compártelo con personas de tu confianza. La revocación finaliza su acceso, incluido el juego.',
+  'Guests never see your addons, keys or watchlist. They can fall back to your source service account through your home connection, where your Hearth can convert video for their browser. Share with people you trust. Revoking ends their access, playing included.':
+    'Los invitados nunca ven sus complementos, claves o lista de seguimiento. Pueden recurrir a su cuenta del servicio de fuentes a través de la conexión de su hogar, donde su Hearth puede convertir videos para su navegador. Compártelo con personas de tu confianza. La revocación finaliza su acceso, incluido el juego.',
   'has an Owner PIN. Enter it to bring your history and Kid profiles here into':
     'tiene un PIN de propietario. Ingrese para traer su historial y perfiles de niños aquí',
   Head: 'cabeza',
@@ -1143,8 +1143,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Estos cambian la forma en que un Apple TV dibuja y reproduce, por lo que cada televisor mantiene el suyo: Configuración › Avanzada en el televisor.',
   'They stop being able to browse or play right away, and anything they’re watching ends.':
     'Dejan de poder navegar o jugar de inmediato y todo lo que están viendo termina.',
-  'They stop being able to browse or play right away, and anything they’re watching ends. Their own TorBox settings on this access are deleted too.':
-    'Dejan de poder navegar o reproducir de inmediato y todo lo que están viendo termina. Sus propios ajustes de TorBox en este acceso también se eliminan.',
+  'They stop being able to browse or play right away, and anything they’re watching ends. Their own source service settings on this access are deleted too.':
+    'Dejan de poder navegar o reproducir de inmediato y todo lo que están viendo termina. Sus propios ajustes del servicio de fuentes en este acceso también se eliminan.',
   This: 'esto',
   'This browser': 'este navegador',
   'This browser already had a library of its own, so it keeps that one.':
@@ -1215,7 +1215,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Try another release': 'Prueba con otra versión',
   'Try Den Remux': 'Pruebe Den Remux',
   'Try describing it': 'Intenta describirlo',
-  'Try TorBox without Den subtitles': 'Pruebe TorBox sin subtítulos Den',
+  'Try your source directly, without Den subtitles':
+    'Pruebe su fuente directamente, sin subtítulos Den',
   'Trying again…': 'Intentando de nuevo…',
   Turkish: 'turco',
   'Turkish Drama': 'drama turco',
@@ -1236,7 +1237,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Use the home player for compatible audio and subtitles':
     'Utilice el reproductor doméstico para audio y subtítulos compatibles',
   'Use the new key': 'Usa la nueva clave',
-  'Uses their own TorBox settings': 'Usa sus propios ajustes de TorBox',
+  'Uses their own source service settings': 'Usa sus propios ajustes del servicio de fuentes',
   'Using shared settings': 'Usando configuraciones compartidas',
   'Using your settings': 'Usando tu configuración',
   v: 'v',
@@ -1346,11 +1347,13 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Brazilian: 'Brasileñas',
   Mexican: 'Mexicanas',
   'Choose playback source': 'Elegir fuente de reproducción',
-  'Playing directly from TorBox': 'Reproduciendo directamente desde TorBox',
-  'Playing directly from TorBox. Den subtitles were not requested; embedded TorBox subtitles remain available.':
-    'Reproduciendo directamente desde TorBox. No se solicitaron subtítulos de Den; los subtítulos integrados de TorBox siguen disponibles.',
-  'Playing directly from TorBox. Den subtitles were not requested, and this release has no embedded TorBox subtitles.':
-    'Reproduciendo directamente desde TorBox. No se solicitaron subtítulos de Den y este archivo no tiene subtítulos integrados de TorBox.',
+  'your source': 'tu fuente',
+  Direct: 'Directo',
+  'Playing directly from your source': 'Reproduciendo directamente desde tu fuente',
+  'Playing directly from your source. Den subtitles were not requested; the release’s embedded subtitles remain available.':
+    'Reproduciendo directamente desde tu fuente. No se solicitaron subtítulos de Den; los subtítulos integrados del archivo siguen disponibles.',
+  'Playing directly from your source. Den subtitles were not requested, and this release has no embedded subtitles.':
+    'Reproduciendo directamente desde tu fuente. No se solicitaron subtítulos de Den y este archivo no tiene subtítulos integrados.',
   'Playing through Den Remux': 'Reproduciendo mediante Den Remux',
   'Playback has no active source. Try either path explicitly.':
     'La reproducción no tiene una fuente activa. Prueba una de las dos rutas.',
@@ -1365,7 +1368,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Straight from the source, no conversion': 'Directamente desde la fuente, sin conversión',
   'Play the release directly, without Den subtitles':
     'Reproducir el archivo directamente, sin subtítulos de Den',
-  'This Hearth has no TorBox to play from': 'Este Hearth no tiene TorBox desde donde reproducir',
+  'This Hearth has no source service to play from directly':
+    'Este Hearth no tiene un servicio de fuentes desde donde reproducir directamente',
   'Your Watchlist': 'Tu lista',
   'Trending Movies This Week': 'Películas populares esta semana',
   'Trending Series This Week': 'Series populares esta semana',
@@ -1467,9 +1471,11 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Queued: 'En cola',
   'Service unavailable': 'Servicio no disponible',
   'Release unavailable': 'Versión no disponible',
-  'TorBox did not start—refreshing…': 'TorBox no se inició; actualizando…',
-  'TorBox stopped—refreshing…': 'TorBox se detuvo; actualizando…',
-  'Trying TorBox without Den subtitles…': 'Probando TorBox sin subtítulos Den…',
+  'The direct stream did not start—refreshing…':
+    'La transmisión directa no se inició; actualizando…',
+  'The direct stream stopped—refreshing…': 'La transmisión directa se detuvo; actualizando…',
+  'Trying your source directly, without Den subtitles…':
+    'Probando tu fuente directamente, sin subtítulos Den…',
   'Trying Den Remux…': 'Probando Den Remux…',
   Follow: 'Seguir',
   Unfollow: 'Dejar de seguir',

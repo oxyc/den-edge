@@ -455,16 +455,16 @@ for (const ownSettings of [true, false]) {
   }) => {
     await open(page, ownSettings ? { ownSettings } : {});
     const row = page.locator('li.guest-line');
-    const deleted = 'Their own TorBox settings on this access are deleted too.';
+    const deleted = 'Their own source service settings on this access are deleted too.';
     await page.getByRole('button', { name: 'More actions for Alex' }).click();
     await page.getByRole('menuitem', { name: 'Revoke access…' }).click();
     const question = page.getByRole('group', { name: 'Revoke Alex’s access?' });
     await expect(question).toContainText('anything they’re watching ends.');
     if (ownSettings) {
-      await expect(row).toContainText('Uses their own TorBox settings');
+      await expect(row).toContainText('Uses their own source service settings');
       await expect(question).toContainText(deleted);
     } else {
-      await expect(row).not.toContainText('own TorBox settings');
+      await expect(row).not.toContainText('own source service settings');
       await expect(question).not.toContainText(deleted);
     }
   });

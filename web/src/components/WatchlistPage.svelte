@@ -505,7 +505,7 @@
 
 <div class="title">
   <h1 bind:this={pageHeading} tabindex="-1">{i18n.phrase('Watchlist')}</h1>
-  <!-- The library's other list: what the debrid is fetching for it, from any device. -->
+  <!-- The library's other list: what the source service is preparing for it, from any device. -->
   <a class="aside" href="/downloads">{i18n.phrase('Downloads')} ›</a>
 </div>
 {#if failedAction}

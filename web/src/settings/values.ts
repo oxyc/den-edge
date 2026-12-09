@@ -7,6 +7,7 @@ import { parseServicePicks, type ServicePick } from '../lib/prefs';
 import type { ConfigValue, SettingsRow } from '../lib/wire';
 import { readSubtitlePreference, writeSubtitlePreference } from '../lib/subtitlePreference';
 import type { SubtitlePreference } from '../lib/subtitlePreference';
+import { playbackDeliveryOf, type PlaybackDelivery } from '../lib/playbackDelivery';
 import {
   readInterfaceLanguage,
   writeInterfaceLanguage,
@@ -47,7 +48,7 @@ export interface SyncedPrefs {
   autoSkipSegments: boolean;
   autoplayTrailers: boolean;
   playbackSourcePolicy: 'best' | 'remember';
-  preferredPlaybackSource?: 'torbox' | 'den-remux';
+  preferredPlaybackSource?: PlaybackDelivery;
   ratingSources: string[];
   /** Empty shows every confirmed warning. */
   shownWarnings: string[];
@@ -119,8 +120,7 @@ export function readSyncedPrefs(row: SettingsRow | undefined): SyncedPrefs {
     autoSkipSegments: bool('den.autoSkipSegments') ?? false,
     autoplayTrailers: bool('den.autoplayTrailers') ?? true,
     playbackSourcePolicy: sourcePolicy === 'best' ? 'best' : 'remember',
-    preferredPlaybackSource:
-      preferredSource === 'torbox' || preferredSource === 'den-remux' ? preferredSource : undefined,
+    preferredPlaybackSource: playbackDeliveryOf(preferredSource),
     // Unset is every source; an explicit empty list is every source turned off.
     ratingSources: sources ?? RATING_SOURCES.map((s) => s.id),
     shownWarnings: strings('den.shownWarningCategories') ?? [],
@@ -409,7 +409,7 @@ export const change = {
   playbackSourcePolicy: (policy: 'best' | 'remember'): PrefChanges => ({
     'den.playbackSourcePolicy': { string: policy },
   }),
-  preferredPlaybackSource: (source: 'torbox' | 'den-remux' | undefined): PrefChanges => ({
+  preferredPlaybackSource: (source: PlaybackDelivery | undefined): PrefChanges => ({
     'den.preferredPlaybackSource': source ? { string: source } : null,
   }),
   ratingSources: (ids: Iterable<string>): PrefChanges => ({

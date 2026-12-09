@@ -1,5 +1,6 @@
 import { RATING_SOURCES, WARNING_GROUPS } from '../settings/catalogs';
 import type { ConfigValue, SettingsRow } from './wire';
+import { playbackDeliveryOf } from './playbackDelivery';
 
 export const PROFILE_LANGUAGE_LIMIT = 64;
 export const PROFILE_GENRE_LIMIT = 128;
@@ -57,7 +58,8 @@ export function acceptsProfilePreference(key: string, value: ConfigValue | null)
     case 'den.playbackSourcePolicy':
       return 'string' in value && (value.string === 'best' || value.string === 'remember');
     case 'den.preferredPlaybackSource':
-      return 'string' in value && (value.string === 'torbox' || value.string === 'den-remux');
+      // Values stored under the old names stay accepted so `playbackDeliveryOf` can read them.
+      return 'string' in value && playbackDeliveryOf(value.string) !== undefined;
     case 'den.shownSubtitleLanguages':
     case 'den.excludedLanguages':
       return (

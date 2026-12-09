@@ -52,7 +52,7 @@ export const PARAMETER_FALLBACKS = {
   'player.subtitles': 'Subtitles: {subtitles}',
   'player.subtitleLoadFailed': 'Couldn’t load {subtitle} subtitles. Current subtitles unchanged.',
   'player.subtitleNeedsRemux':
-    '{subtitle} subtitles need Den Remux on this player. TorBox keeps playing until you switch.',
+    '{subtitle} subtitles need Den Remux on this player. The direct stream keeps playing until you switch.',
   'player.subtitleOffsetCompact': '{sign}{offset}s',
   'player.subtitleOffsetSpoken': '{sign}{offset} seconds',
   'player.adjustSubtitleTiming': 'Adjust subtitle timing ({offset})',
