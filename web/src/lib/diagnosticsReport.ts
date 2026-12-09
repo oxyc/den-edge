@@ -568,7 +568,6 @@ export interface PlaybackRouteReport {
   stage?: 'startup' | 'mid_playback';
   attempt?: 'initial' | 'refreshed';
   failure?: PlaybackRouteFailure;
-  cause?: PlaybackRouteCause;
   subtitleConstraint?: PlaybackSubtitleConstraint;
   replacement?: boolean;
   embeddedSubtitles?: 'none' | 'available';
