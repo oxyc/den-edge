@@ -116,6 +116,9 @@ survive reboots, though a major firmware update can occasionally require reinsta
 
 ## Routes
 
+[docs/routes.md](docs/routes.md) indexes every route by family, with the host names that answer it, its
+credential and its den-spec contract. To run den-edge yourself, see [docs/self-hosting.md](docs/self-hosting.md).
+
 | Route | What it does |
 |---|---|
 | `GET /health` | `{"status":"ok"}`; always 200. `{"status":"degraded","reason":"public_listener_unavailable"}` with `X-Den-Degraded: public_listener_unavailable` while `PUBLIC_MEDIA_SOCKET` is set and the helper did not answer the last request made of it |
