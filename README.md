@@ -1,5 +1,22 @@
 # den-edge
 
+Den is a film and series app for Apple TV, iPhone, iPad, the browser and smart TVs. It is a client for your own
+Stremio-compatible sources: Den ships no content and no sources, and plays only from the addons you configure.
+**den-edge is Den Web and the household relay**: the Svelte app for browsers and LG, Samsung and Android TVs, and
+the Rust server that pairs devices and keeps a household's library, which the devices encrypt before it arrives.
+
+| Repository | What it is |
+|---|---|
+| **den-edge** (this one) | Den Web (browser and smart-TV app) and the relay that syncs a household's encrypted library |
+| [den-hearth](https://github.com/oxyc/den-hearth) | the self-hosted media node: streams from your addons, trailers, subtitles, remux |
+| [den-atlas](https://github.com/oxyc/den-atlas) | the dataset addon: search, browse rows and "more like this" |
+| [den-dataset](https://github.com/oxyc/den-dataset) | builds the discovery dataset den-atlas serves |
+| [den-core](https://github.com/oxyc/den-core) | the shared library and sync rules, in Rust, for the Apple apps and Den Web |
+| [den-spec](https://github.com/oxyc/den-spec) | the wire formats and test vectors the others are held to |
+| [den-mcp](https://github.com/oxyc/den-mcp) | the MCP server that lets an assistant search Den and, with consent, queue library changes |
+
+To work on it, see [CONTRIBUTING.md](CONTRIBUTING.md); to report a vulnerability, [SECURITY.md](SECURITY.md).
+
 ## Contributor quickstart
 
 On macOS or Linux (Windows is unsupported; use WSL), install Node 24+, npm and Git, then run:
@@ -102,7 +119,7 @@ survive reboots, though a major firmware update can occasionally require reinsta
 |---|---|
 | `GET /health` | `{"status":"ok"}`; always 200. `{"status":"degraded","reason":"public_listener_unavailable"}` with `X-Den-Degraded: public_listener_unavailable` while `PUBLIC_MEDIA_SOCKET` is set and the helper did not answer the last request made of it |
 | `GET /version` | `{"version"}` |
-| `GET /config` | the TV's kill-switch and update gate. Addresses live in `/routes` alone (den #16) |
+| `GET /config` | the TV's kill-switch and update gate. Addresses live in `/routes` alone |
 | `GET /capabilities/profiles` | `{"enabled":true,"preview":true}` on a web host named in `PROFILES_PREVIEW_HOSTS`, `{"enabled":true}` on one named only in `PROFILES_HOSTS`, otherwise `404`. Always `no-store`; preview wins if a host is accidentally in both lists |
 | `GET /routes` | every address for each service, in order — LAN, tailnet, public (`ROUTES`, [den-spec routes-v1](https://github.com/oxyc/den-spec/blob/main/wire/routes-v1.md)) — the whole table on every name, since a client away from home still matches its LAN install URLs against it |
 | `GET /metrics` | Prometheus text, behind `METRICS_TOKEN` (404 without it) |
