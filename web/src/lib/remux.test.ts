@@ -704,9 +704,9 @@ describe('findRemux', () => {
 
   it('uses the same-origin Remux proxy first on a Tailscale HTTPS development face', async () => {
     vi.stubGlobal('location', {
-      href: 'https://oskars-macbook-pro.tailce93d3.ts.net:8443/',
-      origin: 'https://oskars-macbook-pro.tailce93d3.ts.net:8443',
-      hostname: 'oskars-macbook-pro.tailce93d3.ts.net',
+      href: 'https://laptop.tail0000.ts.net:8443/',
+      origin: 'https://laptop.tail0000.ts.net:8443',
+      hostname: 'laptop.tail0000.ts.net',
       protocol: 'https:',
     });
     const asked: string[] = [];
