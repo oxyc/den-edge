@@ -2159,7 +2159,10 @@ pub mod tests {
         // doesthedogdie and OMDb are deliberately NOT here: `/warnings/` and `/ratings/` answer for them on this
         // origin, which `'self'` already covers.
         assert!(
-            csp.contains("connect-src 'self' https://api.themoviedb.org https://box.example:8443;"),
+            csp.contains(
+                "connect-src 'self' https://api.themoviedb.org https://1.1.1.1 https://api.ipify.org \
+                 https://api.simkl.com https://box.example:8443;"
+            ),
             "{csp}"
         );
         assert!(csp.contains("frame-src https://www.youtube-nocookie.com;"), "{csp}");

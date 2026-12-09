@@ -79,10 +79,9 @@ pub fn parse_csp_media_origins(value: &str) -> Vec<String> {
 /// names the policy refused every one of them, which a page reports only as a media load that failed.
 ///
 /// `CSP_MEDIA_ORIGINS` (see [`parse_csp_media_origins`]) adds the origins the routes table cannot name, to both
-/// `media-src` and `connect-src`; it is empty unless the deployment sets it. Examples are a wildcard for a
-/// tailnet (`https://*.ts.net:8443`), a media CDN zone the page streams HLS from, a rotating direct-media zone
-/// bound to its listener port, a service that answers a page with its own IPv4 address
-/// (`web/src/lib/ipv4.ts`), or a tracker the page signs in to and delivers to from the browser.
+/// `media-src` and `connect-src`; it is empty unless the deployment sets it. It holds what belongs to a
+/// deployment or a provider, not to the app: a wildcard for a tailnet (`https://*.ts.net:8443`), a media CDN zone
+/// the page streams HLS from, a rotating direct-media zone bound to its listener port.
 ///
 /// A tailnet wildcard is the case that needs the variable most. On the public name the table deliberately
 /// withholds den-remux — a stranger is told nothing about a household's tailnet — so the page falls back to the
@@ -99,12 +98,14 @@ pub fn parse_csp_media_origins(value: &str) -> Vec<String> {
 /// can, because a native request is not CORS-checked. So `/warnings/` proxies them here (`warnings.rs`) and
 /// the page asks this origin, which `'self'` already covers.
 ///
-/// The page asks an IPv4 echo service for its own IPv4 address (`web/src/lib/ipv4.ts`), which a page seen over
-/// IPv6 reports when it starts a public remux session, so the media listener can open for that one address
-/// rather than wide; and it signs in to and delivers watched work to a tracker straight from the browser
-/// (`web/src/settings/simkl.ts`, `web/src/lib/simklDelivery.ts`). Both need their hosts in `connect-src`, which
-/// is why a deployment lists them in `CSP_MEDIA_ORIGINS`: without them the browser refuses every call before it
-/// leaves the page.
+/// `1.1.1.1` and `api.ipify.org` answer a page with its own IPv4 address (`web/src/lib/ipv4.ts`), which a page
+/// seen over IPv6 reports when it starts a public remux session, so the media listener can open for that one
+/// address rather than wide. Both are reachable over IPv4 only, and both send `Access-Control-Allow-Origin: *`.
+///
+/// `api.simkl.com` is the page's own Simkl connection: signing in (`web/src/settings/simkl.ts`) and delivering
+/// watched work (`web/src/lib/simklDelivery.ts`), each with the household's own token. Simkl answers the
+/// preflight and sends `Access-Control-Allow-Origin: *`. Without it every Simkl call from the page was refused
+/// before it left the browser.
 ///
 /// metahub needs BOTH of its hosts named. A chart's art is asked for at `images.metahub.space`, which answers
 /// with a redirect to `live.metahub.space` — and a policy is checked against what a redirect arrives at, not
@@ -125,7 +126,8 @@ fn csp(media: &[String], cast_origin: Option<&str>) -> String {
          img-src 'self' data: https://image.tmdb.org https://images.metahub.space \
          https://live.metahub.space; \
          media-src 'self' blob: data: https: https://*.googlevideo.com https://video-ssl.itunes.apple.com{media}; \
-         connect-src 'self' https://api.themoviedb.org{media}; \
+         connect-src 'self' https://api.themoviedb.org https://1.1.1.1 https://api.ipify.org \
+         https://api.simkl.com{media}; \
          frame-src https://www.youtube-nocookie.com{cast}; \
          object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
@@ -874,13 +876,22 @@ mod tests {
         assert!(!policy.contains("*.ts.net "), "the port is part of it: {policy}");
     }
 
-    /// No provider or deployment host is compiled in: with nothing configured, the policy names only the
-    /// metadata, artwork and embed hosts the app itself is built around.
+    /// No provider CDN or deployment host is compiled in: with nothing configured, the policy names only the
+    /// hosts the app's own features call (metadata, artwork, embeds, the IPv4 check and the Simkl tracker).
     #[test]
     fn the_default_policy_names_no_media_provider_or_deployment_host() {
         let policy = super::csp(&[], None);
-        for host in ["ts.net", "tb-cdn", "481920", "ipify", "simkl", "1.1.1.1", "torbox"] {
+        for host in ["ts.net", "tb-cdn", "481920", "torbox"] {
             assert!(!policy.contains(host), "{host} must come from CSP_MEDIA_ORIGINS: {policy}");
+        }
+        let connect = policy.split("connect-src").nth(1).unwrap().split(';').next().unwrap().to_owned();
+        let media = policy.split("media-src").nth(1).unwrap().split(';').next().unwrap().to_owned();
+        for origin in ["https://1.1.1.1", "https://api.ipify.org", "https://api.simkl.com"] {
+            assert!(
+                connect.split_whitespace().any(|s| s == origin),
+                "{origin} is called by the page: {policy}"
+            );
+            assert!(!media.contains(origin), "{origin} is never loaded as media: {policy}");
         }
         assert!(!policy.contains("  "), "an empty list leaves no stray space: {policy}");
         assert!(!policy.contains(" ;"), "{policy}");
