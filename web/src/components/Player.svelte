@@ -1847,6 +1847,9 @@
             readiness: binding.readiness,
           },
           interfaceLocale: interfaceLocale(interfaceLanguage),
+          ...(audio.length ? { audio } : {}),
+          subtitleLanguages: compatibleSubtitles ? subtitleLanguages : [],
+          ...(title.originalLanguage ? { originalLanguage: title.originalLanguage } : {}),
           player: request.player,
           ...(request.noHint ? { noHint: true } : {}),
           ...(request.wideListener ? { wideListener: true } : {}),
@@ -2706,7 +2709,28 @@
     };
     let nativeExpiryProbe: AbortController | undefined;
     const probeNativeExpiry = async () => {
-      if (nativeExpiryProbe || current.neutral || current.publicBase) return;
+      if (nativeExpiryProbe) return;
+      if (current.neutral) {
+        const probe = new AbortController();
+        nativeExpiryProbe = probe;
+        const status = await current.neutral.heartbeat?.(probe.signal);
+        if (
+          nativeExpiryProbe !== probe ||
+          session !== current ||
+          failure ||
+          !stalling ||
+          document.visibilityState === 'hidden'
+        )
+          return;
+        if (status === 'expired') {
+          if (!(await renewNeutral(current)) && session === current)
+            lose(element.currentTime || lastPosition || 0);
+        } else {
+          nativeExpiryProbe = undefined;
+        }
+        return;
+      }
+      if (current.publicBase) return;
       const probe = new AbortController();
       nativeExpiryProbe = probe;
       const answer = await segmentAnswer(current, stalledAt(), (input, init) => {
@@ -2740,10 +2764,10 @@
       updateStallProgress();
       clearInterval(stallTimer);
       stallTimer = setInterval(updateStallProgress, 500);
-      if (__DEN_TV__ && playsNatively) void probeNativeExpiry();
+      if ((__DEN_TV__ || current.neutral) && playsNatively) void probeNativeExpiry();
     };
     const onStallResume = () => {
-      if (__DEN_TV__) {
+      if (__DEN_TV__ || current.neutral) {
         nativeExpiryProbe?.abort();
         nativeExpiryProbe = undefined;
       }
@@ -4642,9 +4666,15 @@
       true,
     );
     if (session) {
-      sendHeartbeat(session);
+      const current = session;
+      const ping = () =>
+        session === current &&
+        sendHeartbeat(current, undefined, () => {
+          if (session === current) void renewNeutral(current);
+        });
+      ping();
       clearInterval(heartbeat);
-      heartbeat = setInterval(() => session && sendHeartbeat(session), HEARTBEAT_MS);
+      heartbeat = setInterval(ping, HEARTBEAT_MS);
     }
   }
 

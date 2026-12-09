@@ -1792,6 +1792,40 @@ describe('sendHeartbeat', () => {
     );
     expect(calls).toEqual([]);
   });
+
+  it('calls the neutral session heartbeat control and invokes onExpired on expiry', async () => {
+    const calls: string[] = [];
+    const heartbeat = vi.fn(async () => 'expired' as const);
+    const onExpired = vi.fn();
+    sendHeartbeat(
+      {
+        ...session,
+        playlist: 'https://video.example/media.m3u8',
+        neutral: {
+          sessionId: 'session_opaque',
+          continuityId: 'continuity_opaque',
+          allowedActions: ['close', 'renew'],
+          audioHandles: [],
+          subtitleHandles: [],
+          selectedAudio: 'automatic',
+          selectedSubtitle: 'off',
+          close: () => {},
+          selectTracks: async () => null,
+          renew: async () => null,
+          heartbeat,
+        },
+      },
+      async (input) => {
+        calls.push(String(input));
+        return new Response(null, { status: 204 });
+      },
+      onExpired,
+    );
+    await Promise.resolve();
+    expect(calls).toEqual([]);
+    expect(heartbeat).toHaveBeenCalledOnce();
+    expect(onExpired).toHaveBeenCalledOnce();
+  });
 });
 
 describe('describeRelease', () => {
