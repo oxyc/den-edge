@@ -174,9 +174,9 @@ async function routes(page, metadata) {
       json: {
         streams: [
           {
-            title: 'Springfloden.S01E01.1080p.WEB.mkv',
-            url: `${E2E_ORIGIN}/scout/fixture-install/play/springfloden`,
-            behaviorHints: { filename: 'Springfloden.S01E01.1080p.WEB.mkv' },
+            title: 'Show.S01E01.1080p.WEB.mkv',
+            url: `${E2E_ORIGIN}/scout/fixture-install/play/show-s01e01`,
+            behaviorHints: { filename: 'Show.S01E01.1080p.WEB.mkv' },
             attributes: { resolution: '1080p', cached: true, seeders: 5 },
           },
         ],

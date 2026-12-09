@@ -170,7 +170,7 @@ function switchOn(name: string, param: string, search: string, storage: SwitchSt
 
 /**
  * Whether a browser with a library asks atlas to rank its billboard against its recent library (`POST /recommend`):
- * on by default, `?billboard-post=0` turns it off (kept as `den.billboard.member-post`). Judged on den#161: it put
+ * on by default, `?billboard-post=0` turns it off (kept as `den.billboard.member-post`). It put
  * more of what the household went on to add in its top 10 than the shared order, and none of its dislikes near the top.
  */
 export const memberPostOn = (
@@ -231,7 +231,7 @@ const MAX_OWNED = 10_000;
 /**
  * How far back the library speaks for taste: the last 180 days. Ranked against the whole history, a household's
  * years-old titles (and a second viewer's) outweighed what it watches now, and the billboard did no better than the
- * shared order (den#161). A library with nothing that recent is sent whole.
+ * shared order. A library with nothing that recent is sent whole.
  */
 const TASTE_WINDOW_MS = 180 * 86_400_000;
 

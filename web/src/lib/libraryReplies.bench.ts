@@ -17,7 +17,7 @@ import {
 import { WorkerLibraryServiceTransport } from './libraryServiceWorkerTransport';
 import { legacyProfileSession } from './profileSession.svelte';
 
-// A Home load the size of d.oxy.fi's (0.264.42): 744 series needing shapes and ~760 titles named in 64-title
+// A Home load the size of den.example's (0.264.42): 744 series needing shapes and ~760 titles named in 64-title
 // batches. Each answered batch records its shapes, so the Worker republishes Continue (one fewer batch of
 // `needsShapes`) and every open presence row. The row count is chosen to give ~250 replies, as that trace did.
 const SERIES = 744;

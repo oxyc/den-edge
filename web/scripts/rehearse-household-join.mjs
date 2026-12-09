@@ -1,4 +1,4 @@
-// `npm run rehearse:join`: a browser's own household (den#295) joins another household through the real pairing
+// `npm run rehearse:join`: a browser's own household joins another household through the real pairing
 // relay, end to end. The real den-edge binary serves the built web app with `NEW_LIBRARIES=visitors`; real Den Web in
 // real Chromium makes each household the way a person does (a kept title, the first switch to Kid sets the Owner PIN)
 // and links to the other household with a code. The other side of the pairing is this script, hosting it with the

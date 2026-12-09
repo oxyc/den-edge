@@ -87,7 +87,7 @@ if (process.argv.includes('--capture')) {
   // The atomic profile-preference boundary and explicit three-state subtitle contract add 2.8 KiB to the complete
   // graph versus their merged base. Allow three KiB for that reviewed validation/core bridge while retaining the
   // original baseline and the tighter, independently measured initial-graph ceiling.
-  // Performance parity with tvOS (den#443) adds 1.4 KiB to the complete graph versus main (0.8 KiB of it initial):
+  // Performance parity with tvOS adds 1.4 KiB to the complete graph versus main (0.8 KiB of it initial):
   // search answers streamed to the page with a repeat-search cache, a held idle library read that stays off the write
   // lane and pauses under the player, the TV's focus-dwell warm, per-title standings, and the per-screen stalls report.
   // Allow two KiB for that reviewed work; the initial ceiling and the TV-only scan are unchanged.
@@ -112,7 +112,7 @@ if (process.argv.includes('--capture')) {
   // moving all Spanish/Swedish copy into the existing lazy catalogs, the app graph is 1.0 KiB over its prior ceiling
   // while English startup remains 6.2 KiB below baseline. Allow two KiB including gzip variance; the independent
   // English-initial and opt-in-catalog ceilings remain unchanged.
-  // Episode release dates from atlas (den#566) add the airing client and cache to the content worker, and to the
+  // Episode release dates from atlas add the airing client and cache to the content worker, and to the
   // page the one-date overlay, the new-episode search and its billboard slide, the Continue Watching badge and the
   // two Home rows. Measured 4.1 KiB over main's complete graph (3.2 KiB of it in the initial graph, which stays
   // 2.7 KiB below baseline). Allow five KiB including gzip variance; the initial and catalog ceilings are unchanged.
@@ -127,7 +127,7 @@ if (process.argv.includes('--capture')) {
   // preparation cache was moved into the existing lazy assistant chunk, saving 26 startup bytes; the remaining
   // route, generation and cancellation fences must be present before discovery or a request begins. Allow the next
   // 128-byte boundary, retaining 154 bytes on the measured build.
-  // An unreachable atlas as an answer (den#724: a visitor or a profile never opened here, while the home server is
+  // An unreachable atlas as an answer (a visitor or a profile never opened here, while the home server is
   // down) adds 176 gzip bytes to startup on matched main/head builds (202,447 -> 202,623): the discovery state, its
   // retry and the Library hook that runs it when den-edge answers again, which belong with discovery itself. The
   // message and Retry are a lazy component. Allow the next 128-byte boundary, retaining 45 bytes.
@@ -231,10 +231,10 @@ if (process.argv.includes('--capture')) {
   // Allow the next 128-byte boundary.
   // #1169: the cinema-only notice, its question and Play anyway, in Spanish and Swedish, measure 53,447.
   // Allow the next 128-byte boundary.
-  // den#476: Play on TV's result toasts (waking, preparing, playing and each reason) in Spanish and Swedish measure
+  // Play on TV's result toasts (waking, preparing, playing and each reason) in Spanish and Swedish measure
   // 53,791. Allow the next 128-byte boundary.
-  // 2026-11-27 (den#477): Follow and the Updates list (buttons, empty and error notes, and the four event captions) in
-  // Swedish and Spanish measure 54,227 on top of den#476 (+436). Allow the next 128-byte boundary containing it.
+  // 2026-11-27: Follow and the Updates list (buttons, empty and error notes, and the four event captions) in
+  // Swedish and Spanish measure 54,227 on top of the Play on TV toasts (+436). Allow the next 128-byte boundary containing it.
   // 2026-12-07 (#1507): Opt-in addon activity sharing Settings copy (10 phrases in Spanish and Swedish) measures
   // 54,570 (+343). Allow the next 128-byte boundary plus one step for CI gzip variance.
   if (current.translationGzip > 54784) throw new Error('Lazy translation catalog budget exceeded');
@@ -310,7 +310,7 @@ if (process.argv.includes('--capture')) {
   // matched current-main/head builds. Its 2.29 KiB queue/transport chunk is fetched only after the first reportable
   // failure; the healthy path creates no queue, retry timer or online listener. Allow 3.25 KiB including gzip variance
   // while retaining the independent startup, translation, TV-isolation, body, rate and deduplication ceilings.
-  // Browsing while the home server is unreachable (den#724) adds 729 gzip bytes to the complete graph (80,250 ->
+  // Browsing while the home server is unreachable adds 729 gzip bytes to the complete graph (80,250 ->
   // 80,979) and 101 bytes to startup (4,706 -> 4,807) on matched main/head builds. Almost all of it is in the shared
   // library Worker: the first page of atlas's browse answers kept in IndexedDB and handed out only when atlas cannot
   // be reached, and the saved-copy notice, whose copy the Worker sends so the page carries none of it. It adds no
@@ -344,7 +344,7 @@ if (process.argv.includes('--capture')) {
   // fewer) on matched main/head builds; all of it is the lazy hls chunk, fetched only when the in-page player plays.
   // It fixes the 1.7.0 parameter-set truncation regression and alternate-audio, WebVTT, source-switch and aborted
   // fragment reload bugs the player hits. Allow the next 128-byte boundary past it, retaining 82.
-  // Outage gaps (den#724) add 989 gzip bytes to the complete non-translation graph (89,134 -> 90,123) on matched
+  // Outage gaps add 989 gzip bytes to the complete non-translation graph (89,134 -> 90,123) on matched
   // main/head builds, 176 of them at startup: the unreachable-atlas state and its Retry (a 0.5 KiB lazy component
   // shared by People and the service page), the Worker telling the page den-edge answered after a failure with nothing
   // kept, and a row's pages kept on the device to its fifth. No request, timer or listener is added while the server
@@ -536,7 +536,7 @@ if (process.argv.includes('--capture')) {
   // The Still watching gate (#1177: the unattended-advance count, its prompt and styles) measured 129,711 with the
   // rest of its batch (#1150, #1445) against 128,979, in the lazy Player chunk. Allow the smallest 128-byte boundary
   // containing it.
-  // den-core's new-episode rule (den#1470) measured 129,447 against matched main's 128,781 (+666, main at b9faa807):
+  // den-core's new-episode rule measured 129,447 against matched main's 128,781 (+666, main at b9faa807):
   // the content Worker's `new.episodes` request and answer validators and their protocol types, and the vendored
   // den-core's newer JS glue, less the TypeScript copy of the rule it replaces. The Worker codec must check what the
   // page sends, and the page and Worker share the protocol module. Startup measured +87. On main at fc28480e it
@@ -546,14 +546,14 @@ if (process.argv.includes('--capture')) {
   // #1169: the cinema-only notice and Play anyway in the lazy Detail and Player chunks, and the reason the eager
   // availability authority keeps so Play can ask before it starts, measured 131,246 with #991. Allow the next 128-byte
   // boundary.
-  // den#476: Play on TV's results (the sender's sealed-result reader and toast states in the routed library, and the
+  // Play on TV's results (the sender's sealed-result reader and toast states in the routed library, and the
   // LG/Samsung receiver's reports) measured 133,220 with #991 and #1169. Allow the next 128-byte boundary.
-  // Follows and the Updates list (den#477) measured 138,219 on main at 9ca7e30b (+4,999): the follows-v1 derivation (its
+  // Follows and the Updates list measured 138,219 on main at 9ca7e30b (+4,999): the follows-v1 derivation (its
   // episode window is den-core's `new_episodes` answer), the Updates store and page, the follow and mark commands with
   // their settings-view fields, and the bell. The page is its own lazy chunk. Allow the next 128-byte boundary
   // containing it.
   // A Kid's "Ask Owner" on a title its policy withholds (the lazy Detail's action, the routed library's request, and
-  // the coordinator's Kid branch of the existing approval write) measured 138,501 with den#477 (+282). The PIN dialog
+  // the coordinator's Kid branch of the existing approval write) measured 138,501 with the Follow and Updates list (+282). The PIN dialog
   // and writer are already in this graph; the write must stay with the coordinator that owns the session. Allow the
   // next 128-byte boundary.
   // Generic addon browsing and playback (#1506) measured 147,866 on main at db3e56a3 (+9,242 over the preceding

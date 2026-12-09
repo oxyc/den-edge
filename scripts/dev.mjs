@@ -184,6 +184,15 @@ if (args.has("--check")) {
   process.exit(0);
 }
 
+// The origin of a public Den stack the dev server proxies Atlas, Reel and Remux (and, in guest mode, Edge) to.
+const publicStack = process.env.DEN_PUBLIC_STACK;
+if (!publicStack || !/^https:\/\/[^/\s]+$/.test(publicStack)) {
+  console.error(
+    "Set DEN_PUBLIC_STACK to the bare https origin of the Den stack to develop against, e.g. DEN_PUBLIC_STACK=https://den.example",
+  );
+  process.exit(1);
+}
+
 const edgePort = process.env.DEN_DEV_EDGE_PORT ?? "18080";
 const webPort = process.env.DEN_DEV_WEB_PORT ?? "5173";
 const hearthPort = process.env.DEN_DEV_HEARTH_PORT ?? "8090";
@@ -401,7 +410,7 @@ console.log(
         `${webPort}/den/configure and install the addon it gives you.`
     : localEdge
       ? "Local mode: your own Edge library; Atlas comes from the public stack. Add --hearth for streams and playback."
-      : "Guest mode uses d.oxy.fi: redeem a guest invite to exercise centralized Atlas, Hearth, and authorized Remux with your own TorBox configuration.",
+      : `Guest mode uses ${publicStack}: redeem a guest invite to exercise centralized Atlas, Hearth, and authorized Remux with your own TorBox configuration.`,
 );
 start(
   "npm",

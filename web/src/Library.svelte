@@ -283,7 +283,7 @@
   });
   /**
    * The shelves under the top one (`topShelf`) mount a task after it. The flush that readied the shelves
-   * mounted the Continue Watching, Downloading and Watchlist cards together: one 81ms task at 4x CPU on d.oxy.fi,
+   * mounted the Continue Watching, Downloading and Watchlist cards together: one 81ms task at 4x CPU on den.example,
    * 41ms of it layout, which the top shelf, the one seen first, had to wait out before it painted.
    */
   let lowerShelvesReady = $state(model === null);
@@ -2752,7 +2752,7 @@
   /**
    * The lead the billboard last said had painted (`onready`). A key rather than a flag reset by an effect: with a
    * retained lead already painted, Billboard's `onready` ran in the same flush as the lead's arrival and before
-   * the reset (measured on d.oxy.fi: onready at 373ms, reset for the same key at 374ms), so readiness was cleared
+   * the reset (measured on den.example: onready at 373ms, reset for the same key at 374ms), so readiness was cleared
    * for good and Home never preloaded its next screens.
    */
   let heroReadyKey = $state<string | null>(null);

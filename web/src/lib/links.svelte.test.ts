@@ -39,7 +39,7 @@ it('offers Play on TV only for a real paired receiver', () => {
 /** A browser that joined another browser sent "Play on TV" to that browser's inbox, which no TV drains. */
 it('is not a TV when the link was made by joining a browser', () => {
   const host = '0123456789abcdef';
-  const viaBrowser = { inboxKey: 'a'.repeat(16), ...KEYS, name: 'Mac - Oskar', deviceId: host };
+  const viaBrowser = { inboxKey: 'a'.repeat(16), ...KEYS, name: 'Mac - Alex', deviceId: host };
   expect(linkedTv(viaBrowser, [{ id: host, kind: 'browser' }])).toBeUndefined();
   expect(linkedTv(viaBrowser, [{ id: 'fedcba9876543210', kind: 'tv' }])).toBeUndefined();
   expect(linkedTv(viaBrowser, undefined), 'device list not read yet').toBeUndefined();

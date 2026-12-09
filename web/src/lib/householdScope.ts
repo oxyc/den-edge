@@ -18,7 +18,7 @@ export function profileHouseholdWrite(row: {
 }
 
 /**
- * A browser's own library split for a household (den#295): the half of `row` its profile library takes, or null when
+ * A browser's own library split for a household: the half of `row` its profile library takes, or null when
  * all of it is the household's. Activity goes whole (titles and episodes in any form, tracker events, and every row
  * the household refuses), `set:prefs` and `set:keys` as their profile half (the profile preference keys; `simkl`).
  * `den.maturityCeiling` is in neither half: a profile's policy lives in the directory.

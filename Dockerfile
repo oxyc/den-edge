@@ -1,9 +1,11 @@
 # One image: den-edge, the browser app, the separately compiled webOS TV app, and the Cast page. All three builds
 # share one npm install, while their output graphs and runtime host names remain isolated.
 ARG PREVIOUS_IMAGE=scratch
-ARG DEN_PARENT_ORIGINS="https://d.oxy.fi http://localhost:5173"
-# Further exact origins (space-separated) for an operator's own development faces. CI passes the repository
-# variable of the same name, so a private hostname lives in the deployment's settings rather than in this file.
+# Required: the exact origins (space-separated) that may frame the Cast sender, normally the web app's public
+# origin plus the one-command contributor origin, e.g. "https://den.example http://localhost:5173". CI passes the
+# repository variable of the same name, so a deployment's hostname lives in its settings rather than in this file.
+ARG DEN_PARENT_ORIGINS
+# Further exact origins (space-separated) for an operator's own development faces. Same source as above.
 ARG DEN_PARENT_ORIGINS_EXTRA=""
 FROM ${PREVIOUS_IMAGE} AS previous
 
@@ -28,19 +30,26 @@ FROM web-source AS cast-web
 ARG DEN_PARENT_ORIGINS
 ARG DEN_PARENT_ORIGINS_EXTRA
 ENV VITE_DEN_PARENT_ORIGINS="$DEN_PARENT_ORIGINS $DEN_PARENT_ORIGINS_EXTRA"
+RUN test -n "$DEN_PARENT_ORIGINS" \
+    || { echo 'DEN_PARENT_ORIGINS is required, e.g. "https://den.example http://localhost:5173"' >&2; exit 1; }
 RUN npm run build:cast
 
 FROM web-source AS tv-web
 # No API origin: den-edge serves the hosted TV app and every route it calls on TV_WEB_HOSTS, so its requests stay
 # on its own origin. Links a phone opens name the web app.
-ARG DEN_TV_WEB_ORIGIN=https://d.oxy.fi
+# Required: the web app's public origin, e.g. https://den.example.
+ARG DEN_TV_WEB_ORIGIN
 ENV DEN_TV_WEB_ORIGIN=$DEN_TV_WEB_ORIGIN
+RUN test -n "$DEN_TV_WEB_ORIGIN" \
+    || { echo 'DEN_TV_WEB_ORIGIN is required, e.g. https://den.example' >&2; exit 1; }
 RUN npm run build:tv:webos
 
 FROM rust:1-alpine AS rust-build
 ARG DEN_PARENT_ORIGINS
 ARG DEN_PARENT_ORIGINS_EXTRA
 ENV DEN_PARENT_ORIGINS="$DEN_PARENT_ORIGINS $DEN_PARENT_ORIGINS_EXTRA"
+RUN test -n "$DEN_PARENT_ORIGINS" \
+    || { echo 'DEN_PARENT_ORIGINS is required, e.g. "https://den.example http://localhost:5173"' >&2; exit 1; }
 RUN apk add --no-cache musl-dev
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./

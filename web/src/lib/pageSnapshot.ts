@@ -121,7 +121,7 @@ export function capturePage(
         node.removeAttribute('autoplay');
       }
       // The copy shows the still artwork beneath the trailer, not its frame. Painting the playing frame into a
-      // canvas was 20.7 ms of a 54 ms capture on the tap path (Home on d.oxy.fi, 4x CPU), paid by every tap for
+      // canvas was 20.7 ms of a 54 ms capture on the tap path (Home on den.example, 4x CPU), paid by every tap for
       // a copy most pages left are never shown as.
       node.remove();
     });

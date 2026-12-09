@@ -243,7 +243,7 @@ describe('what each poster marks', () => {
 
 describe('a download row’s own watched state, never the series’', () => {
   it('reads false for an episode whose series record says "watched" but whose own mark does not', () => {
-    // tv:5's record is `watched` (den#202: a series finished earlier reads this way), but its only mark
+    // tv:5's record is `watched` (a series finished earlier reads this way), but its only mark
     // (S1E1, fraction 0.5) is a resume, not a finish — the series' standing must not leak into a download of
     // a specific, still-unwatched episode.
     expect(contentWatched(library, { type: 'tv', id: 5, season: 1, episode: 1 })).toBe(false);
@@ -639,7 +639,7 @@ describe("the TV's rows", () => {
    * when the mark is finished, when it sits at or below the floor, or when `ahead` is false — an in-progress
    * mark at or behind the furthest finished episode. The last is the one worth fearing: it drops a series
    * holding a live resume position, not merely one waiting to advance. All are the web's half of the TV's
-   * symptom, where the same state drew the finished episode at 100% (oxyc/den#32).
+   * symptom, where the same state drew the finished episode at 100%.
    *
    * No viewer meets either state. Home's row and the Watchlist page both wait for `shelvesReady`, set only
    * after the naming pass has fetched every `needsShapes` ref supplied by the Continue view, and a `tv` ref with no

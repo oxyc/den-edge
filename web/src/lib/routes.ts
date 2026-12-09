@@ -1,4 +1,4 @@
-// The routes table (den-spec wire/routes-v1.md, oxyc/den#16): for each of the deployment's services, every address
+// The routes table (den-spec wire/routes-v1.md): for each of the deployment's services, every address
 // to try, in order. This page uses it to tell which of the library's install URLs are Den's own addons, and to find
 // where its player reaches den-remux. It asks the addons' JSON under its own origin (`/scout`, `/atlas`: den-edge's
 // relay on the public name, tailscale serve on the tailnet), and trailers come from YouTube.

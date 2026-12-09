@@ -1,4 +1,4 @@
-// Assistants on a household split into profiles (oxyc/den#366), through the real app and the in-memory den-edge of
+// Assistants on a household split into profiles, through the real app and the in-memory den-edge of
 // `guest-edge.mjs`, which starts a real profile household (household, Owner and a default Kid, each its own log).
 // The connection is the household's (profiles-v1 §6.1): consent writes its rows into the household's library and is
 // approved as the household's member, so den-mcp queues to and reads from the household. The lists are Owner's

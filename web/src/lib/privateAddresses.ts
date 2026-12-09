@@ -1,7 +1,7 @@
 // The household's own addresses, carried in the library instead of in den-edge's table.
 //
 // On its public name den-edge serves a table naming only what a stranger may be told: no LAN address,
-// no tailnet name. Someone on Tailscale is not a stranger, but the page they open on d.oxy.fi is
+// no tailnet name. Someone on Tailscale is not a stranger, but the page they open on den.example is
 // served the stranger's table all the same, so den-remux appears in it nowhere and playback has
 // nothing to reach — even though the machine is a hostname away.
 //

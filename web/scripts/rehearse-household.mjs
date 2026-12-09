@@ -1,4 +1,4 @@
-// `npm run rehearse:household`: a browser with no TV gets its own profile household (den#295), end to end. The real
+// `npm run rehearse:household`: a browser with no TV gets its own profile household, end to end. The real
 // den-edge binary serves the built web app with profiles on and `NEW_LIBRARIES=visitors`, the mode that advertises
 // households for browsers; real Den Web in real Chromium browses, keeps a title, reloads, switches to Kid, chooses Kid
 // before keeping anything, and is killed halfway through making its household. Under `members` it must send no
@@ -879,7 +879,7 @@ async function membersSendNothing() {
   }
 }
 
-// --- a library kept in the browser before households (den#295 track C) ---
+// --- a library kept in the browser before households ---
 
 let seeding;
 /** The app with its seeding page beside it, built once per run. */

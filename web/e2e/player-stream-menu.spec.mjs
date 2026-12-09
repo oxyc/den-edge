@@ -12,13 +12,13 @@ const hls = new URL('./media/hls/', import.meta.url);
 const releases = [
   {
     label: '4K • BluRay REMUX • Dolby Vision • Atmos • 11 GB',
-    filename: 'The.Movie.2001.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.Atmos.7.1-FRAMESTOR.mkv',
+    filename: 'The.Movie.2001.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.Atmos.7.1-GROUP.mkv',
     size: 11 * 1024 ** 3,
     plays: 'yes',
   },
   {
     label: '4K • WEB-DL • HDR • 9 GB · from a 105 GB pack',
-    filename: 'The.Movie.2001.2160p.AMZN.WEB-DL.DDP5.1.HDR.H.265-FLUX.mkv',
+    filename: 'The.Movie.2001.2160p.AMZN.WEB-DL.DDP5.1.HDR.H.265-GROUP.mkv',
     size: 9 * 1024 ** 3,
     plays: 'yes',
   },

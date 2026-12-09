@@ -4,10 +4,10 @@
      into a ticket. Its sibling test/transport.html measures TRAILER transports against reel; this one is
      about den-remux and a full release, which is a different question with different failure modes.
 
-     It exists because oxyc/den#39 and #40 both stalled on the same gap: everything we know about iOS and
+     It exists because AV1 and Dolby Vision playback both stalled on the same gap: everything we know about iOS and
      about AV1/Dolby Vision comes from codec lab's synthetic clips, which test the BROWSER's decoder. Nothing
      tested OUR output — den-remux ranking a real release, copying or converting it, and writing a master
-     playlist. The two faults that cost the most time in #26 were both properties of our stream rather than of
+     playlist. The two faults that cost the most time were both properties of our stream rather than of
      any codec (a slow init.mp4 that Apple's player abandons, and a PQ variant missing VIDEO-RANGE), and
      neither would have shown up in a codec test.
 
@@ -700,7 +700,7 @@
 
   <label class="row">
     <span>Scout install</span>
-    <input bind:value={scout} placeholder="https://d-scout.oxy.fi/<config>" />
+    <input bind:value={scout} placeholder="https://scout.den.example/<config>" />
   </label>
   <label class="row">
     <span>Subtitles</span>

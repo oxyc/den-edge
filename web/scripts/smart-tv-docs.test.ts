@@ -14,10 +14,12 @@ describe('Samsung source-build guide', () => {
 
     expect(commands).toHaveLength(2);
     for (const command of commands) {
-      expect(command).toContain('DEN_TV_API_ORIGIN=https://d-api.oxy.fi');
-      expect(command).toContain('DEN_TV_SERVICE_ORIGIN=https://d.oxy.fi');
+      expect(command).toContain('DEN_TV_API_ORIGIN=https://api.den.example');
+      expect(command).toContain('DEN_TV_SERVICE_ORIGIN=https://den.example');
     }
     expect(commands[0]).toContain('npm run build:tv:tizen');
-    expect(commands[1]).toContain('node scripts/tv-package.mjs tizen --url https://d-api.oxy.fi');
+    expect(commands[1]).toContain(
+      'node scripts/tv-package.mjs tizen --url https://api.den.example',
+    );
   });
 });

@@ -32,8 +32,7 @@ Legend:
 | Trakt administration | **Unavailable** | **Unavailable** | **Unavailable** | **Unavailable** | **Unavailable** | **Unavailable** |
 | History import/export | **Unavailable** | **Unavailable** | Supported | Capability-eligible but device chooser/download behavior is unqualified | Capability-eligible but device chooser/download behavior is unqualified | **Unavailable** |
 
-The tracker rows reflect the authority and handoff contract completed by
-[Den PR #989](https://github.com/oxyc/den/pull/989) and
+The tracker rows reflect the authority and handoff contract completed by the native apps' tracker work and
 [den-edge PR #1286](https://github.com/oxyc/den-edge/pull/1286). They do not claim live-provider or physical-TV
 qualification.
 
@@ -42,12 +41,10 @@ The native Add Kid cells reflect the Owner-only production routes in `MobileProf
 delete, Adult-profile creation, or physical-device qualification. The reduced Tizen 3 package compiles the Add Kid
 form out; its guest-administration handoff is not a profile-creation handoff.
 
-Mobile Visitor support on iPhone and iPad is the transactional, visit-local implementation completed by
-[Den #529](https://github.com/oxyc/den/issues/529) and [Den PR #1006](https://github.com/oxyc/den/pull/1006). It
+Mobile Visitor support on iPhone and iPad is the transactional, visit-local implementation in the native apps. It
 does not grant household, tracker, assistant, download, device, or system-publication authority.
 
 The broader profile lifecycle follows the product decision completed by
-[Den #544](https://github.com/oxyc/den/issues/544), [Den PR #1004](https://github.com/oxyc/den/pull/1004), and
 [den-edge PR #1291](https://github.com/oxyc/den-edge/pull/1291). The browser is the designated future primary
 surface, but no rename, delete, or Adult-profile writer or linked-host handoff exists today. Implementation remains
 [den-edge #1289](https://github.com/oxyc/den-edge/issues/1289); Add Kid is a separate capability.
@@ -71,15 +68,11 @@ surface, but no rename, delete, or Adult-profile writer or linked-host handoff e
 The table must not turn an open decision or an unqualified implementation into a supported claim. These original
 parity items remain open:
 
-- [Den #528](https://github.com/oxyc/den/issues/528): physical-device performance qualification for mobile
-  next-episode prefetch and continuity.
-- [Den #532](https://github.com/oxyc/den/issues/532): the remaining detailed Settings scope decisions behind this
-  summary matrix.
+- Physical-device performance qualification for mobile next-episode prefetch and continuity.
+- The remaining detailed Settings scope decisions behind this summary matrix.
 - [den-edge #1289](https://github.com/oxyc/den-edge/issues/1289): implement the durable Browser lifecycle writer
   and only then add truthful linked-host handoffs.
-- [Den #545](https://github.com/oxyc/den/issues/545), [#546](https://github.com/oxyc/den/issues/546), and
-  [#550](https://github.com/oxyc/den/issues/550): native controls, signed system integrations, playback routes, and
-  cross-host/profile/restart qualification.
+- Native controls, signed system integrations, playback routes, and cross-host/profile/restart qualification.
 
 ## Maintaining the matrix
 
@@ -87,6 +80,3 @@ Any addition, removal, or behavior change must update this document in the same 
 the production entry point, role/profile authority, unsupported state or handoff, failure and retry behavior, durable
 readback, localization/accessibility, and the equivalent paths on every target. Keep implementation and qualification
 issues linked rather than changing **Unavailable** to **Supported** from source presence alone.
-
-The detailed Settings authority audit lives in [Den #532](https://github.com/oxyc/den/issues/532). The cross-platform
-implementation rules and completion record live in [Den #481](https://github.com/oxyc/den/issues/481).

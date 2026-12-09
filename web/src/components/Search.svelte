@@ -1,4 +1,4 @@
-<!-- Search, browse-first (the TV's Explore, oxyc/den#69). Before anything is typed: All, Movies or Series — All by
+<!-- Search, browse-first (the TV's Explore). Before anything is typed: All, Movies or Series — All by
      default — one chip open — For You, a genre, a recipe or a mood — and the endless grid it fills. Typing searches
      instead, and clearing the query returns to the chip that was open, since the address still names it. -->
 <script lang="ts">

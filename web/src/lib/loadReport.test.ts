@@ -96,7 +96,7 @@ describe('loadRouteOf', () => {
 });
 
 describe('entryOf', () => {
-  const page = 'https://d.oxy.fi/tv/90282-the-morning-show';
+  const page = 'https://den.example/tv/90282-the-morning-show';
   it('tells Den’s own release swap from a load the browser made', () => {
     expect(entryOf({ type: 'navigate', name: `${page}?den-retry=m4k2` })).toBe('swap');
     expect(entryOf({ type: 'navigate', name: page })).toBe('navigate');
@@ -113,33 +113,37 @@ describe('entryOf', () => {
 describe('netTally', () => {
   it('counts and sums the page’s requests by kind, never naming one', () => {
     const tally = netTally([
-      { name: 'https://den-tv.oxy.fi/tmdb/3/movie/550', initiatorType: 'fetch', duration: 210.4 },
-      { name: 'https://den-tv.oxy.fi/tmdb/3/tv/1399', initiatorType: 'fetch', duration: 190.2 },
-      { name: 'https://den-tv.oxy.fi/lib/abc/changes', initiatorType: 'fetch', duration: 80 },
+      { name: 'https://tv.den.example/tmdb/3/movie/550', initiatorType: 'fetch', duration: 210.4 },
+      { name: 'https://tv.den.example/tmdb/3/tv/1399', initiatorType: 'fetch', duration: 190.2 },
+      { name: 'https://tv.den.example/lib/abc/changes', initiatorType: 'fetch', duration: 80 },
       {
-        name: 'https://den-tv.oxy.fi/ratings/movie/tt1',
+        name: 'https://tv.den.example/ratings/movie/tt1',
         initiatorType: 'xmlhttprequest',
         duration: 40,
       },
       { name: 'https://image.tmdb.org/t/p/w342/x.jpg', initiatorType: 'img', duration: 300 },
-      { name: 'https://den-tv.oxy.fi/assets/index.js', initiatorType: 'script', duration: 500 },
+      { name: 'https://tv.den.example/assets/index.js', initiatorType: 'script', duration: 500 },
     ]);
     expect(tally).toEqual({ tmdb: [2, 400], lib: [1, 80], meta: [1, 40], image: [1, 300] });
   });
 
   it('names den-edge’s startup endpoints and source plugins instead of lumping them as other', () => {
     const tally = netTally([
-      { name: 'https://den-tv.oxy.fi/routes', initiatorType: 'fetch', duration: 900 },
-      { name: 'https://den-tv.oxy.fi/config', initiatorType: 'fetch', duration: 120 },
+      { name: 'https://tv.den.example/routes', initiatorType: 'fetch', duration: 900 },
+      { name: 'https://tv.den.example/config', initiatorType: 'fetch', duration: 120 },
       { name: 'http://192.0.2.1:8094/health', initiatorType: 'fetch', duration: 2000 },
-      { name: 'https://den-tv.oxy.fi/capabilities/profiles', initiatorType: 'fetch', duration: 60 },
       {
-        name: 'https://den-tv.oxy.fi/scout/abc/manifest.json',
+        name: 'https://tv.den.example/capabilities/profiles',
+        initiatorType: 'fetch',
+        duration: 60,
+      },
+      {
+        name: 'https://tv.den.example/scout/abc/manifest.json',
         initiatorType: 'fetch',
         duration: 30,
       },
       { name: 'https://addon.example/xyz/manifest.json', initiatorType: 'fetch', duration: 40 },
-      { name: 'https://den-tv.oxy.fi/unknown-thing', initiatorType: 'fetch', duration: 5 },
+      { name: 'https://tv.den.example/unknown-thing', initiatorType: 'fetch', duration: 5 },
     ]);
     expect(tally).toEqual({
       routes: [1, 900],
@@ -153,7 +157,7 @@ describe('netTally', () => {
 });
 
 describe('fileTally', () => {
-  const origin = 'https://den-tv.oxy.fi';
+  const origin = 'https://tv.den.example';
   it('counts script and Wasm files by where they came from, and nothing else', () => {
     const tally = fileTally([
       // The HTTP cache: nothing transferred, a body all the same.

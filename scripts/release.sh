@@ -81,4 +81,4 @@ fi
     exit 1
 }
 echo "v$version is signed and published. Deploy with:"
-echo "  ssh root@pve 'incus exec den -- env TUF_ROOT=/var/lib/den/sigstore den-update den-edge'"
+echo "  ssh root@box.example 'incus exec den -- env TUF_ROOT=/var/lib/den/sigstore den-update den-edge'"

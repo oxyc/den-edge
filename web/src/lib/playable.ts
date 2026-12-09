@@ -159,7 +159,7 @@ export async function playable(probe: Probe = browserProbe()): Promise<Playable>
   // played in every path — file, Apple's own HLS player and hls.js — on an iPhone (iOS 18.7) and on macOS Safari
   // 18.6, nothing above 3.8% frames dropped. No ceiling was found, so there is no honest number to put here.
   // Sixty megabits is not eighty and six seconds is not a feature, so if a real remux still fails, the answer is
-  // the retry that asks for less (oxyc/den#38) rather than refusing every High-tier release in advance.
+  // the retry that asks for less rather than refusing every High-tier release in advance.
   const highTier = highest(HEVC_HIGH_LEVELS, (level) => `hvc1.2.4.H${level}.B0`);
   const uhd = { width: 3840, height: 2160, bitrate: 40_000_000, framerate: 24 };
   const tierCodec = `video/mp4; codecs="hvc1.2.4.H${highTier}.B0"`;

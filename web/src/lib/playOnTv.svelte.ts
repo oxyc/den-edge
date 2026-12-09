@@ -1,4 +1,4 @@
-// Feedback after "Play on TV" (den-edge#235, oxyc/den#476). One toast, updated in place.
+// Feedback after "Play on TV" (den-edge#235). One toast, updated in place.
 //
 // A TV that reports play results (den-spec wire/play-results-v1.md) says itself how the play went: "Preparing
 // source on <TV>…", "Playing on <TV>", or why not. Only its `playing` result says Playing. Until it speaks, the toast

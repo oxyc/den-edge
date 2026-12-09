@@ -14,50 +14,48 @@ import {
 } from './scout';
 
 const ROUTES: Routes = {
-  den: [{ url: 'http://192.168.86.193:8090/den' }],
+  den: [{ url: 'http://192.168.1.10:8090/den' }],
   scout: [
-    { url: 'http://192.168.86.193:8080' },
-    { url: 'https://pve.example:8443/scout' },
-    { url: 'https://d-scout.oxy.fi', access: true },
+    { url: 'http://192.168.1.10:8080' },
+    { url: 'https://box.example:8443/scout' },
+    { url: 'https://scout.den.example', access: true },
   ],
   subs: [
-    { url: 'http://192.168.86.193:8093' },
-    { url: 'https://pve.example:8443/subs' },
-    { url: 'https://d-subs.oxy.fi', access: true },
+    { url: 'http://192.168.1.10:8093' },
+    { url: 'https://box.example:8443/subs' },
+    { url: 'https://subs.den.example', access: true },
   ],
   atlas: [
-    { url: 'http://192.168.86.193:8081' },
-    { url: 'https://pve.example:8443/atlas' },
-    { url: 'https://d-atlas.oxy.fi', access: true },
+    { url: 'http://192.168.1.10:8081' },
+    { url: 'https://box.example:8443/atlas' },
+    { url: 'https://atlas.den.example', access: true },
   ],
   reel: [
-    { url: 'http://192.168.86.193:8092' },
-    { url: 'https://pve.example:8443/reel' },
-    { url: 'https://d-reel.oxy.fi', access: true },
+    { url: 'http://192.168.1.10:8092' },
+    { url: 'https://box.example:8443/reel' },
+    { url: 'https://reel.den.example', access: true },
   ],
 };
-const SCOUT_LAN = 'http://192.168.86.193:8080/sealed-cfg/manifest.json';
-const DEN_LAN = 'http://192.168.86.193:8090/den/hearth-cfg/manifest.json';
-const SCOUT_PUBLIC = 'https://d-scout.oxy.fi/sealed-cfg/manifest.json';
-const SUBS_LAN = 'http://192.168.86.193:8093/subs-cfg/manifest.json';
-const SUBS_PUBLIC = 'https://d-subs.oxy.fi/subs-cfg/manifest.json';
+const SCOUT_LAN = 'http://192.168.1.10:8080/sealed-cfg/manifest.json';
+const DEN_LAN = 'http://192.168.1.10:8090/den/hearth-cfg/manifest.json';
+const SCOUT_PUBLIC = 'https://scout.den.example/sealed-cfg/manifest.json';
+const SUBS_LAN = 'http://192.168.1.10:8093/subs-cfg/manifest.json';
+const SUBS_PUBLIC = 'https://subs.den.example/subs-cfg/manifest.json';
 const THEIRS = 'https://torrentio.example/debrid-token/manifest.json';
 
 describe('Den addon settings routes', () => {
   it('derives Hearth configure only from matching first-party route metadata', () => {
-    expect(denConfigureURL('http://192.168.86.193:8090/den/sealed-cfg/manifest.json', ROUTES)).toBe(
-      'http://192.168.86.193:8090/den/configure',
+    expect(denConfigureURL('http://192.168.1.10:8090/den/sealed-cfg/manifest.json', ROUTES)).toBe(
+      'http://192.168.1.10:8090/den/configure',
     );
     expect(denConfigureURL(THEIRS, ROUTES)).toBeNull();
-    expect(
-      denConfigureURL('http://192.168.86.193:8090/den/sealed-cfg/manifest.json', {}),
-    ).toBeNull();
-    expect(denConfigureURL('http://192.168.86.193:8090/den/sealed-cfg', ROUTES)).toBeNull();
+    expect(denConfigureURL('http://192.168.1.10:8090/den/sealed-cfg/manifest.json', {})).toBeNull();
+    expect(denConfigureURL('http://192.168.1.10:8090/den/sealed-cfg', ROUTES)).toBeNull();
   });
 
   it('never offers the owner setup page for a shared access', () => {
     expect(
-      denConfigureURL('http://192.168.86.193:8090/den/~a1b2c3d4/manifest.json', ROUTES),
+      denConfigureURL('http://192.168.1.10:8090/den/~a1b2c3d4/manifest.json', ROUTES),
     ).toBeNull();
   });
 });
@@ -94,7 +92,7 @@ describe('findAddon', () => {
 });
 
 describe('findScout', () => {
-  const install = 'http://192.168.86.193:8090/den/sealed-cfg/manifest.json';
+  const install = 'http://192.168.1.10:8090/den/sealed-cfg/manifest.json';
 
   it('opts into neutral playback only for the supported versioned capability', async () => {
     const asked: [string, RequestInit | undefined][] = [];
@@ -205,7 +203,7 @@ describe('findScout', () => {
 
 describe('a table that names no address for the service', () => {
   /** What a public name serves: the household's LAN addresses and tailnet name are nobody else's. */
-  const PUBLIC_ONLY: Routes = { edge: [{ url: 'https://d-api.oxy.fi' }] };
+  const PUBLIC_ONLY: Routes = { edge: [{ url: 'https://api.den.example' }] };
 
   it('reads the config segment off the install itself, whichever shape it is', async () => {
     const TAILNET = 'https://box.tail0000.ts.net:8443/scout/sealed-cfg/manifest.json';
@@ -235,7 +233,7 @@ describe('a table that names no address for the service', () => {
   /**
    * The household's OWN install, on a public name, is refused just the same — and this is the live
    * shape, not a hypothetical: a table cut down to edge and play, with installs that are public
-   * names. `d-scout.oxy.fi` is not the page's host, not the tailnet, not a LAN address and not named
+   * names. `scout.den.example` is not the page's host, not the tailnet, not a LAN address and not named
    * by that table, so nothing here can tell it from a stranger's addon, and the safe answer is none.
    *
    * Which means a table that names no address for a service is not a neutral state for one whose
@@ -251,11 +249,11 @@ describe('a table that names no address for the service', () => {
   it('places that install as soon as the table names its public address', async () => {
     const named: Routes = {
       ...PUBLIC_ONLY,
-      scout: [{ url: 'https://d-scout.oxy.fi', access: true }],
+      scout: [{ url: 'https://scout.den.example', access: true }],
     };
     const { asked, fetchImpl } = addons({ '/scout/sealed-cfg/manifest.json': 'com.den.scout' });
     expect(await findAddon([SCOUT_PUBLIC], named, SCOUT, fetchImpl)).toEqual({
-      install: 'https://d-scout.oxy.fi/sealed-cfg',
+      install: 'https://scout.den.example/sealed-cfg',
       base: '/scout/sealed-cfg',
     });
     // The entry identifies the install; it is never fetched. The browser asks this origin, which the
@@ -275,9 +273,9 @@ describe('findAtlas', () => {
   it('is a plugin, else this origin’s own, else none', async () => {
     const plugin = addons({ '/atlas/manifest.json': 'com.den.atlas' });
     expect(
-      await findAtlas(['https://d-atlas.oxy.fi/manifest.json'], ROUTES, plugin.fetchImpl),
+      await findAtlas(['https://atlas.den.example/manifest.json'], ROUTES, plugin.fetchImpl),
     ).toEqual({
-      install: 'https://d-atlas.oxy.fi',
+      install: 'https://atlas.den.example',
       base: '/atlas',
     });
     expect((await findAtlas([], ROUTES, plugin.fetchImpl))?.base).toBe('/atlas');
@@ -293,7 +291,7 @@ describe('findAtlas', () => {
     expect(await findAtlas([], ROUTES, down)).toBeUndefined();
     const offline = async () => Promise.reject(new TypeError('Failed to fetch'));
     expect(
-      await findAtlas(['https://d-atlas.oxy.fi/manifest.json'], ROUTES, offline),
+      await findAtlas(['https://atlas.den.example/manifest.json'], ROUTES, offline),
     ).toBeUndefined();
   });
 });
@@ -302,9 +300,9 @@ describe('findReel', () => {
   it('is a plugin, else this origin’s own, else none', async () => {
     const plugin = addons({ '/reel/manifest.json': 'com.den.reel' });
     expect(
-      await findReel(['https://d-reel.oxy.fi/manifest.json'], ROUTES, plugin.fetchImpl),
+      await findReel(['https://reel.den.example/manifest.json'], ROUTES, plugin.fetchImpl),
     ).toEqual({
-      install: 'https://d-reel.oxy.fi',
+      install: 'https://reel.den.example',
       base: '/reel',
     });
     // A guest lists no plugins, because a guest has no library — and the billboard still wants its trailer.
@@ -333,8 +331,8 @@ describe('denAddonOf', () => {
 describe('installsOf', () => {
   it('lists the installs of one service, without their manifest file', () => {
     expect(installsOf([THEIRS, SUBS_LAN, SUBS_PUBLIC, SCOUT_PUBLIC], ROUTES, 'subs')).toEqual([
-      'http://192.168.86.193:8093/subs-cfg',
-      'https://d-subs.oxy.fi/subs-cfg',
+      'http://192.168.1.10:8093/subs-cfg',
+      'https://subs.den.example/subs-cfg',
     ]);
   });
 });
@@ -387,7 +385,7 @@ describe('addons shared through a grant', () => {
   it('give den-remux their ~gid subtitles install, as an origin and one segment', () => {
     expect(installsOf([SHARED('scout'), SHARED('subtitles'), SUBS_LAN], ROUTES, 'subs')).toEqual([
       'https://den.example/subtitles/~a1b2c3d4',
-      'http://192.168.86.193:8093/subs-cfg',
+      'http://192.168.1.10:8093/subs-cfg',
     ]);
   });
 });
@@ -401,7 +399,7 @@ describe('hostedInstalls', () => {
           DEN_LAN,
           SCOUT_LAN,
           SUBS_PUBLIC,
-          'http://192.168.86.193:8081/atlas-cfg/manifest.json',
+          'http://192.168.1.10:8081/atlas-cfg/manifest.json',
         ],
         ROUTES,
       ),
@@ -414,22 +412,18 @@ describe('hostedInstalls', () => {
   });
 
   it('skips an install that is not a plain base64url segment', () => {
-    expect(hostedInstalls(['http://192.168.86.193:8080/a.b%20c/manifest.json'], ROUTES)).toEqual(
-      {},
-    );
-    expect(hostedInstalls(['http://192.168.86.193:8080/~x/manifest.json'], ROUTES)).toEqual({});
+    expect(hostedInstalls(['http://192.168.1.10:8080/a.b%20c/manifest.json'], ROUTES)).toEqual({});
+    expect(hostedInstalls(['http://192.168.1.10:8080/~x/manifest.json'], ROUTES)).toEqual({});
     expect(hostedInstalls([], ROUTES)).toEqual({});
   });
 
   it('accepts a combined Hearth segment larger than the legacy addon bound', () => {
     const large = 'h'.repeat(3_000);
-    expect(
-      hostedInstalls([`http://192.168.86.193:8090/den/${large}/manifest.json`], ROUTES),
-    ).toEqual({
-      den: large,
-    });
-    expect(hostedInstalls([`http://192.168.86.193:8080/${large}/manifest.json`], ROUTES)).toEqual(
-      {},
+    expect(hostedInstalls([`http://192.168.1.10:8090/den/${large}/manifest.json`], ROUTES)).toEqual(
+      {
+        den: large,
+      },
     );
+    expect(hostedInstalls([`http://192.168.1.10:8080/${large}/manifest.json`], ROUTES)).toEqual({});
   });
 });

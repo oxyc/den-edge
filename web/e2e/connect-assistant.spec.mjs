@@ -74,7 +74,7 @@ async function consentContext(
       });
     }
     if (url.pathname === '/grant/addons')
-      return json(200, { name: 'Oskar', addons: ['atlas'], expiresAt: null });
+      return json(200, { name: 'Alex', addons: ['atlas'], expiresAt: null });
     if (url.pathname === '/routes' || url.pathname === '/config') return json(200, {});
     if (url.pathname === '/version') return json(200, { version: 'test' });
     if (/^\/(?:lib|tmdb|atlas|reel|scout|subs|grant)\//.test(url.pathname)) return json(404, {});
@@ -86,7 +86,7 @@ async function consentContext(
 const GUEST = [
   {
     gid: 'a1b2c3d4',
-    name: 'Oskar',
+    name: 'Alex',
     secret: 'sekrit',
     addons: { atlas: '/atlas/~a1b2c3d4' },
     expiresAt: null,

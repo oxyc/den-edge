@@ -1422,7 +1422,7 @@ function crossOriginUrl(url: string): boolean {
  * all, so a dead release and an undecodable one are indistinguishable from here — and the retry that asks for
  * less (`withoutRefused`) is then spent converting a picture that cannot be fetched, on a box that converts
  * one session at a time. Measured 2026-09-16: four refusals read as a codec fault were every one of them a
- * source that had stopped answering (oxyc/den#43).
+ * source that had stopped answering.
  *
  * den-remux answers `502 source_failed` for a segment once its job has failed `MAX_FAILURES` times. Ask for
  * the segment the player is stalled on, which is why `at` is required: asking for the first one instead

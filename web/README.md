@@ -7,7 +7,7 @@ npm ci --ignore-scripts
 npm run dev
 ```
 
-Vite uses the public `d.oxy.fi` stack by default. A contributor can redeem a guest invite and exercise the real
+Vite proxies to the public stack named by `DEN_PUBLIC_STACK` (e.g. `https://den.example`). A contributor can redeem a guest invite and exercise the real
 guest-authorized Atlas, Hearth, TorBox and Remux paths without LAN access. From the repository root,
 `./scripts/dev.mjs` installs dependencies when needed and starts Vite; `./scripts/dev.mjs --local-edge` also starts
 the Rust backend with isolated state in `.dev/data`, which persists until explicitly removed. E2E configurations

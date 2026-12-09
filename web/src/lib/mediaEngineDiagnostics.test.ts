@@ -20,7 +20,7 @@ describe('media engine diagnostics', () => {
 
   it('bounds a synchronous engine setup exception', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const sentinel = new Error('chunk URL https://d.oxy.fi/assets/hls-private.js');
+    const sentinel = new Error('chunk URL https://den.example/assets/hls-private.js');
     sentinel.stack = 'release tt7349281 and private response body';
 
     reportMediaEngineFailure('hls.js', 'startup', sentinel);

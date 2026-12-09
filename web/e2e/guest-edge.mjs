@@ -12,7 +12,7 @@ const sha = (text) => createHash('sha256').update(text).digest('base64url');
 const GENERATION = 'guest-library';
 const HEADERS = { 'x-den-generation': GENERATION, 'x-den-wire-min': '4' };
 
-export function newEdge({ devices = 2, host = 'Oskar', profiles = false } = {}) {
+export function newEdge({ devices = 2, host = 'Alex', profiles = false } = {}) {
   return {
     host,
     profiles,

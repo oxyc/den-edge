@@ -1,4 +1,4 @@
-// Where a trailer's bytes come from, and what happens when a direct listener cannot be reached (oxyc/den#197).
+// Where a trailer's bytes come from, and what happens when a direct listener cannot be reached.
 //
 // The public web name is served through Cloudflare, whose terms do not allow serving video, so there a trailer plays
 // from den-reel's direct listeners when they work. Reel v2 gives Edge an opaque carried-source capability and Edge

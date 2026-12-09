@@ -15,8 +15,8 @@ import {
 
 const hls = new URL('./media/hls/', import.meta.url);
 const release = {
-  label: 'The.Movie.2001.2160p.WEB-DL.DV.H.265-FLUX',
-  filename: 'The.Movie.2001.2160p.WEB-DL.DV.H.265-FLUX.mkv',
+  label: 'The.Movie.2001.2160p.WEB-DL.DV.H.265-GROUP',
+  filename: 'The.Movie.2001.2160p.WEB-DL.DV.H.265-GROUP.mkv',
   size: 1,
 };
 

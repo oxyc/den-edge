@@ -10,7 +10,15 @@ require(versionParts.size == 3 && versionParts.all { it in 0..999 }) {
     "VERSION must contain three numeric components between 0 and 999"
 }
 val denVersionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 + versionParts[2]
-val denTvUrl = providers.gradleProperty("denTvUrl").orElse("https://den-tv.oxy.fi/").get()
+// The hosted TV app this launcher opens. A release build must name it; debug, lint and test builds fall back to an
+// example host so they run without a deployment.
+val denTvUrl = providers.gradleProperty("denTvUrl").orNull
+    ?: run {
+        require(gradle.startParameter.taskNames.none { it.contains("Release", ignoreCase = true) }) {
+            "A release build needs -PdenTvUrl=https://tv.den.example/ (the hosted TV app's URL)"
+        }
+        "https://tv.den.example/"
+    }
 val parsedTvUrl = URI(denTvUrl)
 require(
     parsedTvUrl.scheme == "https" &&

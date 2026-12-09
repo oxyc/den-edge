@@ -1,6 +1,6 @@
 # Smart TV development and qualification
 
-For the production `den-tv.oxy.fi` setup and copy-paste LG/Samsung installation steps, see
+For a deployment's hosted TV setup (`tv.den.example` in the examples) and copy-paste LG/Samsung installation steps, see
 [tv-install.md](tv-install.md). This document covers development, compatibility and qualification details.
 
 The first target is an LG C2/C4. Samsung is a later, separate validation pass.
@@ -175,11 +175,11 @@ The packaged path is explicitly opt-in and requires HTTPS device/library and
 service origins plus a named Tizen certificate profile:
 
 ```sh
-DEN_TV_PACKAGED=1 DEN_TV_API_ORIGIN=https://d-api.oxy.fi DEN_TV_SERVICE_ORIGIN=https://d.oxy.fi npm run build:tv:tizen
-DEN_TV_API_ORIGIN=https://d-api.oxy.fi DEN_TV_SERVICE_ORIGIN=https://d.oxy.fi node scripts/tv-package.mjs tizen --url https://d-api.oxy.fi --profile MyCertificateProfile
+DEN_TV_PACKAGED=1 DEN_TV_API_ORIGIN=https://api.den.example DEN_TV_SERVICE_ORIGIN=https://den.example npm run build:tv:tizen
+DEN_TV_API_ORIGIN=https://api.den.example DEN_TV_SERVICE_ORIGIN=https://den.example node scripts/tv-package.mjs tizen --url https://api.den.example --profile MyCertificateProfile
 ```
 
-`d-api.oxy.fi` is the device and library API face. `d.oxy.fi` is the service
+`api.den.example` is the device and library API face. `den.example` is the service
 face for addon, metadata, and playback discovery routes. Keep that pair on both
 commands so the packaged app and package metadata agree. A custom same-origin
 installation may set both variables to its single origin; omitting

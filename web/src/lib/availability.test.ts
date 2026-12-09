@@ -9,7 +9,7 @@ import {
 import type { ContentServiceClientPort } from './contentServiceClient';
 import { forgetLibraryCredential, useLibraryCredential } from './relayFetch';
 
-const SCOUT = { install: 'http://192.168.86.193:8080/sealed-cfg', base: '/scout/sealed-cfg' };
+const SCOUT = { install: 'http://192.168.1.10:8080/sealed-cfg', base: '/scout/sealed-cfg' };
 const HOUSEHOLD_A = ['profiles', 'household-a', 'profile-a'] as const;
 const PROFILE_B = ['profiles', 'household-a', 'profile-b'] as const;
 
@@ -468,7 +468,7 @@ describe('Availability', () => {
     const sent: (string | null)[] = [];
     // A page to be on. Without one `relayFetch` cannot tell this origin from anyone else's, so it
     // claims nothing — correctly — and these tests otherwise run with no location at all.
-    vi.stubGlobal('location', { href: 'https://d.oxy.fi/', origin: 'https://d.oxy.fi' });
+    vi.stubGlobal('location', { href: 'https://den.example/', origin: 'https://den.example' });
     vi.stubGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
       sent.push(new Headers(init?.headers).get('x-den-library-member'));
       return new Response(JSON.stringify({ availability: { tt7654321: 'unavailable' } }));

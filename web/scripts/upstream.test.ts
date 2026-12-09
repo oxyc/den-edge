@@ -52,12 +52,13 @@ describe.each([false, true])('the dev server proxy under e2e (TV: %s)', (tv) => 
 
   it('refuses a real den-edge named by the environment', async () => {
     vi.stubEnv('DEN_E2E', '1');
-    vi.stubEnv('DEN_EDGE', 'https://d.oxy.fi');
+    vi.stubEnv('DEN_EDGE', 'https://den.example');
     await expect(proxy(tv)).rejects.toThrow(/not loopback/);
   });
 
   it('uses the public guest stack without reaching the private homelab', async () => {
     vi.stubEnv('DEN_E2E', '');
+    vi.stubEnv('DEN_PUBLIC_STACK', 'https://stack.den.example');
     const configured = await proxy(tv);
     const targets = Object.values(configured).map((entry) => entry.target);
     expect(
@@ -65,17 +66,17 @@ describe.each([false, true])('the dev server proxy under e2e (TV: %s)', (tv) => 
         /^https?:\/\/(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(target),
       ),
     ).toBe(false);
-    expect(configured['/health'].target).toBe('https://d.oxy.fi');
-    expect(headersSetBy(configured['/health'])).toEqual({ host: 'd.oxy.fi' });
-    expect(configured['/assistant'].target).toBe('https://d.oxy.fi');
-    expect(configured['/performance'].target).toBe('https://d.oxy.fi');
-    expect(configured['/atlas'].target).toBe('https://d.oxy.fi');
+    expect(configured['/health'].target).toBe('https://stack.den.example');
+    expect(headersSetBy(configured['/health'])).toEqual({ host: 'stack.den.example' });
+    expect(configured['/assistant'].target).toBe('https://stack.den.example');
+    expect(configured['/performance'].target).toBe('https://stack.den.example');
+    expect(configured['/atlas'].target).toBe('https://stack.den.example');
     expect(configured['/atlas'].rewrite?.('/atlas/manifest.json')).toBe('/atlas/manifest.json');
-    expect(configured['/reel'].target).toBe('https://d.oxy.fi');
+    expect(configured['/reel'].target).toBe('https://stack.den.example');
     expect(configured['/reel'].rewrite?.('/reel/meta/movie/1.json')).toBe(
       '/reel/meta/movie/1.json',
     );
-    expect(configured['/remux'].target).toBe('https://d.oxy.fi');
+    expect(configured['/remux'].target).toBe('https://stack.den.example');
     expect(strippedBy(configured['/atlas'])).toEqual([]);
     expect(strippedBy(configured['/reel'])).toEqual([]);
     expect(strippedBy(configured['/remux'])).toEqual([]);
@@ -109,11 +110,12 @@ describe.each([false, true])('the dev server proxy under e2e (TV: %s)', (tv) => 
   it("keeps a local Edge's credentials off the public stack's service relays", async () => {
     vi.stubEnv('DEN_E2E', '');
     vi.stubEnv('DEN_EDGE', 'http://127.0.0.1:18080');
+    vi.stubEnv('DEN_PUBLIC_STACK', 'https://stack.den.example');
     const configured = await proxy(tv);
     expect(configured['/lib'].target).toBe('http://127.0.0.1:18080');
     expect(strippedBy(configured['/lib'])).toEqual([]);
     for (const path of ['/atlas', '/reel', '/remux']) {
-      expect(configured[path].target).toBe('https://d.oxy.fi');
+      expect(configured[path].target).toBe('https://stack.den.example');
       expect(strippedBy(configured[path])).toEqual(EDGE_AUTHORITY_HEADERS);
     }
   });

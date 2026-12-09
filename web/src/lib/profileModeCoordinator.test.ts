@@ -2115,7 +2115,7 @@ describe('profilesCapability', () => {
   });
 });
 
-describe('choosing Kid before the Owner PIN’s state is known (den#295)', () => {
+describe('choosing Kid before the Owner PIN’s state is known', () => {
   it('waits, then sets the PIN first once none is known to exist', () => {
     const { coordinator, householdModel } = owner(memoryStorage(), false);
     expect(coordinator.establishUnprotectedOwner()).toBe(true);
@@ -2474,7 +2474,7 @@ describe('household parental-control selection authority', () => {
   });
 });
 
-describe('a browser whose household is not made yet (den#295)', () => {
+describe('a browser whose household is not made yet', () => {
   it('offers the Kid it will have, and choosing it hands the new Owner PIN to the household it makes', async () => {
     const storage = memoryStorage();
     const startsKid = vi.fn(async () => true);

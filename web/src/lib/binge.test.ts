@@ -77,13 +77,13 @@ describe('shouldWarmNext', () => {
 describe('continuationPrefetch', () => {
   const sources = [
     {
-      filename: 'jordskott.s01e10.1080p.bluray.x264-skgtv.mkv',
-      bingeGroup: 'den-scout|1080p|bluray||skgtv',
+      filename: 'show.s01e10.1080p.bluray.x264-group.mkv',
+      bingeGroup: 'den-scout|1080p|bluray||group',
       cached: false,
       url: '/pack',
     },
     {
-      filename: 'Jordskott.S01E10.other.mkv',
+      filename: 'Show.S01E10.other.mkv',
       bingeGroup: 'den-scout|720p|webdl||other',
       cached: true,
       url: '/other',
@@ -93,8 +93,8 @@ describe('continuationPrefetch', () => {
   it('keeps the exact season pack across differing episode filenames, even when it needs fetching', () => {
     // The production E9 and E10 files differ; bingeGroup, derived from their common infohash, is the continuity.
     const playing = {
-      filename: 'jordskott.s01e09.1080p.bluray.x264-skgtv.mkv',
-      bingeGroup: 'den-scout|1080p|bluray||skgtv',
+      filename: 'show.s01e09.1080p.bluray.x264-group.mkv',
+      bingeGroup: 'den-scout|1080p|bluray||group',
     };
     expect(continuationPrefetch(sources, playing.bingeGroup, 1, 1)).toBe(sources[0]);
   });

@@ -4,7 +4,7 @@
 // changes DNS, installs a package, or sends credentials. Network output is deliberately redacted.
 import { URL } from 'node:url';
 
-const DEFAULT_EDGE = 'http://192.168.86.193:8094';
+const DEFAULT_EDGE = 'http://192.0.2.10:8094';
 const args = process.argv.slice(2);
 const value = (name) => {
   const index = args.indexOf(name);

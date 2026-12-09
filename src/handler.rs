@@ -806,7 +806,7 @@ async fn dispatch(
     }
 }
 
-/// Which half of den-edge a request's `Host` names (oxyc/den#15). The web app's public name and the device API's
+/// Which half of den-edge a request's `Host` names. The web app's public name and the device API's
 /// each serve only their own half, so neither public name answers the other's routes; route authorization protects
 /// the operations on both. Any other name — the LAN address, the tailnet's — serves both, as it always has.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -951,7 +951,7 @@ fn profile_capability(state: &AppState, req: &Request, face: Face) -> Response {
         bare_json(StatusCode::OK, &json!({ "enabled": true, "preview": true }))
     } else if allowed(&state.profiles_hosts) {
         let mut resp = bare_json(StatusCode::OK, &json!({ "enabled": true }));
-        // A browser with no TV may start its own household here (den#295) only where a stranger's library is
+        // A browser with no TV may start its own household here only where a stranger's library is
         // visitor-tier. A header rather than a member: every deployed client reads the body's exact shape.
         if state.new_libraries == crate::library::NewLibraries::Visitors {
             resp.headers_mut().insert(BORN_HOUSEHOLDS_HEADER, HeaderValue::from_static("1"));
@@ -1993,7 +1993,7 @@ pub mod tests {
         }
     }
 
-    /// A harness serving a web app, with `d.oxy.fi` as its public name and `d-api.oxy.fi` as the device API's.
+    /// A harness serving a web app, with `den.example` as its public name and `api.den.example` as the device API's.
     fn split_harness() -> Harness {
         let mut h = Harness::new();
         let web = temp_dir();
@@ -2001,11 +2001,11 @@ pub mod tests {
         std::fs::write(web.join("index.html"), "<!doctype html><title>Den</title>").unwrap();
         let s = Arc::get_mut(&mut h.state).unwrap();
         s.web_dir = Some(web);
-        s.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
-        s.api_hosts = crate::parse_hosts("API_HOSTS", " D-API.oxy.fi ,bad:8443");
+        s.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
+        s.api_hosts = crate::parse_hosts("API_HOSTS", " Api.Den.Example ,bad:8443");
         s.routes = crate::routes::parse(
-            "scout=http://192.168.86.193:8080 https://pve.example:8443/scout access:https://d-scout.oxy.fi;\
-             remux=http://192.168.86.193:8095/remux https://pve.example:8443/remux",
+            "scout=http://192.0.2.10:8080 https://box.example:8443/scout access:https://scout.den.example;\
+             remux=http://192.0.2.10:8095/remux https://box.example:8443/remux",
         );
         s.media_origins = crate::routes::media_origins(&s.routes);
         h
@@ -2019,7 +2019,7 @@ pub mod tests {
     #[tokio::test]
     async fn profiles_capability_is_default_off_on_every_face() {
         let h = split_harness();
-        for host in ["d.oxy.fi", "d-api.oxy.fi", "192.168.86.193:8094", "other.example"] {
+        for host in ["den.example", "api.den.example", "192.0.2.10:8094", "other.example"] {
             let resp = h.send("GET", "/capabilities/profiles", None, &[("host", host)]).await;
             assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{host}");
             assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store", "{host}");
@@ -2031,12 +2031,12 @@ pub mod tests {
     async fn profiles_preview_is_uncached_web_only_and_wins_over_real_mode() {
         let mut h = split_harness();
         let state = Arc::get_mut(&mut h.state).unwrap();
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi,other.oxy.fi");
-        state.profiles_hosts = crate::parse_hosts("PROFILES_HOSTS", "d.oxy.fi,other.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example,other.den.example");
+        state.profiles_hosts = crate::parse_hosts("PROFILES_HOSTS", "den.example,other.den.example");
         state.profiles_preview_hosts =
-            crate::parse_hosts("PROFILES_PREVIEW_HOSTS", "D.OXY.FI,not-a-web-host.example");
+            crate::parse_hosts("PROFILES_PREVIEW_HOSTS", "DEN.EXAMPLE,not-a-web-host.example");
 
-        for host in ["d.oxy.fi", "D.OXY.FI.:443"] {
+        for host in ["den.example", "DEN.EXAMPLE.:443"] {
             let resp = h.send("GET", "/capabilities/profiles", None, &[("host", host)]).await;
             assert_eq!(resp.status(), StatusCode::OK, "{host}");
             assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store", "{host}");
@@ -2046,9 +2046,9 @@ pub mod tests {
             assert_eq!(body_json(resp).await, json!({ "enabled": true, "preview": true }), "{host}");
         }
 
-        let real = h.send("GET", "/capabilities/profiles", None, &[("host", "other.oxy.fi")]).await;
+        let real = h.send("GET", "/capabilities/profiles", None, &[("host", "other.den.example")]).await;
         assert_eq!(body_json(real).await, json!({ "enabled": true }));
-        for host in ["d-api.oxy.fi", "192.168.86.193:8094", "not-a-web-host.example"] {
+        for host in ["api.den.example", "192.0.2.10:8094", "not-a-web-host.example"] {
             let resp = h.send("GET", "/capabilities/profiles", None, &[("host", host)]).await;
             assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{host}");
         }
@@ -2058,10 +2058,10 @@ pub mod tests {
     async fn profiles_capability_is_uncached_and_exactly_limited_to_allowed_web_hosts() {
         let mut h = split_harness();
         let state = Arc::get_mut(&mut h.state).unwrap();
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi,preview.oxy.fi");
-        state.profiles_hosts = crate::parse_hosts("PROFILES_HOSTS", "D.OXY.FI,not-a-web-host.example");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example,preview.den.example");
+        state.profiles_hosts = crate::parse_hosts("PROFILES_HOSTS", "DEN.EXAMPLE,not-a-web-host.example");
 
-        for host in ["d.oxy.fi", "D.OXY.FI.:443"] {
+        for host in ["den.example", "DEN.EXAMPLE.:443"] {
             let resp = h.send("GET", "/capabilities/profiles", None, &[("host", host)]).await;
             assert_eq!(resp.status(), StatusCode::OK, "{host}");
             assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store", "{host}");
@@ -2071,15 +2071,15 @@ pub mod tests {
             assert_eq!(body_json(resp).await, json!({ "enabled": true }), "{host}");
         }
 
-        for host in ["preview.oxy.fi", "d-api.oxy.fi", "192.168.86.193:8094", "not-a-web-host.example"] {
+        for host in ["preview.den.example", "api.den.example", "192.0.2.10:8094", "not-a-web-host.example"] {
             let resp = h.send("GET", "/capabilities/profiles", None, &[("host", host)]).await;
             assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{host}");
             assert_ne!(body_json(resp).await.get("enabled"), Some(&Value::Bool(true)), "{host}");
         }
 
-        let post = h.send("POST", "/capabilities/profiles", None, &[("host", "d.oxy.fi")]).await;
+        let post = h.send("POST", "/capabilities/profiles", None, &[("host", "den.example")]).await;
         assert_eq!(post.status(), StatusCode::METHOD_NOT_ALLOWED);
-        let head = h.send("HEAD", "/capabilities/profiles", None, &[("host", "d.oxy.fi")]).await;
+        let head = h.send("HEAD", "/capabilities/profiles", None, &[("host", "den.example")]).await;
         assert_eq!(head.status(), StatusCode::OK);
         assert_eq!(head.headers()[header::CACHE_CONTROL], "no-store");
         assert!(body_text(head).await.is_empty());
@@ -2095,10 +2095,10 @@ pub mod tests {
         ] {
             let mut h = split_harness();
             let state = Arc::get_mut(&mut h.state).unwrap();
-            state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
-            state.profiles_hosts = crate::parse_hosts("PROFILES_HOSTS", "d.oxy.fi");
+            state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
+            state.profiles_hosts = crate::parse_hosts("PROFILES_HOSTS", "den.example");
             state.new_libraries = mode;
-            let resp = h.send("GET", "/capabilities/profiles", None, &[("host", "d.oxy.fi")]).await;
+            let resp = h.send("GET", "/capabilities/profiles", None, &[("host", "den.example")]).await;
             assert_eq!(resp.headers().contains_key(BORN_HOUSEHOLDS_HEADER), advertised, "{mode:?}");
             assert_eq!(body_json(resp).await, json!({ "enabled": true }), "{mode:?}");
         }
@@ -2110,14 +2110,14 @@ pub mod tests {
     async fn the_public_name_serves_only_the_public_table() {
         let mut h = split_harness();
         Arc::get_mut(&mut h.state).unwrap().routes_public =
-            Some(crate::routes::parse("edge=https://d-api.oxy.fi"));
+            Some(crate::routes::parse("edge=https://api.den.example"));
         // BOTH public names, the browser's and the device API's. The device API was exempt while a TV took its
         // own addressing from this table and would overwrite its stored copy with a public-only answer,
         // discarding the `edge` entry keeping it reachable. It now addresses den-edge by the public name and
         // reads its table from the LAN face at home, so nothing it depends on comes from here.
-        for host in ["d.oxy.fi", "d-api.oxy.fi"] {
+        for host in ["den.example", "api.den.example"] {
             let public = body_json(h.send("GET", "/routes", None, &[("host", host)]).await).await;
-            assert_eq!(public["addons"]["edge"][0]["url"], "https://d-api.oxy.fi", "{host}");
+            assert_eq!(public["addons"]["edge"][0]["url"], "https://api.den.example", "{host}");
             assert!(public["addons"]["scout"].is_null(), "the LAN addresses are not published on {host}");
             // The one entry that must survive the gate: it is the only bootstrap a device with no stored table
             // has, and the only fallback when the LAN cannot be reached. Losing it strands a TV.
@@ -2125,20 +2125,20 @@ pub mod tests {
             assert!(edge.starts_with("https://"), "edge must keep an https entry on {host}: {edge}");
         }
         // The LAN keeps the whole table, which is what a TV at home reads.
-        let full = body_json(h.send("GET", "/routes", None, &[("host", "192.168.86.193:8094")]).await).await;
-        assert_eq!(full["addons"]["scout"][0]["url"], "http://192.168.86.193:8080");
+        let full = body_json(h.send("GET", "/routes", None, &[("host", "192.0.2.10:8094")]).await).await;
+        assert_eq!(full["addons"]["scout"][0]["url"], "http://192.0.2.10:8080");
     }
 
     #[tokio::test]
     async fn every_name_serves_the_whole_routes_table() {
         let h = split_harness();
         // Away from home, a client still matches its LAN install URLs against the LAN entries.
-        for host in ["192.168.86.193:8094", "d.oxy.fi", "d-api.oxy.fi"] {
+        for host in ["192.0.2.10:8094", "den.example", "api.den.example"] {
             let routes = body_json(h.send("GET", "/routes", None, &[("host", host)]).await).await;
-            assert_eq!(routes["addons"]["scout"][0]["url"], "http://192.168.86.193:8080", "{host}");
+            assert_eq!(routes["addons"]["scout"][0]["url"], "http://192.0.2.10:8080", "{host}");
         }
         // The player may reach den-remux there, and a trailer plays in YouTube's embed.
-        let page = h.send("GET", "/", None, &[("host", "d.oxy.fi")]).await;
+        let page = h.send("GET", "/", None, &[("host", "den.example")]).await;
         let csp = page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_owned();
         // And YouTube's own media hosts, which a trailer resolved through den-reel's /direct streams
         // from — without them the browser refuses the video and the page silently falls back to /play.
@@ -2146,28 +2146,20 @@ pub mod tests {
         // `data:` is hls.js's, not ours: YouTube's master carries subtitle renditions, so it opens a
         // text track on `data:,WEBVTT` before any cue exists. Refused, that is a console error on
         // every trailer with subtitles — the media itself is a string the page wrote.
-        // The bounded wildcards stand ahead of the table's own entries and do not replace them: a household
-        // on its LAN still reaches den-remux by the address the table names. The tailnet wildcard lets a page use
-        // the address it stored for itself when the table withholds one; the direct-media wildcard admits a
-        // rotated listener name only on its dedicated port.
-        // `https:` is the home-network trailer listener, allowed without being named (oxyc/den#197).
+        // With no `CSP_MEDIA_ORIGINS`, the table's own entries are all that follows the fixed hosts: a household
+        // on its LAN reaches den-remux by the address the table names.
+        // `https:` is the home-network trailer listener, allowed without being named.
         assert!(
             csp.contains(
                 "media-src 'self' blob: data: https: https://*.googlevideo.com \
-                 https://video-ssl.itunes.apple.com https://*.ts.net:8443 \
-                 https://*.tb-cdn.io https://pve.example:8443;"
+                 https://video-ssl.itunes.apple.com https://box.example:8443;"
             ),
             "{csp}"
         );
         // doesthedogdie and OMDb are deliberately NOT here: `/warnings/` and `/ratings/` answer for them on this
         // origin, which `'self'` already covers.
         assert!(
-            csp.contains(
-                "connect-src 'self' https://api.themoviedb.org \
-                 https://*.ts.net:8443 https://*.481920.xyz:8449 https://*.tb-cdn.io https://1.1.1.1 \
-                 https://api.ipify.org https://api.simkl.com \
-                 https://pve.example:8443;"
-            ),
+            csp.contains("connect-src 'self' https://api.themoviedb.org https://box.example:8443;"),
             "{csp}"
         );
         assert!(csp.contains("frame-src https://www.youtube-nocookie.com;"), "{csp}");
@@ -2244,7 +2236,7 @@ pub mod tests {
                 "/scout/sealed-cfg/availability?x=1",
                 Some(r#"{"ids":["tt1"]}"#.into()),
                 &[
-                    ("host", "d.oxy.fi"),
+                    ("host", "den.example"),
                     ("content-type", "application/json"),
                     ("cookie", "CF_Authorization=session"),
                     ("cf-access-client-id", "token"),
@@ -2283,7 +2275,7 @@ pub mod tests {
                 "/scout/cfg/manifest.json",
                 None,
                 &[
-                    ("host", "d.oxy.fi"),
+                    ("host", "den.example"),
                     ("if-modified-since", "Sat, 12 Sep 2026 12:00:00 GMT"),
                     ("accept-encoding", "gzip"),
                     ("x-den-library-member", &member),
@@ -2298,28 +2290,28 @@ pub mod tests {
                 "GET",
                 "/scout/cfg/manifest.json",
                 None,
-                &[("host", "d.oxy.fi"), ("if-none-match", "\"v1\""), ("x-den-library-member", &member)],
+                &[("host", "den.example"), ("if-none-match", "\"v1\""), ("x-den-library-member", &member)],
             )
             .await;
         assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
         assert_eq!(unchanged.headers()[header::ETAG], "\"v1\"");
         assert!(body_text(unchanged).await.is_empty());
         // Never on the device API's name, which serves only the device routes; and only what an addon's JSON takes.
-        let on_api = h.send("GET", "/scout/cfg/manifest.json", None, &[("host", "d-api.oxy.fi")]).await;
+        let on_api = h.send("GET", "/scout/cfg/manifest.json", None, &[("host", "api.den.example")]).await;
         assert_eq!(on_api.status(), StatusCode::NOT_FOUND);
-        let put = h.send("PUT", "/scout/cfg/manifest.json", None, &[("host", "d.oxy.fi")]).await;
+        let put = h.send("PUT", "/scout/cfg/manifest.json", None, &[("host", "den.example")]).await;
         assert_eq!(put.status(), StatusCode::METHOD_NOT_ALLOWED);
         // A prefix must be a whole path segment.
-        let beside = h.send("GET", "/scoutx/library", None, &[("host", "d.oxy.fi")]).await;
+        let beside = h.send("GET", "/scoutx/library", None, &[("host", "den.example")]).await;
         assert!(body_text(beside).await.contains("<title>Den</title>"), "not relayed: the app's shell");
     }
 
     #[test]
     fn relays_are_a_path_segment_and_a_plain_origin() {
         let relays = crate::parse_relays(
-            "/scout=http://192.168.86.193:8080/, /bad path=http://x, /atlas=ftp://x, atlas=http://y",
+            "/scout=http://192.0.2.10:8080/, /bad path=http://x, /atlas=ftp://x, atlas=http://y",
         );
-        assert_eq!(relays, [("/scout".to_owned(), "http://192.168.86.193:8080".to_owned())]);
+        assert_eq!(relays, [("/scout".to_owned(), "http://192.0.2.10:8080".to_owned())]);
     }
 
     #[tokio::test]
@@ -2330,41 +2322,41 @@ pub mod tests {
             async move { h.send(method, path, None, &[("host", host)]).await.status() }
         };
         // The web app's name: the app and the routes it calls, and nothing only a TV does.
-        assert_eq!(status("d.oxy.fi", "GET", "/").await, StatusCode::OK);
-        assert_eq!(status("d.oxy.fi", "GET", "/metrics").await, StatusCode::NOT_FOUND, "/metrics on d");
+        assert_eq!(status("den.example", "GET", "/").await, StatusCode::OK);
+        assert_eq!(status("den.example", "GET", "/metrics").await, StatusCode::NOT_FOUND, "/metrics on d");
         // A browser hosting a pairing drains that pairing's inbox to learn who joined.
-        assert_ne!(status("d.oxy.fi", "GET", "/inbox/drain").await, StatusCode::NOT_FOUND, "drain on d");
+        assert_ne!(status("den.example", "GET", "/inbox/drain").await, StatusCode::NOT_FOUND, "drain on d");
         // The public client configuration, which the web app needs as much as a TV does and which carries no
         // secret: without it here, a browser on this name could not tell what this box lets it offer.
-        assert_eq!(status("d.oxy.fi", "GET", "/config").await, StatusCode::OK);
-        assert_eq!(status("d.oxy.fi", "DELETE", "/link").await, StatusCode::NOT_FOUND);
+        assert_eq!(status("den.example", "GET", "/config").await, StatusCode::OK);
+        assert_eq!(status("den.example", "DELETE", "/link").await, StatusCode::NOT_FOUND);
         assert_ne!(
-            status("d.oxy.fi", "POST", "/pair/open").await,
+            status("den.example", "POST", "/pair/open").await,
             StatusCode::NOT_FOUND,
             "pairing a browser"
         );
         // A batch, not changes: an unwritten library's changes are a 404 of their own.
-        let batch = status("d.oxy.fi", "POST", "/lib/0123456789abcdef/batch").await;
+        let batch = status("den.example", "POST", "/lib/0123456789abcdef/batch").await;
         assert_ne!(batch, StatusCode::NOT_FOUND, "the library log");
-        assert_ne!(status("d.oxy.fi", "POST", "/inbox/append").await, StatusCode::NOT_FOUND, "Play on TV");
+        assert_ne!(status("den.example", "POST", "/inbox/append").await, StatusCode::NOT_FOUND, "Play on TV");
         // Its toast's "has the TV taken it" peek, every two seconds after the send: a 404 left it guessing.
-        assert_ne!(status("d.oxy.fi", "POST", "/inbox/pending").await, StatusCode::NOT_FOUND, "the peek");
+        assert_ne!(status("den.example", "POST", "/inbox/pending").await, StatusCode::NOT_FOUND, "the peek");
         assert_ne!(
-            status("d.oxy.fi", "POST", "/inbox/listening").await,
+            status("den.example", "POST", "/inbox/listening").await,
             StatusCode::NOT_FOUND,
             "the live receiver check"
         );
         // The device API's name, however it is cased: the device routes, and never the app.
-        assert_eq!(status("D-Api.Oxy.Fi", "GET", "/").await, StatusCode::NOT_FOUND);
-        assert_eq!(status("d-api.oxy.fi", "GET", "/index.html").await, StatusCode::NOT_FOUND);
-        let lan_drain = status("192.168.86.193:8094", "GET", "/inbox/drain").await;
+        assert_eq!(status("Api.Den.Example", "GET", "/").await, StatusCode::NOT_FOUND);
+        assert_eq!(status("api.den.example", "GET", "/index.html").await, StatusCode::NOT_FOUND);
+        let lan_drain = status("192.0.2.10:8094", "GET", "/inbox/drain").await;
         assert_ne!(lan_drain, StatusCode::NOT_FOUND, "the premise: the drain answers on the LAN");
-        assert_eq!(status("d-api.oxy.fi", "GET", "/inbox/drain").await, lan_drain);
+        assert_eq!(status("api.den.example", "GET", "/inbox/drain").await, lan_drain);
         // Both answer /health; any other name serves both halves, as before.
-        for host in ["d.oxy.fi", "d-api.oxy.fi", "192.168.86.193:8094"] {
+        for host in ["den.example", "api.den.example", "192.0.2.10:8094"] {
             assert_eq!(status(host, "GET", "/health").await, StatusCode::OK, "{host}");
         }
-        assert_eq!(status("192.168.86.193:8094", "GET", "/").await, StatusCode::OK);
+        assert_eq!(status("192.0.2.10:8094", "GET", "/").await, StatusCode::OK);
         // A name with a port was refused when parsed, so it does not name the API half.
         assert_eq!(status("bad:8443", "GET", "/").await, StatusCode::OK);
     }
@@ -2378,7 +2370,7 @@ pub mod tests {
         Arc::get_mut(&mut h.state).unwrap().simkl_client_id = Some("simkl-public-id".to_owned());
         Arc::get_mut(&mut h.state).unwrap().cast_origin = Some("https://cast.example".to_owned());
         prepare_public_json(&mut h);
-        let answer = h.send("GET", "/config", None, &[("host", "d.oxy.fi")]).await;
+        let answer = h.send("GET", "/config", None, &[("host", "den.example")]).await;
         assert_eq!(answer.status(), StatusCode::OK);
         let config = body_json(answer).await;
         assert_eq!(config["simklClientId"], "simkl-public-id");
@@ -2386,7 +2378,7 @@ pub mod tests {
         assert_eq!(config["minSupportedVersion"], "0.1.0", "the kill-switch is untouched");
 
         let plain = split_harness();
-        let without = body_json(plain.send("GET", "/config", None, &[("host", "d.oxy.fi")]).await).await;
+        let without = body_json(plain.send("GET", "/config", None, &[("host", "den.example")]).await).await;
         assert!(without.get("simklClientId").is_none(), "unset is absent, not empty");
         assert!(without.get("castOrigin").is_none(), "unset is absent, not empty");
     }
@@ -2404,13 +2396,13 @@ pub mod tests {
             ("/routes", "max-age=60, stale-while-revalidate=600, stale-if-error=604800"),
             ("/version", "max-age=2592000, stale-while-revalidate=86400, stale-if-error=604800"),
         ] {
-            let first = h.send("GET", path, None, &[("host", "d.oxy.fi")]).await;
+            let first = h.send("GET", path, None, &[("host", "den.example")]).await;
             assert_eq!(first.status(), StatusCode::OK, "{path}");
             assert_eq!(first.headers()[header::CACHE_CONTROL], "no-cache", "{path}");
             assert_eq!(first.headers()["cdn-cache-control"], edge, "{path}");
             assert_eq!(first.headers()["cache-tag"], "den-edge", "{path}");
             let etag = first.headers()[header::ETAG].to_str().unwrap().to_owned();
-            let again = h.send("GET", path, None, &[("host", "d.oxy.fi"), ("if-none-match", &etag)]).await;
+            let again = h.send("GET", path, None, &[("host", "den.example"), ("if-none-match", &etag)]).await;
             assert_eq!(again.status(), StatusCode::NOT_MODIFIED, "{path}");
             assert_eq!(again.headers()[header::CACHE_CONTROL], "no-cache");
             assert_eq!(again.headers()["cdn-cache-control"], edge);
@@ -2421,10 +2413,10 @@ pub mod tests {
         // A different face is a different table, and its tag says so.
         let mut h = split_harness();
         Arc::get_mut(&mut h.state).unwrap().routes_public =
-            Some(crate::routes::parse("edge=https://d-api.oxy.fi"));
+            Some(crate::routes::parse("edge=https://api.den.example"));
         prepare_public_json(&mut h);
-        let public = h.send("GET", "/routes", None, &[("host", "d.oxy.fi")]).await;
-        let lan = h.send("GET", "/routes", None, &[("host", "192.168.86.193:8094")]).await;
+        let public = h.send("GET", "/routes", None, &[("host", "den.example")]).await;
+        let lan = h.send("GET", "/routes", None, &[("host", "192.0.2.10:8094")]).await;
         assert_ne!(public.headers()[header::ETAG], lan.headers()[header::ETAG]);
     }
 
@@ -2446,8 +2438,7 @@ pub mod tests {
     #[tokio::test]
     async fn config_carries_no_addresses() {
         let h = split_harness();
-        let config =
-            body_json(h.send("GET", "/config", None, &[("host", "192.168.86.193:8094")]).await).await;
+        let config = body_json(h.send("GET", "/config", None, &[("host", "192.0.2.10:8094")]).await).await;
         assert_eq!(config["minSupportedVersion"], "0.1.0");
         assert!(config.get("lan").is_none() && config.get("access").is_none(), "{config}");
     }
@@ -2482,17 +2473,17 @@ pub mod tests {
     #[tokio::test]
     async fn the_web_app_origin_gets_cors_and_no_other_origin_does() {
         let mut h = Harness::new();
-        Arc::get_mut(&mut h.state).unwrap().web_origins = vec!["https://pve.example".into()];
+        Arc::get_mut(&mut h.state).unwrap().web_origins = vec!["https://box.example".into()];
         let preflight = h
             .send(
                 "OPTIONS",
                 "/lib/0123456789abcdef/changes",
                 None,
-                &[("origin", "https://pve.example"), ("access-control-request-method", "GET")],
+                &[("origin", "https://box.example"), ("access-control-request-method", "GET")],
             )
             .await;
         assert_eq!(preflight.status(), StatusCode::NO_CONTENT);
-        assert_eq!(preflight.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "https://pve.example");
+        assert_eq!(preflight.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "https://box.example");
         let allowed = preflight.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS].to_str().unwrap();
         assert!(
             allowed.contains("x-den-library-token")
@@ -2506,8 +2497,8 @@ pub mod tests {
         let methods = preflight.headers()[header::ACCESS_CONTROL_ALLOW_METHODS].to_str().unwrap();
         assert!(methods.split(',').any(|method| method.trim() == "OPTIONS"), "{methods}");
 
-        let get = h.send("GET", "/health", None, &[("origin", "https://pve.example")]).await;
-        assert_eq!(get.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "https://pve.example");
+        let get = h.send("GET", "/health", None, &[("origin", "https://box.example")]).await;
+        assert_eq!(get.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "https://box.example");
         assert_eq!(get.headers()[header::VARY], "origin");
         let other = h.send("GET", "/health", None, &[("origin", "https://elsewhere.example")]).await;
         assert!(!other.headers().contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
@@ -2716,7 +2707,7 @@ pub mod tests {
     #[tokio::test]
     async fn authority_ports_and_dns_root_dots_do_not_bypass_public_host_boundaries() {
         let h = split_harness();
-        for host in ["d-api.oxy.fi:443", "D-API.OXY.FI.:443", "d-api.oxy.fi."] {
+        for host in ["api.den.example:443", "API.DEN.EXAMPLE.:443", "api.den.example."] {
             for path in ["/", "/index.html", "/scout/cfg/manifest.json"] {
                 assert_eq!(
                     h.send("GET", path, None, &[("host", host)]).await.status(),
@@ -2726,7 +2717,7 @@ pub mod tests {
             }
             assert_eq!(h.send("GET", "/health", None, &[("host", host)]).await.status(), StatusCode::OK);
         }
-        for host in ["d.oxy.fi:443", "D.OXY.FI.:443"] {
+        for host in ["den.example:443", "DEN.EXAMPLE.:443"] {
             assert_eq!(h.send("GET", "/", None, &[("host", host)]).await.status(), StatusCode::OK);
             assert_eq!(
                 h.send("GET", "/config", None, &[("host", host)]).await.status(),
@@ -2734,7 +2725,7 @@ pub mod tests {
                 "public client configuration answers on the web app's name too"
             );
         }
-        for host in ["d-api.oxy.fi:bad", "d-api.oxy.fi:999999", "user@d-api.oxy.fi"] {
+        for host in ["api.den.example:bad", "api.den.example:999999", "user@api.den.example"] {
             assert_eq!(h.send("GET", "/", None, &[("host", host)]).await.status(), StatusCode::NOT_FOUND);
         }
     }
