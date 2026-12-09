@@ -31,13 +31,49 @@ export interface Addon {
 }
 
 export const SCOUT = { name: 'scout', id: 'com.den.scout', path: '/scout' };
-/** Hearth's canonical id. The former id stays readable while already-deployed nodes roll forward. */
-export const DEN = { name: 'den', id: 'com.den.hearth', path: '/den' };
+/**
+ * Hearth's canonical id. The former id stays readable while already-deployed nodes roll forward. `capability` is what
+ * a manifest declaring `denCapabilities` must list to be taken for this service (den-spec capabilities-v1); the ids
+ * decide for a manifest without the field.
+ */
+export const DEN = {
+  name: 'den',
+  id: 'com.den.hearth',
+  path: '/den',
+  capability: 'playbackSessions',
+};
 export const DEN_IDS = [DEN.id, 'com.den.addon'] as const;
-export const ATLAS = { name: 'atlas', id: 'com.den.atlas', path: '/atlas' };
+export const ATLAS = { name: 'atlas', id: 'com.den.atlas', path: '/atlas', capability: 'dataset' };
 export const REEL = { name: 'reel', id: 'com.den.reel', path: '/reel' };
 
 const MANIFEST = '/manifest.json';
+
+/** What a live manifest must say to be the service a caller wants. */
+interface Wanted {
+  id: string | readonly string[];
+  capability?: string;
+}
+
+/**
+ * A Den addon's declared capabilities (den-spec capabilities-v1 §1): null when the manifest has no `denCapabilities`,
+ * or one that isn't a list of strings, so the caller keeps deciding by id.
+ */
+export function declaredCapabilities(
+  manifest: Record<string, unknown> | null | undefined,
+): Set<string> | null {
+  const value = manifest?.denCapabilities;
+  return Array.isArray(value) && value.every((name) => typeof name === 'string')
+    ? new Set(value as string[])
+    : null;
+}
+
+/** capabilities-v1 §3: a declared list decides alone; a manifest without one is judged by its id. */
+function identifies(body: Record<string, unknown> | null, want: Wanted): boolean {
+  const declared = declaredCapabilities(body);
+  if (want.capability && declared) return declared.has(want.capability);
+  const ids = typeof want.id === 'string' ? [want.id] : want.id;
+  return typeof body?.id === 'string' && ids.includes(body.id);
+}
 
 /** Where this page would ask the plugin at `url`, when it is the service `want` names; null otherwise. */
 function place(url: string, routes: Routes, want: { name: string; path: string }): Addon | null {
@@ -123,7 +159,7 @@ function configOf(install: string, mount: string): string | null {
  */
 async function readManifest(
   manifest: string,
-  id: string | readonly string[],
+  want: Wanted,
   fetchImpl: typeof fetch,
 ): Promise<Record<string, unknown> | null | undefined> {
   let res: Response;
@@ -136,8 +172,7 @@ async function readManifest(
   try {
     if (!res.ok) return null;
     const body = (await res.json()) as Record<string, unknown> | null;
-    const ids = typeof id === 'string' ? [id] : id;
-    return typeof body?.id === 'string' && ids.includes(body.id) ? body : null;
+    return identifies(body, want) ? body : null;
   } catch {
     return null;
   }
@@ -218,7 +253,7 @@ async function hasActivity(base: string, fetchImpl: typeof fetch): Promise<boole
 export async function findAddon(
   plugins: string[],
   routes: Routes,
-  want: { name: string; id: string | readonly string[]; path: string },
+  want: { name: string; path: string } & Wanted,
   fetchImpl: typeof fetch = relayFetch,
 ): Promise<Addon | null> {
   const candidates = plugins
@@ -227,7 +262,7 @@ export async function findAddon(
   if (!candidates.length) return null;
   const matches = await Promise.all(
     candidates.map(async (addon) =>
-      (await readManifest(`${addon.base}${MANIFEST}`, want.id, fetchImpl)) ? addon : null,
+      (await readManifest(`${addon.base}${MANIFEST}`, want, fetchImpl)) ? addon : null,
     ),
   );
   return matches.find((addon) => addon !== null) ?? null;
@@ -237,6 +272,9 @@ export async function findAddon(
  * The stream source used by playback: legacy Scout, or the combined Den addon. The latter opts the browser into
  * Hearth-owned playback only when its configured playback route answers the versioned capability probe. A concealed
  * 404, an unsupported minimum, or a failed probe keeps the existing Remux client.
+ *
+ * Hearth's routes are offered as its manifest declares them (den-spec capabilities-v1); a manifest without
+ * `denCapabilities` was matched by Hearth's id, which implied every one of them.
  */
 export async function findScout(
   plugins: string[],
@@ -249,22 +287,30 @@ export async function findScout(
   const [legacy, denMatches] = await Promise.all([
     findAddon(plugins, routes, SCOUT, fetchImpl),
     Promise.all(
-      denCandidates.map(async (addon) =>
-        (await readManifest(`${addon.base}${MANIFEST}`, DEN_IDS, fetchImpl)) ? addon : null,
-      ),
+      denCandidates.map(async (addon) => {
+        const manifest = await readManifest(
+          `${addon.base}${MANIFEST}`,
+          { ...DEN, id: DEN_IDS },
+          fetchImpl,
+        );
+        return manifest ? { addon, manifest } : null;
+      }),
     ),
   ]);
   if (legacy) return legacy;
-  const den = denMatches.find((addon) => addon !== null);
-  if (!den) return null;
+  const match = denMatches.find((found) => found !== null);
+  if (!match) return null;
+  const den = match.addon;
+  const declared = declaredCapabilities(match.manifest);
+  const offers = (capability: string) => declared === null || declared.has(capability);
   const [playbackSupported, activitySupported] = await Promise.all([
-    hasPlayback(den.base, fetchImpl),
-    hasActivity(den.base, fetchImpl),
+    offers('playbackSessions') ? hasPlayback(den.base, fetchImpl) : false,
+    offers('activity') ? hasActivity(den.base, fetchImpl) : false,
   ]);
   return {
     ...den,
-    read: `${den.base}/read`,
-    jobs: `${den.base}/jobs`,
+    ...(offers('readResources') ? { read: `${den.base}/read` } : {}),
+    ...(offers('jobs') ? { jobs: `${den.base}/jobs` } : {}),
     ...(activitySupported ? { activity: `${den.base}/activity` } : {}),
     ...(playbackSupported ? { playback: `${den.base}/playback` } : {}),
   };
@@ -281,7 +327,7 @@ export async function findAtlas(
 ): Promise<Addon | null | undefined> {
   const plugin = await findAddon(plugins, routes, ATLAS, fetchImpl);
   if (plugin) return plugin;
-  const here = await readManifest(`${ATLAS.path}${MANIFEST}`, ATLAS.id, fetchImpl);
+  const here = await readManifest(`${ATLAS.path}${MANIFEST}`, ATLAS, fetchImpl);
   return here ? { install: ATLAS.path, base: ATLAS.path } : here;
 }
 
