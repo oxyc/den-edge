@@ -30,6 +30,9 @@ export interface PlaybackWant {
     readiness?: 'ready' | 'preparing' | 'unavailable' | 'unknown';
   };
   interfaceLocale: string;
+  audio?: string[];
+  subtitleLanguages?: string[];
+  originalLanguage?: string;
   /** Transport intent used only by Edge's receiver/listener boundary; Hearth ignores it. */
   player?: 'native' | 'hls.js' | 'cast' | 'airplay';
   ipv4Hint?: string;
@@ -320,6 +323,7 @@ function sessionOf(shared: SharedOperation, answer: Json, timing?: string | null
     selectTracks: (nextAudio, nextSubtitle) =>
       selectTracks(shared, sessionId, allowedActions, nextAudio, nextSubtitle),
     renew: () => renewSession(shared, sessionId, allowedActions),
+    heartbeat: (signal) => heartbeatSession(shared, sessionId, signal),
   };
   return session;
 }
@@ -379,6 +383,35 @@ async function renewSession(
     : sessionOf(shared, result.body, result.response.headers.get('server-timing'));
 }
 
+async function heartbeatSession(
+  shared: SharedOperation,
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<'alive' | 'expired' | 'error'> {
+  try {
+    const deadline = AbortSignal.timeout(10_000);
+    const response = await shared.fetchImpl(
+      `${shared.base}/sessions/${encodeURIComponent(sessionId)}/heartbeat`,
+      {
+        method: 'POST',
+        headers: playbackHeaders(shared.want.interfaceLocale),
+        body: JSON.stringify({ v: 1 }),
+        cache: 'no-store',
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      },
+    );
+    if (response.ok) return 'alive';
+    if (response.status === 410) return 'expired';
+    if (response.status === 404) {
+      const body = record(await response.json().catch(() => null));
+      if (body?.v === 1 && body.error === 'not_found') return 'expired';
+    }
+    return 'error';
+  } catch {
+    return 'error';
+  }
+}
+
 export async function startPlayback(
   base: string,
   want: PlaybackWant,
@@ -394,6 +427,11 @@ export async function startPlayback(
       selection: want.selection,
       delivery: want.delivery,
       ...(!replace && want.continuityId ? { continuityId: want.continuityId } : {}),
+      ...(want.audio?.length ? { audio: want.audio } : {}),
+      ...(want.subtitleLanguages !== undefined
+        ? { subtitleLanguages: want.subtitleLanguages }
+        : {}),
+      ...(want.originalLanguage ? { originalLanguage: want.originalLanguage } : {}),
       ...(want.player ? { player: want.player } : {}),
       ...(want.ipv4Hint ? { ipv4Hint: want.ipv4Hint } : {}),
       ...(want.noHint ? { noHint: true } : {}),

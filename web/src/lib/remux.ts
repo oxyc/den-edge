@@ -30,6 +30,7 @@ export interface Session {
     close: () => void;
     selectTracks: (audio: string, subtitle: string) => Promise<Session | null>;
     renew: () => Promise<Session | null>;
+    heartbeat?: (signal?: AbortSignal) => Promise<'alive' | 'expired' | 'error'>;
   };
   /** A session-bound alignment control; never the source URL or an addon credential. */
   subtitleResync?:
@@ -1325,8 +1326,19 @@ export function endSession(
  * segment requests playback itself makes already say so. Not for a session the cast page plays, which has no
  * pause of this page's own to protect: its own frame, not this one, is what would go away.
  */
-export function sendHeartbeat(session: Session, fetchImpl: typeof fetch = fetch): void {
-  if (session.neutral || session.external || playedInCastPage(session)) return;
+export function sendHeartbeat(
+  session: Session,
+  fetchImpl: typeof fetch = fetch,
+  onExpired?: () => void,
+): void {
+  if (session.external) return;
+  if (session.neutral) {
+    void session.neutral.heartbeat?.().then((status) => {
+      if (status === 'expired') onExpired?.();
+    });
+    return;
+  }
+  if (playedInCastPage(session)) return;
   const url =
     session.control?.heartbeat ?? session.playlist.replace(/\/master\.m3u8$/, '/heartbeat');
   void fetchImpl(url, { method: 'POST' }).catch(() => undefined);

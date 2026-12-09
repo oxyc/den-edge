@@ -304,4 +304,54 @@ describe('neutral Hearth playback', () => {
     });
     expect(globalThis.location.reload).toHaveBeenCalledOnce();
   });
+
+  it('forwards audio, subtitleLanguages (including empty) and originalLanguage and sends neutral heartbeats', async () => {
+    let heartbeats = 0;
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/heartbeat')) {
+        heartbeats += 1;
+        if (heartbeats === 1)
+          return new Response(JSON.stringify({ alive: true, v: 1 }), { status: 200 });
+        if (heartbeats === 2)
+          return new Response(JSON.stringify({ error: 'session_expired', v: 1 }), { status: 410 });
+        if (heartbeats === 3)
+          return new Response(JSON.stringify({ error: 'not_found', v: 1 }), { status: 404 });
+        return new Response('Not Found', { status: 404 });
+      }
+      return Response.json(answer);
+    });
+    const session = await startPlayback(
+      '/den/config/playback',
+      {
+        ...want,
+        audio: ['en', 'sv'],
+        subtitleLanguages: ['sv', 'en'],
+        originalLanguage: 'en',
+      },
+      fetchImpl,
+    );
+    if ('failure' in session || !session.neutral?.heartbeat) {
+      throw new Error('expected neutral session with heartbeat');
+    }
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body))).toMatchObject({
+      audio: ['en', 'sv'],
+      subtitleLanguages: ['sv', 'en'],
+      originalLanguage: 'en',
+    });
+    await expect(session.neutral.heartbeat()).resolves.toBe('alive');
+    await expect(session.neutral.heartbeat()).resolves.toBe('expired');
+    await expect(session.neutral.heartbeat()).resolves.toBe('expired');
+    await expect(session.neutral.heartbeat()).resolves.toBe('error');
+    expect(String(fetchImpl.mock.calls[1]![0])).toBe(
+      '/den/config/playback/sessions/session_opaque/heartbeat',
+    );
+    expect(JSON.parse(String(fetchImpl.mock.calls[1]![1]?.body))).toEqual({ v: 1 });
+
+    // Explicit empty subtitleLanguages is preserved so incompatible surfaces can disable external subs.
+    await startPlayback('/den/config/playback', { ...want, subtitleLanguages: [] }, fetchImpl);
+    expect(JSON.parse(String(fetchImpl.mock.calls[5]![1]?.body))).toMatchObject({
+      subtitleLanguages: [],
+    });
+  });
 });

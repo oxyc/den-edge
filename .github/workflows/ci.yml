@@ -500,7 +500,7 @@ jobs:
         id: hearth
         run: |
           set -euo pipefail
-          foundation=9e3afeb9819def9dac371ee8671df203af752a61
+          foundation=d6fdb648479733e7495554ff43b6ec8f9ac279b1
           git clone --quiet --filter=blob:none https://github.com/oxyc/den-hearth.git den-hearth
           git -C den-hearth fetch --quiet origin "$foundation"
           git -C den-hearth cat-file -e "$foundation:crates/hearth/src/stub.rs"

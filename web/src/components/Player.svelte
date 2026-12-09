@@ -1847,6 +1847,9 @@
             readiness: binding.readiness,
           },
           interfaceLocale: interfaceLocale(interfaceLanguage),
+          ...(audio.length ? { audio } : {}),
+          subtitleLanguages: compatibleSubtitles ? subtitleLanguages : [],
+          ...(title.originalLanguage ? { originalLanguage: title.originalLanguage } : {}),
           player: request.player,
           ...(request.noHint ? { noHint: true } : {}),
           ...(request.wideListener ? { wideListener: true } : {}),
@@ -2706,7 +2709,28 @@
     };
     let nativeExpiryProbe: AbortController | undefined;
     const probeNativeExpiry = async () => {
-      if (nativeExpiryProbe || current.neutral || current.publicBase) return;
+      if (nativeExpiryProbe) return;
+      if (current.neutral) {
+        const probe = new AbortController();
+        nativeExpiryProbe = probe;
+        const status = await current.neutral.heartbeat?.(probe.signal);
+        if (
+          nativeExpiryProbe !== probe ||
+          session !== current ||
+          failure ||
+          !stalling ||
+          document.visibilityState === 'hidden'
+        )
+          return;
+        if (status === 'expired') {
+          if (!(await renewNeutral(current)) && session === current && !ended && !element.ended)
+            lose(element.currentTime || lastPosition || 0);
+        } else {
+          nativeExpiryProbe = undefined;
+        }
+        return;
+      }
+      if (current.publicBase) return;
       const probe = new AbortController();
       nativeExpiryProbe = probe;
       const answer = await segmentAnswer(current, stalledAt(), (input, init) => {
@@ -2740,10 +2764,10 @@
       updateStallProgress();
       clearInterval(stallTimer);
       stallTimer = setInterval(updateStallProgress, 500);
-      if (__DEN_TV__ && playsNatively) void probeNativeExpiry();
+      if ((__DEN_TV__ || current.neutral) && playsNatively) void probeNativeExpiry();
     };
     const onStallResume = () => {
-      if (__DEN_TV__) {
+      if (__DEN_TV__ || current.neutral) {
         nativeExpiryProbe?.abort();
         nativeExpiryProbe = undefined;
       }
@@ -2912,7 +2936,7 @@
         ? undefined
         : (current.control?.report ?? reportUrlOf(current.playlist));
     const stopWatching = () => {
-      if (__DEN_TV__) {
+      if (__DEN_TV__ || current.neutral) {
         nativeExpiryProbe?.abort();
         nativeExpiryProbe = undefined;
       }
@@ -4641,15 +4665,32 @@
       progressLength() ?? 0,
       true,
     );
-    if (session) {
-      sendHeartbeat(session);
+    if (session && !failure && !ended && !video?.ended) {
+      const ping = () => {
+        const current = session;
+        if (!current || failure || ended || video?.ended) {
+          clearInterval(heartbeat);
+          return;
+        }
+        sendHeartbeat(current, undefined, () => {
+          if (session !== current || failure || ended || video?.ended) return;
+          void renewNeutral(current).then((renewed) => {
+            if (!renewed && session === current && !failure && !ended && !video?.ended) {
+              clearInterval(heartbeat);
+              lose(video?.currentTime || remoteTime || lastPosition || 0);
+            }
+          });
+        });
+      };
+      ping();
       clearInterval(heartbeat);
-      heartbeat = setInterval(() => session && sendHeartbeat(session), HEARTBEAT_MS);
+      heartbeat = setInterval(ping, HEARTBEAT_MS);
     }
   }
 
   /** The end: count down to the next episode, when there is one. */
   function finished() {
+    clearInterval(heartbeat);
     if (tv) setTvPlaybackActive(false);
     if (customTransport) {
       tvPaused = true;
