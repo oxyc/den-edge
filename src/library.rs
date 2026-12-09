@@ -244,7 +244,7 @@ fn read_error(e: io::Error) -> Response {
 
 /// Who may start a library (env `NEW_LIBRARIES`). `Members`: only a device that proves it holds another library here
 /// (`MEMBER_HEADER`), which is what a TV moving its library to a new key does, so a stranger reaching the public
-/// device API can't use the relay as storage (den #8), or a live guest grant that reserved this very library once
+/// device API can't use the relay as storage, or a live guest grant that reserved this very library once
 /// (`grants::reserved_for`, den-edge#390). `Open`, the default, lets any first write start one.
 ///
 /// `Visitors` lets anyone start one, as a visitor's: a library whose first write carries no proof of a library that
@@ -1328,7 +1328,7 @@ fn reset_headers(headers: &axum::http::HeaderMap) -> Result<(Option<u64>, Option
 
 /// The library's owner ends it — a rekey moved the library to a new key (issue #8, audit #2). Its log and rows
 /// are gone, and the id is retired: a device still holding the old key gets `410 library_moved` rather than
-/// quietly starting the library over (den #12, S5). A key reset names the head it copied through (`base`, refused
+/// quietly starting the library over. A key reset names the head it copied through (`base`, refused
 /// with `409 head_changed` once the library moved past it) and a tag of the library it moved to (`successor`, which
 /// the `410` then names, so a device that reset concurrently or lost this answer can tell whether the move was its
 /// own). A DELETE to an id already retired gets that same `410`.

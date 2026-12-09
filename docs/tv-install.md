@@ -1,11 +1,11 @@
 # Install Den on an Android, LG, or Samsung TV
 
-Den's production TV endpoint is `https://den-tv.oxy.fi`. The Android and LG apps are small launchers for that hosted
+The examples below use `https://tv.den.example` as the TV endpoint (your `TV_WEB_HOSTS`). The Android and LG apps are small launchers for that hosted
 UI. Samsung requires its UI inside a locally signed widget, so its package uses the existing
-`https://d-api.oxy.fi` device API and `https://d.oxy.fi` service routes directly. Video continues over Den's
+`https://api.den.example` device API and `https://den.example` service routes directly. Video continues over Den's
 signed media route; it is not sent through Cloudflare Tunnel.
 
-Opening `https://den-tv.oxy.fi/?tv-diagnostics=1` in a desktop browser is a useful availability check, but it does
+Opening `https://tv.den.example/?tv-diagnostics=1` in a desktop browser is a useful availability check, but it does
 not install anything and does not prove a TV decoder.
 
 ## Android TV and Google TV
@@ -143,7 +143,7 @@ developer key, installs Den, and opens it.
 
 ### LG updates and Developer Mode expiry
 
-- **Ordinary Den updates need no reinstall.** The launcher always opens `https://den-tv.oxy.fi`, so UI fixes and
+- **Ordinary Den updates need no reinstall.** The launcher always opens `https://tv.den.example`, so UI fixes and
   features arrive the next time Den loads. Reinstall only when the
   [LG webOS releases](https://github.com/oxyc/den-edge/releases?q=tv-webos) contain a newer launcher, or after the TV
   has removed the app.
@@ -230,7 +230,7 @@ USB widget installation is not supported.
 
 ### Samsung updates and certificates
 
-- Samsung's app contains the TV bundle rather than loading it from `den-tv.oxy.fi`. Backend/service changes arrive
+- Samsung's app contains the TV bundle rather than loading it from `tv.den.example`. Backend/service changes arrive
   without reinstalling, but an intentionally published **Samsung TV UI release requires installing its current
   `.wgt`**. Ordinary Den Edge releases do not publish a new widget automatically.
 - Keep Apps2Samsung's data or export its backup. Samsung requires an update to use the same author certificate as the
@@ -248,13 +248,13 @@ and [Tizen CLI](https://developer.samsung.com/smarttv/develop/getting-started/us
 After a den-edge update and tunnel configuration change:
 
 ```sh
-curl -fsS https://den-tv.oxy.fi/ | grep -F '<title>Den TV</title>'
-curl -fsS https://d-api.oxy.fi/version
-curl -sS -D- -o /dev/null -H 'Origin: https://den-tv.oxy.fi' https://d-api.oxy.fi/config \
-  | tr -d '\r' | grep -Fi 'access-control-allow-origin: https://den-tv.oxy.fi'
-curl -sS -D- -o /dev/null -H 'Origin: https://den-tv.oxy.fi' https://d.oxy.fi/reel/health \
-  | tr -d '\r' | grep -Fi 'access-control-allow-origin: https://den-tv.oxy.fi'
+curl -fsS https://tv.den.example/ | grep -F '<title>Den TV</title>'
+curl -fsS https://api.den.example/version
+curl -sS -D- -o /dev/null -H 'Origin: https://tv.den.example' https://api.den.example/config \
+  | tr -d '\r' | grep -Fi 'access-control-allow-origin: https://tv.den.example'
+curl -sS -D- -o /dev/null -H 'Origin: https://tv.den.example' https://den.example/reel/health \
+  | tr -d '\r' | grep -Fi 'access-control-allow-origin: https://tv.den.example'
 ```
 
-Do not put an interactive Cloudflare Access application in front of `den-tv.oxy.fi` or `d-api.oxy.fi`. The TV app
+Do not put an interactive Cloudflare Access application in front of `tv.den.example` or `api.den.example`. The TV app
 uses Den's own pairing/member credentials; a browser login page would break startup and background requests.

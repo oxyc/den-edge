@@ -50,8 +50,8 @@ import type { PlaybackEvidence } from './playbackStats';
 
 const want: Want = {
   imdb: 'tt0111161',
-  scout: 'http://192.168.86.193:8080/sealed-cfg',
-  subtitles: ['http://192.168.86.193:8092/reel-cfg', 'http://192.168.86.193:8093/subs-cfg'],
+  scout: 'http://192.168.1.10:8080/sealed-cfg',
+  subtitles: ['http://192.168.1.10:8092/reel-cfg', 'http://192.168.1.10:8093/subs-cfg'],
   subtitleLanguages: ['en'],
   audio: ['en-US'],
   videoCodecs: ['h264'],
@@ -688,8 +688,8 @@ describe('localNetworkRefused', () => {
 });
 
 describe('findRemux', () => {
-  const lan = 'http://192.168.86.193:8095/remux';
-  const tailnet = 'https://pve.example:8443/remux';
+  const lan = 'http://192.168.1.10:8095/remux';
+  const tailnet = 'https://box.example:8443/remux';
   const entries = [
     { url: lan },
     { url: tailnet },
@@ -766,7 +766,7 @@ describe('findRemux', () => {
     );
     expect(asked).toBe(`${tailnet}/session`);
     expect(result).toMatchObject({
-      playlist: 'https://pve.example:8443/remux/s/sid/sig/master.m3u8',
+      playlist: 'https://box.example:8443/remux/s/sid/sig/master.m3u8',
     });
   });
 
@@ -814,7 +814,7 @@ describe('findRemux', () => {
 });
 
 describe('linkLimit', () => {
-  const tailnet = 'https://pve.example.ts.net:8443/remux';
+  const tailnet = 'https://box.example.ts.net:8443/remux';
   beforeEach(forgetLinks);
 
   /**
@@ -880,7 +880,7 @@ describe('linkLimit', () => {
 
   it('asks for nothing at home, or where the link can’t be timed', async () => {
     const measured = link([[0, 1]]);
-    expect(await linkLimit('http://192.168.86.193:8095/remux', measured.fetchImpl)).toBeUndefined();
+    expect(await linkLimit('http://192.168.1.10:8095/remux', measured.fetchImpl)).toBeUndefined();
     expect(measured.asked, 'no probe on the LAN').toEqual([]);
     expect(await linkLimit(tailnet, measured.fetchImpl, measured.now), 'one chunk').toBeUndefined();
     forgetLinks();
@@ -891,13 +891,13 @@ describe('linkLimit', () => {
   });
 
   it('tells the home network from the tailnet and the internet', () => {
-    expect(onLan('http://192.168.86.193:8095/remux')).toBe(true);
+    expect(onLan('http://192.168.1.10:8095/remux')).toBe(true);
     expect(onLan('http://10.0.0.5:8095/remux')).toBe(true);
     expect(onLan('http://172.20.1.1/remux')).toBe(true);
     expect(onLan('http://172.32.0.1/remux')).toBe(false);
     expect(onLan('http://100.101.1.2:8095/remux'), 'a tailnet address').toBe(false);
     expect(onLan(tailnet)).toBe(false);
-    expect(onLan('/remux', 'http://192.168.86.193:8094/'), 'its own origin, at home').toBe(true);
+    expect(onLan('/remux', 'http://192.168.1.10:8094/'), 'its own origin, at home').toBe(true);
     expect(onLan('/remux', 'https://d.example/')).toBe(false);
   });
 
@@ -1289,7 +1289,7 @@ const refusing = {
 } as unknown as Storage;
 
 describe('rememberedLink', () => {
-  const tailnet = 'https://pve.example.ts.net:8443/remux';
+  const tailnet = 'https://box.example.ts.net:8443/remux';
 
   it('keeps a route’s link for six hours, and only that route’s', () => {
     const storage = memoryStorage();
@@ -1459,7 +1459,7 @@ describe('premeasureLink', () => {
     expect(asked).toBe(1);
 
     const home = idleness();
-    premeasureLink('http://192.168.86.193:8095/remux', { storage, idle: home.idle });
+    premeasureLink('http://192.168.1.10:8095/remux', { storage, idle: home.idle });
     expect(home.waiting).toBe(false);
     warn.mockRestore();
   });
@@ -1507,7 +1507,7 @@ describe('login', () => {
   });
 
   it('uses the returned browser token for this remux only, without third-party cookies', async () => {
-    const base = 'https://pve.example:8443/remux';
+    const base = 'https://box.example:8443/remux';
     let loginHeaders: Headers | undefined;
     expect(
       await login(
@@ -1905,11 +1905,11 @@ describe('listReleases', () => {
         calls.push([String(input), init]);
         return answer(200, releases);
       },
-      'https://pve.example:8443/remux',
+      'https://box.example:8443/remux',
     );
     // A den-remux that gives no verdict is taken to play everything.
     expect(list).toEqual([{ label: '1080p • WEB-DL', filename: 'a.mkv', size: 1, plays: 'yes' }]);
-    expect(calls[0]![0]).toBe('https://pve.example:8443/remux/releases');
+    expect(calls[0]![0]).toBe('https://box.example:8443/remux/releases');
     expect(JSON.parse(String(calls[0]![1]!.body))).toEqual({
       imdb: 'tt0903624',
       scout: want.scout,

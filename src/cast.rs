@@ -75,10 +75,11 @@ impl Subtitles {
 }
 
 /// Who may frame the page, space-separated (read trimmed: an empty `DEN_PARENT_ORIGINS_EXTRA` leaves a trailing
-/// space). The page is built with the same list (`VITE_DEN_PARENT_ORIGINS`) and answers only their messages.
+/// space). The page is built with the same list (`VITE_DEN_PARENT_ORIGINS`) and answers only their messages. The
+/// image build requires `DEN_PARENT_ORIGINS`; a plain `cargo build` allows only the one-command contributor origin.
 const PARENT_ORIGINS: &str = match option_env!("DEN_PARENT_ORIGINS") {
     Some(value) => value,
-    None => "https://d.oxy.fi http://localhost:5173",
+    None => "http://localhost:5173",
 };
 
 /// A Cast application id as Google's console issues one (eight hex digits), uppercased; None for anything else.
@@ -278,7 +279,7 @@ mod tests {
         assert!(PARENT_ORIGINS.split_ascii_whitespace().any(|origin| origin == "http://localhost:5173"));
     }
 
-    /// A den-edge serving the web app on `d.oxy.fi` and the Cast page on `cast.example`.
+    /// A den-edge serving the web app on `den.example` and the Cast page on `cast.example`.
     fn harness() -> Harness {
         let web = temp_dir();
         std::fs::create_dir_all(web.join("assets")).unwrap();
@@ -292,9 +293,9 @@ mod tests {
         std::fs::write(cast.join("icon.svg"), "<svg/>").unwrap();
         Harness::in_dir_with(temp_dir(), |state| {
             state.web_dir = Some(web);
-            state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
-            state.api_hosts = crate::parse_hosts("API_HOSTS", "d-api.oxy.fi");
-            state.web_origins = vec!["https://d.oxy.fi".into(), "https://cast.example".into()];
+            state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
+            state.api_hosts = crate::parse_hosts("API_HOSTS", "api.den.example");
+            state.web_origins = vec!["https://den.example".into(), "https://cast.example".into()];
             state.cast_origin = Some("https://cast.example".into());
             state.cast_dir = Some(cast);
         })
@@ -508,14 +509,14 @@ mod tests {
     #[tokio::test]
     async fn other_names_never_serve_the_cast_page() {
         let h = harness();
-        for host in ["d.oxy.fi", "d-api.oxy.fi", "den.lan", "cast.example.evil"] {
+        for host in ["den.example", "api.den.example", "den.lan", "cast.example.evil"] {
             let health = h.send("GET", "/health", None, &[("host", host)]).await;
             assert_eq!(health.status(), StatusCode::OK, "{host}");
             assert!(health.headers().contains_key("x-request-id"), "{host}");
             let asset = h.send("GET", "/assets/app.js", None, &[("host", host)]).await;
             assert_eq!(asset.status(), StatusCode::NOT_FOUND, "{host}");
         }
-        let web = h.send("GET", "/", None, &[("host", "d.oxy.fi")]).await;
+        let web = h.send("GET", "/", None, &[("host", "den.example")]).await;
         assert_eq!(body_text(web).await, "<!doctype html><title>Den</title>");
     }
 

@@ -211,7 +211,7 @@ pub struct AppState {
     /// The ones among them whose `CF-Connecting-IP` counts: entries written `cf:<ip>`, for `cloudflared`.
     pub cloudflare_proxies: Vec<std::net::IpAddr>,
     /// The web app's public names (env `WEB_HOSTS`, comma-separated). A request for one gets the web app and none
-    /// of the device API (`handler::Face`, oxyc/den#15); route authorization, not Access, protects its operations.
+    /// of the device API (`handler::Face`); route authorization, not Access, protects its operations.
     pub web_hosts: Vec<String>,
     /// The device API's public names (env `API_HOSTS`). A request for one gets the device routes and never the
     /// web app, so each public name serves only its own half (`handler::Face`).
@@ -253,7 +253,7 @@ pub struct AppState {
     /// Households whose aborted key reset still has declared successor libraries to delete
     /// (`library::reset_lock`): filled from the sweep hints at startup and when a reset ends, drained by the sweep.
     pub reset_sweeps: Mutex<HashSet<String>>,
-    /// Path prefix → addon LAN origin (env `ADDON_RELAY`: `/scout=http://192.168.86.193:8080,…`): what the web app
+    /// Path prefix → addon LAN origin (env `ADDON_RELAY`: `/scout=http://192.168.1.10:8080,…`): what the web app
     /// asks on its own origin and den-edge fetches from the addon (`relay.rs`).
     pub relays: Vec<(String, String)>,
     pub relay_client: relay::RelayClient,
@@ -282,6 +282,9 @@ pub struct AppState {
     /// and den-reel's, for a trailer. Reel's were missing, so the policy refused every trailer on the public
     /// and tailnet names.
     pub media_origins: Vec<String>,
+    /// Extra https sources for the web app's `media-src` and `connect-src` (env `CSP_MEDIA_ORIGINS`, space- or
+    /// comma-separated; `web::csp_source` says what is accepted). Empty unless set.
+    pub csp_media_origins: Vec<String>,
     /// Public IP-literal origin handed only to a proven member after the listener helper opened it.
     pub public_media_base: Option<String>,
     /// The same den-remux on the home network, over https, handed with the public base — but only to a client whose
@@ -529,6 +532,7 @@ impl AppState {
             routes_public: None,
             prepared_public_json: None,
             media_origins: Vec::new(),
+            csp_media_origins: Vec::new(),
             public_media_base: None,
             lan_media_base: None,
             home_address: home::HomeAddress::default(),
@@ -707,6 +711,8 @@ async fn main() {
     state.routes = env_opt("ROUTES").map(|v| routes::parse(&v)).unwrap_or_default();
     state.routes_public = env_opt("ROUTES_PUBLIC").map(|v| routes::parse(&v));
     state.media_origins = routes::media_origins(&state.routes);
+    state.csp_media_origins =
+        env_opt("CSP_MEDIA_ORIGINS").map(|v| web::parse_csp_media_origins(&v)).unwrap_or_default();
     state.public_media_base = env_opt("PUBLIC_MEDIA_BASE").and_then(|value| {
         origin(&value).filter(|value| value.starts_with("https://")).or_else(|| {
             eprintln!("PUBLIC_MEDIA_BASE must be a bare https origin — disabling it");
@@ -1701,7 +1707,7 @@ mod tests {
             "https://media.example",
             "http://10.0.0.8:8090",
             "http://172.20.1.8",
-            "http://192.168.86.8:8090",
+            "http://192.168.1.8:8090",
             "http://hearth.local:8090",
         ] {
             assert!(lan_media_origin(accepted), "{accepted}");

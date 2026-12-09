@@ -1,5 +1,5 @@
 // den-remux copies AV1 for a browser that reports it decodes it, naming it in the master by its long `av01…` codec
-// string and, for HDR, `VIDEO-RANGE=PQ` (oxyc/den#40). Codec lab measures whether a browser decodes AV1; this asks
+// string and, for HDR, `VIDEO-RANGE=PQ`. Codec lab measures whether a browser decodes AV1; this asks
 // whether it takes Remux's own copy. The fixtures under `media/remux-av1/` are what a real Remux session served —
 // master, media playlist, init and segments, unedited — written by den-hearth's end-to-end tests:
 //

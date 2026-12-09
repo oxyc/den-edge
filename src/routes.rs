@@ -1,4 +1,4 @@
-//! The routes table (den-spec `wire/routes-v1.md`, oxyc/den#16): for each service, every address a client may try,
+//! The routes table (den-spec `wire/routes-v1.md`): for each service, every address a client may try,
 //! in order — LAN, tailnet, public — as the deployment builds it (env `ROUTES`). `GET /routes` serves all of it on
 //! every name: a client away from home still holds install URLs issued on the LAN, and needs the LAN entries to tell
 //! which service each one is.
@@ -142,8 +142,8 @@ pub fn media_origins(routes: &Routes) -> Vec<String> {
 mod tests {
     use super::*;
 
-    const TABLE: &str = "scout=http://192.168.86.193:8080 https://PVE.example:8443/scout/ access:https://d-scout.oxy.fi;\
-        remux=http://192.168.86.193:8095/remux https://pve.example:8443/remux access:https://d-remux.oxy.fi/remux";
+    const TABLE: &str = "scout=http://192.0.2.10:8080 https://Box.Example:8443/scout/ access:https://scout.den.example;\
+        remux=http://192.0.2.10:8095/remux https://box.example:8443/remux access:https://remux.den.example/remux";
 
     #[test]
     fn a_table_parses_and_a_bad_entry_is_skipped() {
@@ -153,9 +153,9 @@ mod tests {
         assert_eq!(
             routes[0].1,
             [
-                Entry { url: "http://192.168.86.193:8080".into(), access: false },
-                Entry { url: "https://pve.example:8443/scout".into(), access: false },
-                Entry { url: "https://d-scout.oxy.fi".into(), access: true },
+                Entry { url: "http://192.0.2.10:8080".into(), access: false },
+                Entry { url: "https://box.example:8443/scout".into(), access: false },
+                Entry { url: "https://scout.den.example".into(), access: true },
             ]
         );
         assert_eq!(routes[2].1, [Entry { url: "http://10.0.0.2:8081".into(), access: false }]);
@@ -168,9 +168,9 @@ mod tests {
         assert_eq!(
             table["addons"]["scout"],
             json!([
-                { "url": "http://192.168.86.193:8080" },
-                { "url": "https://pve.example:8443/scout" },
-                { "url": "https://d-scout.oxy.fi", "access": true }
+                { "url": "http://192.0.2.10:8080" },
+                { "url": "https://box.example:8443/scout" },
+                { "url": "https://scout.den.example", "access": true }
             ])
         );
     }
@@ -186,12 +186,12 @@ mod tests {
         ] {
             assert!(private(url), "{url}");
         }
-        assert!(!private("https://d-api.oxy.fi") && !private("http://172.32.0.1"));
+        assert!(!private("https://api.den.example") && !private("http://172.32.0.1"));
     }
 
     #[test]
     fn the_player_may_fetch_from_den_remuxs_https_origins() {
-        assert_eq!(media_origins(&parse(TABLE)), ["https://pve.example:8443", "https://d-remux.oxy.fi"]);
+        assert_eq!(media_origins(&parse(TABLE)), ["https://box.example:8443", "https://remux.den.example"]);
     }
 
     /// A trailer is fetched from reel itself, so the policy has to name it the same way — once, though both
@@ -199,11 +199,11 @@ mod tests {
     #[test]
     fn a_page_may_fetch_a_trailer_from_den_reels_https_origins() {
         let table = format!(
-            "{TABLE};reel=http://192.168.86.193:8092 https://pve.example:8443/reel access:https://d-reel.oxy.fi"
+            "{TABLE};reel=http://192.0.2.10:8092 https://box.example:8443/reel access:https://reel.den.example"
         );
         assert_eq!(
             media_origins(&parse(&table)),
-            ["https://pve.example:8443", "https://d-remux.oxy.fi", "https://d-reel.oxy.fi"]
+            ["https://box.example:8443", "https://remux.den.example", "https://reel.den.example"]
         );
     }
 }

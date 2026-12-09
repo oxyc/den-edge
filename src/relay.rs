@@ -1,4 +1,4 @@
-//! The addons' JSON routes relayed from the web app's own origin (`ADDON_RELAY`, oxyc/den#15). On its public name
+//! The addons' JSON routes relayed from the web app's own origin (`ADDON_RELAY`). On its public name
 //! the web app asks `/scout/…` and `/atlas/…` here, and den-edge fetches them at the addon's LAN address — as
 //! `tailscale serve` does on the tailnet. So the browser needs no Cloudflare Access service token (which stays on
 //! the TVs), no CORS preflight past Access, and a library's LAN install URLs work as they are. Mostly JSON
@@ -247,7 +247,7 @@ fn subtitle_resync_answer(
     }))
 }
 
-/// Where a player asks den-remux to find an episode's intro and credits with its own scout install (oxyc/den#227).
+/// Where a player asks den-remux to find an episode's intro and credits with its own scout install.
 /// A member's or a LAN player's call only: it is not in `remux_control`, so a guest's grant never reaches it.
 const SEGMENT_SCAN: &str = "/remux/segments/scan";
 
@@ -1099,7 +1099,7 @@ fn real_install(relays: &[(String, String)], guest: &Guest, addon: &str, given: 
     target(relays, &format!("/{addon}/{}", guest.installs.get(addon)?))
 }
 
-/// A download's cancel or reannounce (oxyc/den#202, den-scout's `DELETE /p/<ticket>`): the one `DELETE` relayed, on a
+/// A download's cancel or reannounce (den-scout's `DELETE /p/<ticket>`): the one `DELETE` relayed, on a
 /// play ticket and nothing else, with no query but `op=reannounce`. It reaches no route a `GET` could not, and scout
 /// acts only on a torrent it added itself. The combined Den addon's tickets are `/den/p/<ticket>`, which Hearth hands
 /// to the same Scout handler.
@@ -2015,7 +2015,7 @@ async fn relay_with(
                     return resp;
                 }
                 // A fresh session, not a regrant of one already open: once per play, never per segment, and only
-                // a guest's own, counted against their grant (`grants::record_start`, oxyc/den#100's follow-up).
+                // a guest's own, counted against their grant (`grants::record_start`).
                 if guest_remux || guest_playback && playback_session {
                     if let Some(g) = &grant {
                         crate::grants::record_start(state, &g.gid).await;
@@ -3012,7 +3012,7 @@ fn playground(path: &str) -> bool {
 /// public behind the same tunnel, and its build sends its API calls to the device API name in any case). There the
 /// page plays from the direct listeners, and with neither in reach it shows no trailer, as remux shows no playback.
 /// A native master is a playlist whose segments come from Google, so it passes everywhere. Only a name in no list —
-/// the LAN address, the tailnet's — relays trailers (oxyc/den#197); an invalid face relays none.
+/// the LAN address, the tailnet's — relays trailers; an invalid face relays none.
 fn may_relay_reel_media(face: crate::handler::Face, path: &str, query: Option<&str>) -> bool {
     face == crate::handler::Face::Both || !media(path) || native_master(path, query)
 }
@@ -3797,19 +3797,19 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/den=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.den_playback_enabled = true;
         state.remux_edge_secret = Some("edge-secret".into());
 
         let visitor =
-            h.send("GET", "/den/compatible/playback/capabilities", None, &[("host", "d.oxy.fi")]).await;
+            h.send("GET", "/den/compatible/playback/capabilities", None, &[("host", "den.example")]).await;
         assert_eq!(visitor.status(), StatusCode::NOT_FOUND);
         assert!(received.try_recv().is_err(), "an untrusted probe reached Hearth");
 
         // A newly installed TV may validate its manifest before route discovery has selected Hearth's LAN
         // listener. The configured manifest is safe to relay without membership; it cannot mint an install or
         // exercise an indexer, and Hearth still authenticates the sealed config.
-        let manifest = h.send("GET", "/den/compatible/manifest.json", None, &[("host", "d.oxy.fi")]).await;
+        let manifest = h.send("GET", "/den/compatible/manifest.json", None, &[("host", "den.example")]).await;
         assert_eq!(manifest.status(), StatusCode::NO_CONTENT);
         let (method, path, headers) = received.recv().await.unwrap();
         assert_eq!((method, path.as_str()), (Method::GET, "/den/compatible/manifest.json"));
@@ -3818,7 +3818,7 @@ mod tests {
         // The gate covers the whole combined addon, not only playback. Otherwise a stranger could fetch the
         // public config key, seal their own debrid account, and exercise Scout through this household's address.
         for path in ["/den/configure", "/den/compatible/stream/movie/tt1.json"] {
-            let visitor = h.send("GET", path, None, &[("host", "d.oxy.fi")]).await;
+            let visitor = h.send("GET", path, None, &[("host", "den.example")]).await;
             assert_eq!(visitor.status(), StatusCode::NOT_FOUND, "{path}");
             assert!(received.try_recv().is_err(), "an untrusted {path} reached Hearth");
         }
@@ -3835,7 +3835,7 @@ mod tests {
                 "GET",
                 "/den/compatible/stream/movie/tt1.json",
                 None,
-                &[("host", "d.oxy.fi"), ("x-den-library-member", &claim)],
+                &[("host", "den.example"), ("x-den-library-member", &claim)],
             )
             .await;
         assert_eq!(open.status(), StatusCode::NOT_FOUND);
@@ -3847,7 +3847,7 @@ mod tests {
                 "GET",
                 "/den/compatible/stream/movie/tt1.json",
                 None,
-                &[("host", "d.oxy.fi"), ("x-den-library-member", &claim)],
+                &[("host", "den.example"), ("x-den-library-member", &claim)],
             )
             .await;
         assert_eq!(member.status(), StatusCode::NO_CONTENT);
@@ -3865,7 +3865,7 @@ mod tests {
                     &format!("/den/{config}/playback/capabilities"),
                     None,
                     &[
-                        ("host", "d.oxy.fi"),
+                        ("host", "den.example"),
                         ("x-den-library-member", &claim),
                         ("x-den-playback-sessions", "1"),
                         ("x-den-client", "web"),
@@ -4605,26 +4605,26 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays("/remux=http://127.0.0.1:9");
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
 
         assert_eq!(
-            h.send("GET", "/remux/health", None, &[("host", "d.oxy.fi")]).await.status(),
+            h.send("GET", "/remux/health", None, &[("host", "den.example")]).await.status(),
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            h.send("GET", "/remux/video", None, &[("host", "d.oxy.fi")]).await.status(),
+            h.send("GET", "/remux/video", None, &[("host", "den.example")]).await.status(),
             StatusCode::NOT_FOUND
         );
 
         let claim = registered_library(&h).await;
         let open_mode = h
-            .send("GET", "/remux/health", None, &[("host", "d.oxy.fi"), ("x-den-library-member", &claim)])
+            .send("GET", "/remux/health", None, &[("host", "den.example"), ("x-den-library-member", &claim)])
             .await;
         assert_eq!(open_mode.status(), StatusCode::NOT_FOUND, "public remux requires members mode");
 
         Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
         let relayed = h
-            .send("GET", "/remux/health", None, &[("host", "d.oxy.fi"), ("x-den-library-member", &claim)])
+            .send("GET", "/remux/health", None, &[("host", "den.example"), ("x-den-library-member", &claim)])
             .await;
         assert_eq!(relayed.status(), StatusCode::BAD_GATEWAY, "member reached the absent upstream");
     }
@@ -4713,7 +4713,7 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/den=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.den_playback_enabled = true;
         state.remux_edge_secret = Some("real-edge-secret".into());
 
@@ -4729,7 +4729,7 @@ mod tests {
                 "PUT",
                 "/den/config/playback/sessions/session_opaque/tracks",
                 Some(body.clone()),
-                &[("host", "d.oxy.fi"), ("content-type", "application/json")],
+                &[("host", "den.example"), ("content-type", "application/json")],
             )
             .await;
         assert_eq!(visitor.status(), StatusCode::NOT_FOUND);
@@ -4742,7 +4742,7 @@ mod tests {
                 "/den/config/playback/sessions/session_opaque/tracks",
                 Some(body),
                 &[
-                    ("host", "d.oxy.fi"),
+                    ("host", "den.example"),
                     ("content-type", "application/json"),
                     ("x-den-library-member", &claim),
                     ("if-none-match", "\"cached\""),
@@ -4792,10 +4792,10 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/den=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         registered_library(&h).await;
         Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
-        let public = [("host", "d.oxy.fi")];
+        let public = [("host", "den.example")];
 
         let ticket = h.send("GET", "/den/p/NPIXq-J_0", None, &public).await;
         assert_eq!(ticket.status(), StatusCode::FOUND);
@@ -4834,7 +4834,7 @@ mod tests {
         let mut h = Harness::new();
         Arc::get_mut(&mut h.state).unwrap().relays =
             crate::parse_relays(&format!("/scout=http://{addr},/den=http://{addr},/atlas=http://{addr}"));
-        let lan = ("host", "192.168.86.193:8094");
+        let lan = ("host", "192.0.2.10:8094");
         for (path, forwarded) in [
             ("/scout/cfg/stream/movie/tt1.json", true),
             ("/den/cfg/stream/movie/tt1.json", true),
@@ -4878,7 +4878,7 @@ mod tests {
                 "POST",
                 "/den/config/playback/sessions",
                 Some("{}".into()),
-                &[("host", "192.168.86.193:8094"), ("content-type", "application/json")],
+                &[("host", "192.0.2.10:8094"), ("content-type", "application/json")],
             )
             .await;
         assert_eq!(answer.status(), StatusCode::OK);
@@ -4918,13 +4918,13 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/den=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.den_playback_enabled = true;
         state.remux_edge_secret = Some("edge-secret".into());
         let claim = registered_library(&h).await;
         Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
         let headers = [
-            ("host", "d.oxy.fi"),
+            ("host", "den.example"),
             ("content-type", "application/json"),
             ("x-den-library-member", claim.as_str()),
         ];
@@ -4952,8 +4952,8 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays("/remux=http://127.0.0.1:9");
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
-        let lan = [("host", "192.168.86.193:8094"), ("content-type", "application/json")];
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
+        let lan = [("host", "192.0.2.10:8094"), ("content-type", "application/json")];
         let body =
             || Some(json!({ "imdb": "tt1", "season": 1, "episode": 2, "scout": "http://x/c" }).to_string());
 
@@ -4987,7 +4987,7 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/remux=http://{addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.public_media_base = Some("https://203.0.113.10".into());
         state.public_media_socket = Some(h.dir.join("unused-listener.sock"));
         state.relay_collect_budget = Arc::new(tokio::sync::Semaphore::new(0));
@@ -5000,7 +5000,7 @@ mod tests {
                 "/remux/session",
                 Some(json!({ "player": "cast" }).to_string()),
                 &[
-                    ("host", "d.oxy.fi"),
+                    ("host", "den.example"),
                     ("content-type", "application/json"),
                     ("x-den-library-member", &claim),
                 ],
@@ -5074,12 +5074,12 @@ mod tests {
 
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/den=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.den_playback_enabled = true;
         state.remux_edge_secret = Some("edge-secret".into());
         state.public_media_base = Some("https://203.0.113.10".into());
         state.public_media_socket = Some(socket);
-        state.cast_origin = Some("https://cast.oxy.fi".into());
+        state.cast_origin = Some("https://cast.den.example".into());
         let claim = registered_library(&h).await;
         Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
 
@@ -5100,7 +5100,7 @@ mod tests {
                         .to_string(),
                     ),
                     &[
-                        ("host", "d.oxy.fi"),
+                        ("host", "den.example"),
                         ("content-type", "application/json"),
                         ("x-den-library-member", &claim),
                         ("x-den-playback-sessions", "1"),
@@ -5113,7 +5113,7 @@ mod tests {
             assert_eq!(response.status(), StatusCode::OK);
             let body = crate::handler::tests::body_json(response).await;
             assert_eq!(body["delivery"]["url"], format!("https://203.0.113.10{playlist}"));
-            assert_eq!(body["castOrigin"], "https://cast.oxy.fi");
+            assert_eq!(body["castOrigin"], "https://cast.den.example");
         }
         let asks = received.await.unwrap();
         for (line, scope) in asks.iter().zip(["browser", "cast"]) {
@@ -5157,11 +5157,11 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/remux=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.public_media_base = Some(public_base.into());
         state.lan_media_base = Some("https://lan.media.example:8449".into());
         state.public_media_socket = Some(socket);
-        state.cast_origin = Some("https://cast.oxy.fi".into());
+        state.cast_origin = Some("https://cast.den.example".into());
         let claim = registered_library(&h).await;
         Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
         let answer = h
@@ -5170,7 +5170,7 @@ mod tests {
                 "/remux/session",
                 Some(json!({ "player": "cast" }).to_string()),
                 &[
-                    ("host", "d.oxy.fi"),
+                    ("host", "den.example"),
                     ("content-type", "application/json"),
                     ("x-den-library-member", &claim),
                 ],
@@ -5236,7 +5236,7 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/remux=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.trusted_proxies = vec!["192.168.1.9".parse().unwrap()];
         state.public_media_base = Some("https://203.0.113.10".into());
         state.public_media_socket = Some(socket);
@@ -5250,7 +5250,7 @@ mod tests {
                     "/remux/session",
                     Some(body.to_string()),
                     &[
-                        ("host", "d.oxy.fi"),
+                        ("host", "den.example"),
                         ("content-type", "application/json"),
                         ("x-den-library-member", &claim),
                         ("x-forwarded-for", source),
@@ -5388,7 +5388,7 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/remux=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.trusted_proxies = vec!["192.168.1.9".parse().unwrap()];
         state.public_media_base = Some("https://203.0.113.10".into());
         state.public_media_socket = Some(socket);
@@ -5402,7 +5402,7 @@ mod tests {
                     path,
                     Some(body.to_string()),
                     &[
-                        ("host", "d.oxy.fi"),
+                        ("host", "den.example"),
                         ("content-type", "application/json"),
                         ("x-den-library-member", &claim),
                         ("x-forwarded-for", "203.0.113.8"),
@@ -5529,7 +5529,7 @@ mod tests {
     async fn public_base_is_revealed_only_after_the_listener_acknowledges() {
         let (body, ask) = members_cast_session("https://203.0.113.10").await;
         assert_eq!(body["publicBase"], "https://203.0.113.10");
-        assert_eq!(body["castOrigin"], "https://cast.oxy.fi");
+        assert_eq!(body["castOrigin"], "https://cast.den.example");
         assert_eq!(ask, json!({ "open": true, "source": "192.168.1.9", "scope": "cast" }));
     }
 
@@ -5610,7 +5610,7 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/remux=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.public_media_base = Some("https://203.0.113.10".into());
         state.public_media_socket = Some(socket);
         let claim = registered_library(&h).await;
@@ -5621,7 +5621,7 @@ mod tests {
                 "/remux/session",
                 Some(json!({ "player": "cast" }).to_string()),
                 &[
-                    ("host", "d.oxy.fi"),
+                    ("host", "den.example"),
                     ("content-type", "application/json"),
                     ("x-den-library-member", &claim),
                 ],
@@ -5694,7 +5694,7 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/remux=http://{upstream_addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.public_media_base = Some("https://203.0.113.10".into());
         state.public_media_socket = Some(socket);
         let claim = registered_library(&h).await;
@@ -5703,10 +5703,11 @@ mod tests {
             let h = &h;
             let claim = claim.clone();
             async move {
-                let headers: Vec<(&str, &str)> = [("host", "d.oxy.fi"), ("content-type", "application/json")]
-                    .into_iter()
-                    .chain(member.then_some(("x-den-library-member", claim.as_str())))
-                    .collect();
+                let headers: Vec<(&str, &str)> =
+                    [("host", "den.example"), ("content-type", "application/json")]
+                        .into_iter()
+                        .chain(member.then_some(("x-den-library-member", claim.as_str())))
+                        .collect();
                 h.send("POST", "/remux/grant", Some(body.to_string()), &headers).await
             }
         };
@@ -5952,13 +5953,13 @@ mod tests {
     #[tokio::test]
     async fn on_the_web_name_scout_answers_only_to_a_member() {
         let mut h = harness();
-        Arc::get_mut(&mut h.state).unwrap().web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        Arc::get_mut(&mut h.state).unwrap().web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
 
-        let guest = h.send("GET", "/scout/manifest.json", None, &[("host", "d.oxy.fi")]).await;
+        let guest = h.send("GET", "/scout/manifest.json", None, &[("host", "den.example")]).await;
         assert_eq!(guest.status(), StatusCode::NOT_FOUND, "and nothing says what is being hidden");
         // `/scout` and `/scout?…` are relayed to scout's own `/`, and are scout's as much as the rest.
         for bare in ["/scout", "/scout?x=1"] {
-            let guest = h.send("GET", bare, None, &[("host", "d.oxy.fi")]).await;
+            let guest = h.send("GET", bare, None, &[("host", "den.example")]).await;
             assert_eq!(guest.status(), StatusCode::NOT_FOUND, "{bare}");
         }
 
@@ -5977,7 +5978,7 @@ mod tests {
                 "GET",
                 "/scout/manifest.json",
                 None,
-                &[("host", "d.oxy.fi"), ("x-den-library-member", &member)],
+                &[("host", "den.example"), ("x-den-library-member", &member)],
             )
             .await;
         assert_eq!(paired.status(), StatusCode::BAD_GATEWAY, "relayed, and the addon is not there");
@@ -6018,7 +6019,7 @@ mod tests {
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/reel={origin}"));
         state.trusted_proxies = vec!["192.168.1.9".parse().unwrap()];
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.guest_media_slots = Arc::new(tokio::sync::Semaphore::new(0));
         h
     }
@@ -6066,7 +6067,7 @@ mod tests {
                 "GET",
                 "/reel/hls/ddddddddddd.m3u8",
                 None,
-                &[("host", "d.oxy.fi"), ("x-den-library-member", &member)],
+                &[("host", "den.example"), ("x-den-library-member", &member)],
             )
             .await;
         assert_eq!(public.status(), StatusCode::NOT_FOUND, "the public face still refuses relayed media");
@@ -6901,7 +6902,7 @@ mod tests {
         format!("http://{addr}")
     }
 
-    /// A browser cancels or reannounces a download it queued (oxyc/den#202) with `DELETE` on the play ticket. That one
+    /// A browser cancels or reannounces a download it queued with `DELETE` on the play ticket. That one
     /// `DELETE` is relayed, as it was asked; every other is refused before scout is asked anything.
     #[tokio::test]
     async fn a_download_cancel_is_the_one_delete_relayed() {
@@ -7016,7 +7017,7 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/scout={addon}, /atlas={addon}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         let body = json!({ "writes": [{ "k": "aaaaaaaaaaaaaaaa", "base": 0, "v": "c1" }] }).to_string();
         h.send("POST", &format!("/lib/{LIB}/batch"), Some(body), &[("x-den-library-token", TOKEN)]).await;
         let member = format!("{LIB}:{TOKEN}");
@@ -7028,7 +7029,7 @@ mod tests {
                 "GET",
                 "/scout/cfg/manifest.json",
                 None,
-                &[("host", "d.oxy.fi"), ("x-den-library-member", &member)],
+                &[("host", "den.example"), ("x-den-library-member", &member)],
             )
             .await;
         // Cloudflare reads `CDN-Cache-Control` in place of `Cache-Control`: a private answer keeps neither.
@@ -7040,7 +7041,7 @@ mod tests {
             "public, max-age=300, stale-while-revalidate=60",
             "anyone may ask on the LAN"
         );
-        let atlas = h.send("GET", "/atlas/recommend", None, &[("host", "d.oxy.fi")]).await;
+        let atlas = h.send("GET", "/atlas/recommend", None, &[("host", "den.example")]).await;
         // Its tag too, which is what purges Cloudflare's copy when atlas or its dataset changes, and how long
         // Cloudflare keeps it and hands it out while atlas cannot answer.
         assert_eq!(atlas.headers()["cache-tag"], "atlas");
@@ -7062,7 +7063,7 @@ mod tests {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.relays = crate::parse_relays(&format!("/scout=http://{addr}"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         let body = json!({ "writes": [{ "k": "aaaaaaaaaaaaaaaa", "base": 0, "v": "c1" }] }).to_string();
         h.send("POST", &format!("/lib/{LIB}/batch"), Some(body), &[("x-den-library-token", TOKEN)]).await;
         let member = format!("{LIB}:{TOKEN}");
@@ -7072,7 +7073,7 @@ mod tests {
                 "GET",
                 "/scout/cfg/manifest.json",
                 None,
-                &[("host", "d.oxy.fi"), ("x-den-library-member", &member)],
+                &[("host", "den.example"), ("x-den-library-member", &member)],
             )
             .await;
         assert_eq!(web.status(), StatusCode::OK);

@@ -19,10 +19,10 @@ test('an invite link asks to accept where it lands, and a guest who accepts hold
       const json = (status, body) => route.fulfill({ status, json: body });
       if (url.pathname === '/grant/redeem') {
         redeemed.push(request.postDataJSON().code);
-        return json(200, { gid: 'a1b2c3d4', name: 'Oskar', addons: ['scout'], expiresAt: null });
+        return json(200, { gid: 'a1b2c3d4', name: 'Alex', addons: ['scout'], expiresAt: null });
       }
       if (url.pathname === '/grant/addons')
-        return json(200, { name: 'Oskar', addons: ['scout'], expiresAt: null });
+        return json(200, { name: 'Alex', addons: ['scout'], expiresAt: null });
       if (url.pathname === '/routes' || url.pathname === '/config') return json(200, {});
       if (url.pathname === '/version') return json(200, { version: 'test' });
       if (/^\/(?:lib|tmdb|atlas|reel|scout|subs)\//.test(url.pathname)) return json(404, {});

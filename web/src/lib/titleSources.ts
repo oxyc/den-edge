@@ -486,7 +486,7 @@ export function answerOf(preparation: Preparation): Record<string, unknown> {
 }
 
 /**
- * Cancel a release at the debrid, or with `reannounce` ask it to look for peers again (den#204: `DELETE` on the play
+ * Cancel a release at the debrid, or with `reannounce` ask it to look for peers again (`DELETE` on the play
  * URL). Best effort: scout declines what it didn't add or has finished, and nothing here waits on it.
  */
 export async function cancelSource(

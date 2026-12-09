@@ -518,6 +518,8 @@ export async function startStack() {
     DEN_PLAYBACK_ENABLED: '1',
     PUBLIC_MEDIA_BASE: publicBase,
     PUBLIC_MEDIA_SOCKET: socket,
+    // The page's policy compiles in no provider host: the TorBox CDN is configured, as the box's env does.
+    CSP_MEDIA_ORIGINS: 'https://*.tb-cdn.io',
     NEW_LIBRARIES: newLibraries,
     // The browsers say which device they are (`x-forwarded-for`, set in the spec for den-edge's own origin), as a
     // household's devices come from addresses of their own behind the box's proxy.

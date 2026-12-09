@@ -1,4 +1,4 @@
-<!-- Settings › Assistants: Den's MCP connector (oxyc/den#25). The address to give Claude or ChatGPT, how to add it there,
+<!-- Settings › Assistants: Den's MCP connector. The address to give Claude or ChatGPT, how to add it there,
      and the assistants connected, each with Disconnect. A member sees their library's connections, their guests'
      included; a guest sees their own. Disconnecting ends a connection at its next call; one allowed to change the
      library also has its grant revoked in the library, which every device enforces (den-spec wire/assistant-v1.md). -->

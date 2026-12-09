@@ -153,7 +153,7 @@
     let stopSwipe = () => {};
     let mounted = true;
     // A copy is shown only by a touch swipe or a loading cover. Without touch only the cover could show one, and
-    // the capture was ~33 ms of every tap at 4x CPU on d.oxy.fi's Home; there the new page's own spinner shows.
+    // the capture was ~33 ms of every tap at 4x CPU on den.example's Home; there the new page's own spinner shows.
     // Neither happens without touch, so there nothing for them loads. A page left before it has loaded waits for it
     // (`update`), so that page is still copied and can be swiped back to.
     const copies = !__DEN_TV__ && navigator.maxTouchPoints > 0;

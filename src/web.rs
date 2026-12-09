@@ -31,9 +31,40 @@ const EARLY_HERO_SHA256: [u8; 32] = [
     199, 125, 24, 17, 146, 214, 216, 177, 152,
 ];
 
-/// Direct-media DNS names are short-lived sibling labels. Keep script-driven HLS bounded to that
-/// deployment zone and listener port while allowing a freshly rotated name before the shell is purged.
-const DIRECT_MEDIA_CONNECT: &str = "https://*.481920.xyz:8449";
+/// One source of `CSP_MEDIA_ORIGINS`: `https://`, a host that may start with one `*.` wildcard label, and an
+/// optional port. Anything else (a path, another scheme, a bare `*`, a character that could end the directive) is
+/// refused, so the variable can widen the policy only to named https hosts.
+pub fn csp_source(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("https://") else { return false };
+    let (host, port) = match rest.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (rest, None),
+    };
+    let labels = host.strip_prefix("*.").unwrap_or(host);
+    let host_ok = labels.contains('.')
+        && labels.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        });
+    let port_ok = port.is_none_or(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()));
+    host_ok && port_ok
+}
+
+/// The sources of `CSP_MEDIA_ORIGINS` (space- or comma-separated), each checked by [`csp_source`]; the rest are
+/// reported and dropped.
+pub fn parse_csp_media_origins(value: &str) -> Vec<String> {
+    let mut sources: Vec<String> = Vec::new();
+    for source in value.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()) {
+        if !csp_source(source) {
+            eprintln!("CSP_MEDIA_ORIGINS: ignoring {source:?}: not an https host with an optional port");
+        } else if !sources.iter().any(|kept| kept == source) {
+            sources.push(source.to_owned());
+        }
+    }
+    sources
+}
 
 /// What the app may load and call: itself — its addons too, which it asks through this origin (`relay.rs`, or
 /// `tailscale serve` on the tailnet) — TMDB's images and API, OMDb's ratings (both BYOK, straight from the
@@ -47,15 +78,16 @@ const DIRECT_MEDIA_CONNECT: &str = "https://*.481920.xyz:8449";
 /// origins). Reel's were missing, and a trailer is fetched from reel itself — so on the public and tailnet
 /// names the policy refused every one of them, which a page reports only as a media load that failed.
 ///
-/// `https://*.ts.net:8443` is there because the routes table cannot name the address the page will actually
-/// use. On the public name the table deliberately withholds den-remux — a stranger is told nothing about a
-/// household's tailnet — so the page falls back to the tailnet address it stored for itself, and a policy
-/// built from the table has no entry for it. Video never crosses the Cloudflare tunnel, so that fallback is
-/// the only way playback works away from the LAN, and without this it failed as a blocked media load with
-/// nothing on the server to show why. A wildcard rather than one host because a tailnet's name belongs to
-/// its household, not to this box: each household's is its own. It is bounded by the scheme and by
-/// `tailscale serve`'s port, and it grants nothing a tailnet peer could not already reach — reaching one at
-/// all requires being on it.
+/// `CSP_MEDIA_ORIGINS` (see [`parse_csp_media_origins`]) adds the origins the routes table cannot name, to both
+/// `media-src` and `connect-src`; it is empty unless the deployment sets it. It holds what belongs to a
+/// deployment or a provider, not to the app: a wildcard for a tailnet (`https://*.ts.net:8443`), a media CDN zone
+/// the page streams HLS from, a rotating direct-media zone bound to its listener port.
+///
+/// A tailnet wildcard is the case that needs the variable most. On the public name the table deliberately
+/// withholds den-remux — a stranger is told nothing about a household's tailnet — so the page falls back to the
+/// tailnet address it stored for itself, and a policy built from the table has no entry for it. A wildcard
+/// rather than one host because a tailnet's name belongs to its household, not to this box. Keep each source
+/// as narrow as the deployment allows: the scheme is always https, and a port bounds a wildcard.
 ///
 /// OMDb is not here either: the IMDb, Rotten Tomatoes and Metacritic figures come through `/ratings/`
 /// (`ratings.rs`), which keeps each title for every device.
@@ -80,11 +112,11 @@ const DIRECT_MEDIA_CONNECT: &str = "https://*.481920.xyz:8449";
 /// only what was asked for, so naming the first alone blocks the picture and the card draws an empty frame.
 ///
 /// `media-src` also takes any `https:` source. At home a trailer plays from the home-network listener
-/// (`lanBase`, oxyc/den#197), whose name is the household's own: naming it would publish it to every visitor, and
+/// (`lanBase`), whose name is the household's own: naming it would publish it to every visitor, and
 /// naming it only to a browser at home would miss one seen over IPv6 and one whose kept shell came from away. A
 /// media load cannot run script, so the widening is negligible. `connect-src` stays bounded: the page
 /// fetches from the home-network listener (its probe, and a Remux session it plays there) only through
-/// the direct-media zone and port (`DIRECT_MEDIA_CONNECT`); a trailer from it goes to a bare `<video>`.
+/// a zone and port the deployment names in `CSP_MEDIA_ORIGINS`; a trailer from it goes to a bare `<video>`.
 fn csp(media: &[String], cast_origin: Option<&str>) -> String {
     let media: String = media.iter().map(|o| format!(" {o}")).collect();
     let cast = cast_origin.map_or(String::new(), |origin| format!(" {origin}"));
@@ -93,10 +125,9 @@ fn csp(media: &[String], cast_origin: Option<&str>) -> String {
          style-src 'self' 'unsafe-inline'; \
          img-src 'self' data: https://image.tmdb.org https://images.metahub.space \
          https://live.metahub.space; \
-         media-src 'self' blob: data: https: https://*.googlevideo.com https://video-ssl.itunes.apple.com \
-         https://*.ts.net:8443 https://*.tb-cdn.io{media}; \
-         connect-src 'self' https://api.themoviedb.org https://*.ts.net:8443 {DIRECT_MEDIA_CONNECT} \
-         https://*.tb-cdn.io https://1.1.1.1 https://api.ipify.org https://api.simkl.com{media}; \
+         media-src 'self' blob: data: https: https://*.googlevideo.com https://video-ssl.itunes.apple.com{media}; \
+         connect-src 'self' https://api.themoviedb.org https://1.1.1.1 https://api.ipify.org \
+         https://api.simkl.com{media}; \
          frame-src https://www.youtube-nocookie.com{cast}; \
          object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
@@ -165,10 +196,9 @@ async fn serve_file(
         headers.insert(RELEASE, release);
         return ("release", resp);
     }
-    let mut kept: Vec<String>;
-    let media: &[String] = match face {
+    let mut kept: Vec<String> = match face {
         crate::handler::Face::Web | crate::handler::Face::Tv => {
-            kept = public_media(&state.media_origins);
+            let mut kept = public_media(&state.media_origins);
             // The DNS-only direct-media origin is configured separately from ROUTES on purpose: Reel metadata and
             // fallback stay on the public edge while only signed bulk bytes use this origin. It is already validated
             // as one bare HTTPS origin at startup; without it in both CSP directives activation succeeds but every
@@ -185,10 +215,18 @@ async fn serve_file(
                     kept.push(origin.clone());
                 }
             }
-            &kept
+            kept
         }
-        _ => &state.media_origins,
+        _ => state.media_origins.clone(),
     };
+    // `CSP_MEDIA_ORIGINS` is added after the tailnet filter above: a wildcard such as `https://*.ts.net:8443`
+    // names no household, so it is safe to tell the public name.
+    for origin in &state.csp_media_origins {
+        if !kept.contains(origin) {
+            kept.push(origin.clone());
+        }
+    }
+    let media: &[String] = &kept;
     let Some(relative) = relative(path) else { return ("404", not_found()) };
     let asked = if relative.as_os_str().is_empty() { dir.join("index.html") } else { dir.join(&relative) };
     let immutable = path.starts_with("/assets/");
@@ -686,9 +724,10 @@ fn respond(
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
     } else if content_type.starts_with("text/html") || file.file_name().is_some_and(|name| name == "sw.js") {
         // Kept at Cloudflare until a deploy purges it. The shell is also built from what changes with no deploy:
-        // its policy names `ROUTES`' media origins, `PUBLIC_MEDIA_BASE` and `CAST_ORIGIN`, and a title page's
-        // preview block names the title as it was when first asked. After changing any of those, or WEB_DIR by
-        // hand, run `den-cloudflare-purge den-edge` on the host, or Cloudflare serves the old shell for a month.
+        // its policy names `ROUTES`' media origins, `PUBLIC_MEDIA_BASE`, `CSP_MEDIA_ORIGINS` and `CAST_ORIGIN`,
+        // and a title page's preview block names the title as it was when first asked. After changing any of
+        // those, or WEB_DIR by hand, run `den-cloudflare-purge den-edge` on the host, or Cloudflare serves the old
+        // shell for a month.
         crate::cache::release_bound(headers, crate::cache::RELEASE_EDGE);
     } else {
         headers.insert(
@@ -806,16 +845,16 @@ mod tests {
     fn the_public_name_is_told_every_media_origin_but_the_tailnets() {
         let media = [
             "https://box.tail0000.ts.net:8443".to_owned(),
-            "http://192.168.86.193:8095/remux".to_owned(),
-            "https://d-remux.oxy.fi".to_owned(),
+            "http://192.0.2.10:8095/remux".to_owned(),
+            "https://remux.den.example".to_owned(),
         ];
         assert_eq!(
             super::public_media(&media),
-            ["http://192.168.86.193:8095/remux", "https://d-remux.oxy.fi"]
+            ["http://192.0.2.10:8095/remux", "https://remux.den.example"]
         );
         assert!(super::tailnet("https://box.tail0000.ts.net:8443"));
         assert!(super::tailnet("https://box.tail0000.ts.net:8443/remux"));
-        assert!(!super::tailnet("https://d-remux.oxy.fi"));
+        assert!(!super::tailnet("https://remux.den.example"));
         // A suffix, not the host: the name has to END there.
         assert!(!super::tailnet("https://evil.ts.net.attacker.example"));
     }
@@ -824,37 +863,106 @@ mod tests {
     /// den-remux, which it does on the public name — so the policy has to allow it without being able to
     /// name it. Both directives: the video is a media load, and hls.js fetches its segments with XHR.
     #[test]
-    fn policy_allows_a_tailnet_it_cannot_name() {
-        let policy = super::csp(&[], None);
+    fn policy_names_a_tailnet_only_when_the_deployment_configures_one() {
+        let wildcard = ["https://*.ts.net:8443".to_owned()];
+        let policy = super::csp(&wildcard, None);
         let media = policy.split("media-src").nth(1).expect("a media-src directive");
         let media = media.split(';').next().expect("the directive ends");
         assert!(media.contains("https://*.ts.net:8443"), "{policy}");
         let connect = policy.split("connect-src").nth(1).expect("a connect-src directive");
         let connect = connect.split(';').next().expect("the directive ends");
         assert!(connect.contains("https://*.ts.net:8443"), "{policy}");
-        // Bounded: https, and the one port `tailscale serve` publishes.
+        // Bounded: https, and the one port the deployment gave.
         assert!(!policy.contains("*.ts.net "), "the port is part of it: {policy}");
     }
 
+    /// No provider CDN or deployment host is compiled in: with nothing configured, the policy names only the
+    /// hosts the app's own features call (metadata, artwork, embeds, the IPv4 check and the Simkl tracker).
     #[test]
-    fn policy_allows_only_the_torbox_cdn_zone_for_script_driven_media() {
+    fn the_default_policy_names_no_media_provider_or_deployment_host() {
         let policy = super::csp(&[], None);
-        let directive = |name: &str| policy.split(name).nth(1).unwrap().split(';').next().unwrap().to_owned();
-        assert!(directive("connect-src").split_whitespace().any(|s| s == "https://*.tb-cdn.io"));
-        assert!(directive("media-src").split_whitespace().any(|s| s == "https://*.tb-cdn.io"));
-        assert!(!policy.contains("https://*.torbox.app"));
+        for host in ["ts.net", "tb-cdn", "481920", "torbox"] {
+            assert!(!policy.contains(host), "{host} must come from CSP_MEDIA_ORIGINS: {policy}");
+        }
+        let connect = policy.split("connect-src").nth(1).unwrap().split(';').next().unwrap().to_owned();
+        let media = policy.split("media-src").nth(1).unwrap().split(';').next().unwrap().to_owned();
+        for origin in ["https://1.1.1.1", "https://api.ipify.org", "https://api.simkl.com"] {
+            assert!(
+                connect.split_whitespace().any(|s| s == origin),
+                "{origin} is called by the page: {policy}"
+            );
+            assert!(!media.contains(origin), "{origin} is never loaded as media: {policy}");
+        }
+        assert!(!policy.contains("  "), "an empty list leaves no stray space: {policy}");
+        assert!(!policy.contains(" ;"), "{policy}");
+    }
+
+    /// `CSP_MEDIA_ORIGINS` reaches the shell's policy on the public name and on the LAN's, in both
+    /// directives, and a tailnet wildcard in it is kept there while a tailnet host from `ROUTES` is not.
+    #[tokio::test]
+    async fn configured_media_origins_reach_the_policy_on_the_public_and_lan_names() {
+        let mut h = with_app();
+        let state = Arc::get_mut(&mut h.state).unwrap();
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
+        state.media_origins = vec!["https://box.tail0000.ts.net:8443".into()];
+        state.csp_media_origins = super::parse_csp_media_origins(
+            "https://*.ts.net:8443 https://*.cdn.example https://echo.example https://*.media.example:8449",
+        );
+        for host in ["den.example", "192.0.2.10:8094"] {
+            let response = h.send("GET", "/", None, &[("host", host)]).await;
+            assert_eq!(response.status(), StatusCode::OK, "{host}");
+            let policy = response.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_owned();
+            let directive =
+                |name: &str| policy.split(name).nth(1).unwrap().split(';').next().unwrap().to_owned();
+            for name in ["media-src", "connect-src"] {
+                let sources: Vec<_> = directive(name).split_whitespace().map(str::to_owned).collect();
+                for expected in [
+                    "https://*.ts.net:8443",
+                    "https://*.cdn.example",
+                    "https://echo.example",
+                    "https://*.media.example:8449",
+                ] {
+                    assert!(sources.iter().any(|s| s == expected), "{host} {name}: {policy}");
+                }
+            }
+            let exact = policy.contains("https://box.tail0000.ts.net:8443");
+            assert_eq!(
+                exact,
+                host == "192.0.2.10:8094",
+                "the tailnet host is told only to non-public names: {host}"
+            );
+        }
     }
 
     #[test]
-    fn policy_allows_rotating_direct_media_names_only_on_the_media_port() {
-        let policy = super::csp(&[], None);
-        let connect = policy.split("connect-src").nth(1).unwrap().split(';').next().unwrap();
-        assert!(connect.contains("https://*.481920.xyz:8449"), "{policy}");
-        assert!(!connect.contains("https://*.481920.xyz "), "the media port must stay bounded: {policy}");
+    fn csp_media_origins_accept_only_named_https_hosts() {
+        let kept = super::parse_csp_media_origins(
+            "https://*.ts.net:8443, https://a.example https://a.example https://*.b.example:8449",
+        );
+        assert_eq!(kept, ["https://*.ts.net:8443", "https://a.example", "https://*.b.example:8449"]);
+        for bad in [
+            "http://a.example",
+            "https://a.example/path",
+            "https://*",
+            "https://*.com",
+            "https://a.*.example",
+            "https://a.example:",
+            "https://a.example:80a",
+            "https://a.example:123456",
+            "https://-a.example",
+            "https://a..example",
+            "https://a.example;",
+            "a.example",
+            "'self'",
+            "https:",
+        ] {
+            assert!(super::parse_csp_media_origins(bad).is_empty(), "{bad}");
+        }
+        assert!(super::parse_csp_media_origins("").is_empty());
     }
 
     /// At home a trailer plays from the home-network listener, whose name is the household's own: `media-src` allows
-    /// any https source rather than naming it, and `connect-src` stays exact (oxyc/den#197).
+    /// any https source rather than naming it, and `connect-src` stays exact.
     #[test]
     fn policy_plays_media_from_any_https_origin_and_fetches_from_named_ones() {
         let policy = super::csp(&[], None);
@@ -872,29 +980,18 @@ mod tests {
         // An address literal names the home without a lookup, so a request from it is "at home".
         state.public_media_base = Some("https://8.8.4.4".into());
         state.lan_media_base = Some(format!("https://{lan}:8449"));
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         state.trusted_proxies.push("192.168.1.9".parse().unwrap());
         for client in ["8.8.4.4", "8.8.8.8"] {
             for path in ["/", "/movie/603", "/index.html", "/assets/index-abc123.js"] {
                 let response =
-                    h.send("GET", path, None, &[("host", "d.oxy.fi"), ("x-forwarded-for", client)]).await;
+                    h.send("GET", path, None, &[("host", "den.example"), ("x-forwarded-for", client)]).await;
                 assert_eq!(response.status(), StatusCode::OK, "{client}{path}");
                 for (name, value) in response.headers() {
                     assert!(!value.to_str().unwrap_or("").contains(lan), "{client}{path}: {name} names it");
                 }
                 assert!(!body_text(response).await.contains(lan), "{client}{path}: the body names it");
             }
-        }
-    }
-
-    /// The page asks these for its own IPv4 address; it only ever reads from them, never loads media.
-    #[test]
-    fn policy_lets_the_page_ask_its_ipv4_address() {
-        let policy = super::csp(&[], None);
-        let directive = |name: &str| policy.split(name).nth(1).unwrap().split(';').next().unwrap().to_owned();
-        for origin in ["https://1.1.1.1", "https://api.ipify.org"] {
-            assert!(directive("connect-src").contains(origin), "{policy}");
-            assert!(!directive("media-src").contains(origin), "{policy}");
         }
     }
 
@@ -914,14 +1011,6 @@ mod tests {
         assert_ne!(etag("index.html", &[]), etag("index.html", &other));
         assert_eq!(etag("app.js", &[]), "\"same-bytes\"");
         assert_eq!(etag("app.js", &other), "\"same-bytes\"");
-    }
-
-    /// Signing in to Simkl and delivering to it both run in the page.
-    #[test]
-    fn policy_lets_the_page_reach_simkl() {
-        let policy = super::csp(&[], None);
-        let connect = policy.split("connect-src").nth(1).unwrap().split(';').next().unwrap().to_owned();
-        assert!(connect.contains("https://api.simkl.com"), "{policy}");
     }
 
     #[test]
@@ -1226,39 +1315,39 @@ mod tests {
         std::fs::write(tv.join("index.html"), "<!doctype html><title>Den TV</title>").unwrap();
         std::fs::write(tv.join("assets/tv-abc123.js"), "console.log('tv')").unwrap();
         let state = Arc::get_mut(&mut h.state).unwrap();
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
-        state.api_hosts = crate::parse_hosts("API_HOSTS", "d-api.oxy.fi");
-        state.tv_web_hosts = crate::parse_hosts("TV_WEB_HOSTS", "den-tv.oxy.fi");
-        state.tv_api_origin = Some("https://d-api.oxy.fi".into());
-        state.tv_service_origin = Some("https://d.oxy.fi".into());
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
+        state.api_hosts = crate::parse_hosts("API_HOSTS", "api.den.example");
+        state.tv_web_hosts = crate::parse_hosts("TV_WEB_HOSTS", "tv.den.example");
+        state.tv_api_origin = Some("https://api.den.example".into());
+        state.tv_service_origin = Some("https://den.example".into());
         state.tv_web_dir = Some(tv.clone());
         state.tv_web_files.prepare(&tv).await.unwrap();
 
-        let browser = h.send("GET", "/movies", None, &[("host", "d.oxy.fi")]).await;
+        let browser = h.send("GET", "/movies", None, &[("host", "den.example")]).await;
         assert!(body_text(browser).await.contains("<title>Den</title>"));
 
-        let tv = h.send("GET", "/movies", None, &[("host", "den-tv.oxy.fi")]).await;
+        let tv = h.send("GET", "/movies", None, &[("host", "tv.den.example")]).await;
         let policy = tv.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
         let connect = policy.split("connect-src").nth(1).unwrap().split(';').next().unwrap();
         assert!(
-            connect.contains("https://d-api.oxy.fi"),
+            connect.contains("https://api.den.example"),
             "the hosted build may reach the existing device API"
         );
         assert!(
-            connect.contains("https://d.oxy.fi"),
+            connect.contains("https://den.example"),
             "the hosted build may reuse existing web/service routes"
         );
         assert!(body_text(tv).await.contains("<title>Den TV</title>"));
-        let tv_asset = h.send("GET", "/assets/tv-abc123.js", None, &[("host", "den-tv.oxy.fi")]).await;
+        let tv_asset = h.send("GET", "/assets/tv-abc123.js", None, &[("host", "tv.den.example")]).await;
         assert_eq!(body_text(tv_asset).await, "console.log('tv')");
 
-        let api = h.send("GET", "/", None, &[("host", "d-api.oxy.fi")]).await;
+        let api = h.send("GET", "/", None, &[("host", "api.den.example")]).await;
         assert_eq!(api.status(), StatusCode::NOT_FOUND, "the API hostname must not serve either shell");
         // The hosted app calls its own origin: a route answers as a route, never as the TV shell, so no request
         // the app makes is cross-origin.
-        let api_path = h.send("GET", "/version", None, &[("host", "den-tv.oxy.fi")]).await;
+        let api_path = h.send("GET", "/version", None, &[("host", "tv.den.example")]).await;
         assert!(body_text(api_path).await.contains("\"version\""), "TV host answers API routes");
-        let unknown = h.send("POST", "/no-such-route", None, &[("host", "den-tv.oxy.fi")]).await;
+        let unknown = h.send("POST", "/no-such-route", None, &[("host", "tv.den.example")]).await;
         assert_eq!(
             unknown.status(),
             StatusCode::NOT_FOUND,
@@ -1270,11 +1359,12 @@ mod tests {
     async fn tv_hostname_answers_the_profiles_capability_from_the_same_host_list() {
         let mut h = with_app();
         let state = Arc::get_mut(&mut h.state).unwrap();
-        state.tv_web_hosts = crate::parse_hosts("TV_WEB_HOSTS", "den-tv.oxy.fi,other-tv.oxy.fi");
-        state.profiles_hosts = crate::parse_hosts("PROFILES_HOSTS", "den-tv.oxy.fi");
-        let listed = h.send("GET", "/capabilities/profiles", None, &[("host", "den-tv.oxy.fi")]).await;
+        state.tv_web_hosts = crate::parse_hosts("TV_WEB_HOSTS", "tv.den.example,other-tv.den.example");
+        state.profiles_hosts = crate::parse_hosts("PROFILES_HOSTS", "tv.den.example");
+        let listed = h.send("GET", "/capabilities/profiles", None, &[("host", "tv.den.example")]).await;
         assert_eq!(body_text(listed).await, r#"{"enabled":true}"#);
-        let unlisted = h.send("GET", "/capabilities/profiles", None, &[("host", "other-tv.oxy.fi")]).await;
+        let unlisted =
+            h.send("GET", "/capabilities/profiles", None, &[("host", "other-tv.den.example")]).await;
         assert_eq!(unlisted.status(), StatusCode::NOT_FOUND);
     }
 
@@ -1286,9 +1376,9 @@ mod tests {
         // PUBLIC_MEDIA_BASE separately names the DNS-only Caddy listener.
         state.media_origins.clear();
         state.public_media_base = Some("https://media.example".into());
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
 
-        let response = h.send("GET", "/", None, &[("host", "d.oxy.fi")]).await;
+        let response = h.send("GET", "/", None, &[("host", "den.example")]).await;
         let policy = response.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
         for directive in ["media-src", "connect-src"] {
             let values = policy.split(directive).nth(1).unwrap().split(';').next().unwrap();

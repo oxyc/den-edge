@@ -27,7 +27,7 @@ fn key(n: u32) -> String {
 fn configure(state: &mut crate::AppState) {
     state.new_libraries = NewLibraries::Visitors;
     state.relays = crate::parse_relays("/scout=http://127.0.0.1:9, /remux=http://127.0.0.1:9");
-    state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+    state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
     state.trusted_proxies = vec!["192.168.1.9".parse().unwrap()];
 }
 
@@ -95,7 +95,7 @@ fn claim(id: &str) -> String {
 }
 
 async fn relay(h: &Harness, path: &str, claim: &str) -> StatusCode {
-    h.send("GET", path, None, &[("host", "d.oxy.fi"), ("x-den-library-member", claim)]).await.status()
+    h.send("GET", path, None, &[("host", "den.example"), ("x-den-library-member", claim)]).await.status()
 }
 
 /// Under `visitors` anyone may start a library, and it is marked a visitor's by its first write, durably.

@@ -1075,7 +1075,7 @@
       >
         <!-- Only the slide in front and the two a swipe or the advance can bring next are filled. The rest keep their
              place in the rail as empty boxes: on Home they were 20 slides of 26 elements, 46% of the page (measured
-             on d.oxy.fi), and the first render built every one's controls. -->
+             on den.example), and the first render built every one's controls. -->
         {#if n === index || n === index - 1 || n === nextSlide(index, shown.length)}
           {#if !__DEN_TV__}
             <a

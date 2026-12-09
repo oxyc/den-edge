@@ -1,4 +1,4 @@
-// "Play on TV" with a TV that reports how each play went (den-spec play-results-v1, oxyc/den#476): the toast follows
+// "Play on TV" with a TV that reports how each play went (den-spec play-results-v1): the toast follows
 // the TV's own sealed results — Waking → Preparing source → Playing, or why not, with Try again where a new send can
 // help. The TV here is the test: it opens the household envelope the page appended, learns its id, and seals its
 // results under that id exactly as a TV would, behind a stand-in for den-edge's held `GET /play/result/{address}`.

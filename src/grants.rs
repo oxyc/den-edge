@@ -1,4 +1,4 @@
-//! Guest grants (oxyc/den#100): a library owner invites a named, revocable, optionally expiring guest who
+//! Guest grants: a library owner invites a named, revocable, optionally expiring guest who
 //! gets the owner's addons without ever holding one of their install links.
 //!
 //!   POST   /lib/{id}/grants          { name, addons, installs, codeExpiresAt?, accessDays?|accessUntil?, devices? } → { gid, code, grant }
@@ -227,7 +227,7 @@ struct Record {
     /// The one synced library this grant reserved. Kept through revocation: the library is the guest's.
     #[serde(default)]
     library: Option<ReservedLibrary>,
-    /// Plays and seconds watched (oxyc/den#100's follow-up): never a title, a release or an address — only
+    /// Plays and seconds watched: never a title, a release or an address — only
     /// counts. Kept with the record, so revoking or letting a grant end leaves them in place; they are gone
     /// only once the sweep reaps the whole record.
     #[serde(default)]
@@ -615,7 +615,7 @@ pub async fn record_start(state: &AppState, gid: &str) {
     let _ = save(state, &record).await;
 }
 
-/// den-remux's report that one of a grant's sessions ended (`oxyc/den#100`'s follow-up): how long it played, and
+/// den-remux's report that one of a grant's sessions ended: how long it played, and
 /// nothing else — den-remux never learns a title either, so there is nothing more it could send. Gated the same way
 /// `kill_remux` is trusted the other way: the one shared secret, presented here as den-remux's own call rather than
 /// den-edge's.
@@ -3487,7 +3487,7 @@ mod tests {
 
     fn direct_playback(path: &str) -> (StatusCode, &'static str, String) {
         let body = if path.contains("/subtitles/") {
-            json!([{ "url": format!("https://d.oxy.fi/den/{SCOUT}/subtitle.vtt") }])
+            json!([{ "url": format!("https://den.example/den/{SCOUT}/subtitle.vtt") }])
         } else {
             json!({ "url": "https://flux.tb-cdn.io/x.m3u8" })
         };
@@ -3526,7 +3526,7 @@ mod tests {
         let (mut h, seen) = relaying(direct_playback, Some("edge-secret")).await;
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.den_playback_enabled = true;
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         let (gid, credential) = redeemed(
             &h,
             json!({
@@ -3540,7 +3540,7 @@ mod tests {
                 "GET",
                 &format!("/den/~{gid}/stream/movie/tt0.json"),
                 None,
-                &[(HEADER, credential.as_str()), ("host", "d.oxy.fi")],
+                &[(HEADER, credential.as_str()), ("host", "den.example")],
             )
             .await;
         assert_eq!(inherited.status(), StatusCode::OK);
@@ -3571,7 +3571,7 @@ mod tests {
                 "GET",
                 &format!("/den/~{gid}/stream/movie/tt1.json"),
                 None,
-                &[(HEADER, credential.as_str()), ("host", "d.oxy.fi")],
+                &[(HEADER, credential.as_str()), ("host", "den.example")],
             )
             .await;
         assert_eq!(stream.status(), StatusCode::OK);
@@ -3597,7 +3597,7 @@ mod tests {
                 "GET",
                 &format!("/den/~{gid}/play/ticket"),
                 None,
-                &[(HEADER, credential.as_str()), ("host", "d.oxy.fi")],
+                &[(HEADER, credential.as_str()), ("host", "den.example")],
             )
             .await;
         assert_eq!(refused.status(), StatusCode::NOT_FOUND);
@@ -3613,7 +3613,7 @@ mod tests {
                 ),
                 &[
                     (HEADER, credential.as_str()),
-                    ("host", "d.oxy.fi"),
+                    ("host", "den.example"),
                     ("content-type", "application/json"),
                     ("x-den-owner", "forged"),
                 ],
@@ -3639,7 +3639,7 @@ mod tests {
         let (mut h, seen) = relaying(direct_playback, Some("edge-secret")).await;
         let state = Arc::get_mut(&mut h.state).unwrap();
         state.den_playback_enabled = true;
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         let host_hearth = "H".repeat(64);
         let (gid, credential) =
             redeemed(&h, json!({ "addons": ["den"], "installs": { "den": host_hearth }, "accessDays": 1 }))
@@ -3654,7 +3654,7 @@ mod tests {
                 "GET",
                 &format!("/den/~{gid}/manifest.json"),
                 None,
-                &[(HEADER, credential.as_str()), ("host", "d.oxy.fi")],
+                &[(HEADER, credential.as_str()), ("host", "den.example")],
             )
             .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -3676,7 +3676,11 @@ mod tests {
                     json!({"v":1,"requestId":"guest-track-1","audio":"automatic","subtitle":"off"})
                         .to_string(),
                 ),
-                &[(HEADER, credential.as_str()), ("host", "d.oxy.fi"), ("content-type", "application/json")],
+                &[
+                    (HEADER, credential.as_str()),
+                    ("host", "den.example"),
+                    ("content-type", "application/json"),
+                ],
             )
             .await;
         assert_eq!(control.status(), StatusCode::OK);
@@ -3696,7 +3700,7 @@ mod tests {
                 "GET",
                 &format!("/den/~{gid}/manifest.json"),
                 None,
-                &[(HEADER, credential.as_str()), ("host", "d.oxy.fi")],
+                &[(HEADER, credential.as_str()), ("host", "den.example")],
             )
             .await;
         assert_eq!(expired.status(), StatusCode::GONE);
@@ -3711,7 +3715,7 @@ mod tests {
                 "GET",
                 &format!("/den/~{revoked_gid}/manifest.json"),
                 None,
-                &[(HEADER, revoked_credential.as_str()), ("host", "d.oxy.fi")],
+                &[(HEADER, revoked_credential.as_str()), ("host", "den.example")],
             )
             .await;
         assert_eq!(revoked.status(), StatusCode::NOT_FOUND);
@@ -3787,7 +3791,7 @@ mod tests {
         {
             let state = Arc::get_mut(&mut h.state).unwrap();
             state.den_playback_enabled = true;
-            state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+            state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         }
         start_library(&h).await;
         Arc::get_mut(&mut h.state).unwrap().new_libraries = crate::library::NewLibraries::Members;
@@ -3797,7 +3801,7 @@ mod tests {
                 "POST",
                 "/grant/den-configure",
                 None,
-                &[(crate::library::MEMBER_HEADER, claim.as_str()), ("host", "d.oxy.fi")],
+                &[(crate::library::MEMBER_HEADER, claim.as_str()), ("host", "den.example")],
             )
             .await;
         assert_eq!(bootstrap.status(), StatusCode::NO_CONTENT);
@@ -3808,7 +3812,7 @@ mod tests {
         }
         let cookie = set_cookie.split(';').next().unwrap();
         let response =
-            h.send("GET", "/den/configure", None, &[("cookie", cookie), ("host", "d.oxy.fi")]).await;
+            h.send("GET", "/den/configure", None, &[("cookie", cookie), ("host", "den.example")]).await;
         assert_eq!(response.status(), StatusCode::OK);
         {
             let seen = seen.lock().unwrap();
@@ -3816,7 +3820,8 @@ mod tests {
             assert!(!seen.last().unwrap().1.contains_key("cookie"));
         }
         // What the page itself then asks with the same cookie: its seal key, and "Test token".
-        let key = h.send("GET", "/den/config-key", None, &[("cookie", cookie), ("host", "d.oxy.fi")]).await;
+        let key =
+            h.send("GET", "/den/config-key", None, &[("cookie", cookie), ("host", "den.example")]).await;
         assert_eq!(key.status(), StatusCode::OK);
         assert_eq!(seen.lock().unwrap().last().unwrap().0, "/den/config-key");
         let validate = h
@@ -3824,7 +3829,7 @@ mod tests {
                 "POST",
                 "/den/validate",
                 Some(r#"{"service":"torbox","token":"x"}"#.to_owned()),
-                &[("cookie", cookie), ("host", "d.oxy.fi"), ("content-type", "application/json")],
+                &[("cookie", cookie), ("host", "den.example"), ("content-type", "application/json")],
             )
             .await;
         assert_eq!(validate.status(), StatusCode::OK);
@@ -3837,7 +3842,7 @@ mod tests {
                 "POST",
                 "/grant/den-configure",
                 Some(form),
-                &[("content-type", "application/x-www-form-urlencoded"), ("host", "d.oxy.fi")],
+                &[("content-type", "application/x-www-form-urlencoded"), ("host", "den.example")],
             )
             .await;
         assert_eq!(native.status(), StatusCode::SEE_OTHER);
@@ -3849,7 +3854,7 @@ mod tests {
                 "GET",
                 "/den/not-an-install/stream/movie/tt1.json",
                 None,
-                &[("cookie", cookie), ("host", "d.oxy.fi")],
+                &[("cookie", cookie), ("host", "den.example")],
             )
             .await;
         assert_eq!(installed.status(), StatusCode::NOT_FOUND);
@@ -4426,7 +4431,7 @@ mod tests {
         let h = Harness::in_dir_with(temp_dir(), move |s| {
             s.relays = crate::parse_relays(&format!("/remux={base}, /scout={base}"));
             s.remux_edge_secret = Some("s".into());
-            s.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+            s.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
             s.trusted_proxies = vec![IpAddr::from([192, 168, 1, 9])];
             // The home's address is the last of the guest's four sources, so that one is behind the home's router.
             s.public_media_base = Some("https://203.0.113.4".into());
@@ -4436,7 +4441,7 @@ mod tests {
         let h = members_only(h).await;
         let (gid, header) =
             redeemed(&h, json!({ "addons": ["scout"], "installs": { "scout": SCOUT } })).await;
-        let body = json!({ "scout": format!("https://d.oxy.fi/scout/~{gid}") });
+        let body = json!({ "scout": format!("https://den.example/scout/~{gid}") });
         let start = |source: &'static str, body: Value| {
             let (h, header) = (&h, header.clone());
             async move {
@@ -4446,7 +4451,7 @@ mod tests {
                     Some(body.to_string()),
                     &[
                         (HEADER, &header),
-                        ("host", "d.oxy.fi"),
+                        ("host", "den.example"),
                         ("content-type", "application/json"),
                         ("x-forwarded-for", source),
                     ],
@@ -4559,7 +4564,7 @@ mod tests {
         let h = Harness::in_dir_with(temp_dir(), move |s| {
             s.relays = crate::parse_relays(&format!("/remux={base}, /scout={base}"));
             s.remux_edge_secret = Some("s".into());
-            s.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+            s.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
             s.trusted_proxies = vec![IpAddr::from([192, 168, 1, 9])];
             s.public_media_base = Some("https://203.0.113.4".into());
             s.public_media_socket = Some(socket);
@@ -4568,7 +4573,7 @@ mod tests {
         let (gid, header) =
             redeemed(&h, json!({ "addons": ["scout"], "installs": { "scout": SCOUT } })).await;
         let body = |extra: Value| {
-            let mut body = json!({ "scout": format!("https://d.oxy.fi/scout/~{gid}") });
+            let mut body = json!({ "scout": format!("https://den.example/scout/~{gid}") });
             body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
             body
         };
@@ -4581,7 +4586,7 @@ mod tests {
                     Some(body.to_string()),
                     &[
                         (HEADER, &header),
-                        ("host", "d.oxy.fi"),
+                        ("host", "den.example"),
                         ("content-type", "application/json"),
                         ("x-forwarded-for", source),
                     ],
@@ -4657,18 +4662,18 @@ mod tests {
         let h = Harness::in_dir_with(temp_dir(), move |s| {
             s.relays = crate::parse_relays(&format!("/remux={base}, /scout={base}"));
             s.remux_edge_secret = Some("s".into());
-            s.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
+            s.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
         });
         let h = members_only(h).await;
         let (gid, header) =
             redeemed(&h, json!({ "addons": ["scout"], "installs": { "scout": SCOUT } })).await;
-        let body = json!({ "scout": format!("https://d.oxy.fi/scout/~{gid}") });
+        let body = json!({ "scout": format!("https://den.example/scout/~{gid}") });
         let resp = h
             .send(
                 "POST",
                 "/remux/session",
                 Some(body.to_string()),
-                &[(HEADER, &header), ("host", "d.oxy.fi"), ("content-type", "application/json")],
+                &[(HEADER, &header), ("host", "den.example"), ("content-type", "application/json")],
             )
             .await;
         assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -4868,13 +4873,13 @@ mod tests {
         );
 
         let mut h = Harness::new();
-        Arc::get_mut(&mut h.state).unwrap().web_origins = vec!["https://pve.example".into()];
+        Arc::get_mut(&mut h.state).unwrap().web_origins = vec!["https://box.example".into()];
         let preflight = h
             .send(
                 "OPTIONS",
                 "/grant/addons",
                 None,
-                &[("origin", "https://pve.example"), ("access-control-request-method", "GET")],
+                &[("origin", "https://box.example"), ("access-control-request-method", "GET")],
             )
             .await;
         let allowed = preflight.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS].to_str().unwrap();
@@ -4885,9 +4890,9 @@ mod tests {
     async fn the_guest_routes_answer_on_every_name_a_browser_or_a_tv_may_use() {
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
-        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.oxy.fi");
-        state.api_hosts = crate::parse_hosts("API_HOSTS", "d-api.oxy.fi");
-        for host in ["d.oxy.fi", "d-api.oxy.fi", "192.168.1.2:8094"] {
+        state.web_hosts = crate::parse_hosts("WEB_HOSTS", "den.example");
+        state.api_hosts = crate::parse_hosts("API_HOSTS", "api.den.example");
+        for host in ["den.example", "api.den.example", "192.168.1.2:8094"] {
             let resp = h
                 .send(
                     "POST",
@@ -4904,7 +4909,7 @@ mod tests {
         }
     }
 
-    // ---- usage counts (oxyc/den#100's follow-up)
+    // ---- usage counts
 
     fn edge_secret(h: &mut Harness) {
         Arc::get_mut(&mut h.state).unwrap().remux_edge_secret = Some("remux-shares-this".into());

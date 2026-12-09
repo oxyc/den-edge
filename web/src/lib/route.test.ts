@@ -136,7 +136,7 @@ describe('routes', () => {
   });
 
   it('reads a whole href as well as a path, and ignores the fragment', () => {
-    expect(parseRoute('https://d.oxy.fi/movie/550')).toEqual({
+    expect(parseRoute('https://den.example/movie/550')).toEqual({
       page: 'title',
       type: 'movie',
       id: 550,

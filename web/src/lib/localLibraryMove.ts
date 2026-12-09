@@ -1,4 +1,4 @@
-// A library kept only in this browser moving into its household (den#295): what the household and Owner libraries,
+// A library kept only in this browser moving into its household: what the household and Owner libraries,
 // read back from den-edge, must hold before the copy kept here is retired. Both sides are compared as their v4
 // documents and settings, so moving never turns a document into a lossy title or episode projection.
 

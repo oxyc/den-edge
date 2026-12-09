@@ -1,6 +1,6 @@
 # Den for Android TV
 
-This is the small native launcher for the hosted Den TV app at `https://den-tv.oxy.fi/`. It deliberately does not
+This is the small native launcher for the hosted Den TV app (`TV_WEB_HOSTS` on your den-edge, e.g. `https://tv.den.example/`). It deliberately does not
 bundle the Svelte UI: Android and LG therefore receive ordinary TV UI changes without reinstalling their launcher,
 while Samsung retains its separately bundled widget.
 
@@ -24,9 +24,9 @@ Install JDK 17 and Android SDK Platform 36, then point `local.properties` at the
 ```
 
 The app version comes from `android-tv/VERSION`; `X.Y.Z` maps to version code `X000000 + Y000 + Z`, with each
-component restricted to 0–999. Bump it only when publishing a changed native launcher. Override the hosted endpoint
-only for a development build with
-`-PdenTvUrl=https://tv.example.test/`.
+component restricted to 0–999. Bump it only when publishing a changed native launcher. A release build must name
+the hosted endpoint with `-PdenTvUrl=https://tv.den.example/` (the publish workflow passes the repository variable
+`DEN_TV_WEB_URL`); debug, lint and test builds use that example host when it is not given.
 
 A release build is signed only when all four variables are present:
 

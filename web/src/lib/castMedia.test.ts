@@ -27,7 +27,7 @@ describe('signed media URLs the Cast sender accepts', () => {
   });
 
   it('takes plain HTTP only on a receiver-reachable private LAN host', () => {
-    for (const host of ['10.0.0.8', '172.20.1.8', '192.168.86.8', 'hearth.local']) {
+    for (const host of ['10.0.0.8', '172.20.1.8', '192.168.1.8', 'hearth.local']) {
       expect(signedMedia(`http://${host}:8090${path}`), host).toBe(true);
       expect(lanHttpMedia(`http://${host}:8090${path}`), host).toBe(true);
     }
@@ -113,7 +113,7 @@ describe('Cast media lifecycle ownership during replacements', () => {
     url: `https://media.example${path}`,
     external: false,
   };
-  const lanRemux = { url: `http://192.168.86.8:8090${path}`, external: false };
+  const lanRemux = { url: `http://192.168.1.8:8090${path}`, external: false };
   const publicControlledLanRemux = {
     ...lanRemux,
     lifecycleUrl: `https://media.example${path}`,

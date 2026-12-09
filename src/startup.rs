@@ -242,12 +242,12 @@ mod tests {
         });
         body["tmdbId"] = serde_json::json!(550);
         body["mediaType"] = serde_json::json!("movie");
-        body["release"] = serde_json::json!({ "name": "Fight.Club.1999", "size": 123 });
+        body["release"] = serde_json::json!({ "name": "Film.2019", "size": 123 });
         let report: Report = serde_json::from_value(body).unwrap();
         let on = report.tag(true);
         assert!(on.contains("tmdbId:550"), "{on:?}");
         assert!(on.contains("mediaType:movie"), "{on:?}");
-        assert!(on.contains("release:Fight.Club.1999"), "{on:?}");
+        assert!(on.contains("release:Film.2019"), "{on:?}");
         let off = report.tag(false);
         assert!(!off.contains("tmdbId"), "{off:?} must carry no identity field with LOG_IDENTITY off");
         assert!(!off.contains("release"), "{off:?} must carry no identity field with LOG_IDENTITY off");

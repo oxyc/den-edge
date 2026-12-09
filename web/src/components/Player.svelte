@@ -4458,7 +4458,7 @@
     // A dead release looks exactly like this too — `MediaError 3`, and on the native path this page never
     // sees the segment responses that would say otherwise. Ask den-remux for the segment playback stalled
     // on before blaming the picture: converting a release whose bytes have stopped arriving cannot help,
-    // and it spends the one GPU slot the box has (oxyc/den#43).
+    // and it spends the one GPU slot the box has.
     // The signed public origin intentionally cannot be connected to by the d.<domain> page; asking it here
     // would be a CSP violation. The receiver's media error is enough to select the conservative Cast profile.
     if (!current.publicBase) {

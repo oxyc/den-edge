@@ -3,11 +3,11 @@
 ## Contributor development
 
 - `./scripts/dev.mjs` is the default contributor entry point. It runs the local Vite UI against the live public
-  `d.oxy.fi` stack; an invited guest can use centralized Hearth, their own TorBox configuration, and authorized
+  stack named by `DEN_PUBLIC_STACK` (required; no owner host is built in); an invited guest can use centralized Hearth, their own TorBox configuration, and authorized
   Remux without LAN access. This mode uses live guest data/resources and must never back fixtures or automation.
 - Guest state is origin-local. Redeem/paste the invite on the localhost UI, or replace an existing guest session's
   “Use Den on your phone” link origin with `http://localhost:5173/` while preserving its fragment; merely opening
-  the production invite signs in `d.oxy.fi`.
+  the production invite signs in the production origin.
 - `./scripts/dev.mjs --local-edge` is for Rust/backend changes and needs no invite: a loopback-only Edge with
   persistent isolated state in `.dev/data`, and no authority over centralized Hearth. `--hearth` adds a local Hearth
   container wired to it (relay, playback, shared secret, origins), with secrets kept in `.dev/hearth.env`. The

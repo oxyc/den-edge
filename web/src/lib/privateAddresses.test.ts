@@ -25,8 +25,8 @@ describe('storable', () => {
     expect(storable('http://box.tail0000.ts.net:8443/remux')).toBe(false);
     // Not the tailnet. A LAN address means nothing to a browser that is not on that LAN, and a
     // public name is already the table's to give.
-    expect(storable('https://192.168.86.193:8095/remux')).toBe(false);
-    expect(storable('https://d-remux.oxy.fi/remux')).toBe(false);
+    expect(storable('https://192.168.1.10:8095/remux')).toBe(false);
+    expect(storable('https://remux.den.example/remux')).toBe(false);
     // A base to append paths to — not a URL carrying state of its own.
     expect(storable('https://box.tail0000.ts.net/remux?token=secret')).toBe(false);
     expect(storable('https://box.tail0000.ts.net/remux#x')).toBe(false);
@@ -46,7 +46,7 @@ describe('readPrivateAddresses', () => {
 
   it('drops anything it would not have stored itself', () => {
     // Written by a client that believed something else, or by a future version: not ours to trust.
-    expect(readPrivateAddresses(row({ remux: 'http://192.168.86.193:8095/remux' }))).toEqual({});
+    expect(readPrivateAddresses(row({ remux: 'http://192.168.1.10:8095/remux' }))).toEqual({});
     expect(readPrivateAddresses(row({ 'Not A Service': TAILNET }))).toEqual({});
   });
 });
@@ -54,7 +54,7 @@ describe('readPrivateAddresses', () => {
 describe('healed', () => {
   it('writes the address a device actually reached when the library disagrees', () => {
     expect(healed({}, 'remux', TAILNET)).toEqual({ remux: { string: TAILNET } });
-    const renamed = 'https://pve.tailnew.ts.net:8443/remux';
+    const renamed = 'https://box.tailnew.ts.net:8443/remux';
     expect(healed({ remux: TAILNET }, 'remux', renamed)).toEqual({ remux: { string: renamed } });
   });
 
@@ -69,12 +69,12 @@ describe('healed', () => {
    */
   it('never clears, and never stores an address it would not have kept', () => {
     expect(healed({ remux: TAILNET }, 'remux', null)).toBeNull();
-    expect(healed({}, 'remux', 'http://192.168.86.193:8095/remux')).toBeNull();
+    expect(healed({}, 'remux', 'http://192.168.1.10:8095/remux')).toBeNull();
   });
 });
 
 describe('ahead', () => {
-  const table = [{ url: 'http://192.168.86.193:8095/remux' }, { url: TAILNET }];
+  const table = [{ url: 'http://192.168.1.10:8095/remux' }, { url: TAILNET }];
 
   it('puts the stored address first and never probes one twice', () => {
     expect(ahead(TAILNET, table)).toEqual([{ url: TAILNET }, table[0]]);

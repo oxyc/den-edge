@@ -1,4 +1,4 @@
-// A browser with no TV gets a household of its own on den-edge (den#295), made the first time it keeps something.
+// A browser with no TV gets a household of its own on den-edge, made the first time it keeps something.
 // Until then it uses the library kept only here (`localLibrary.ts`), and den-edge is asked nothing. The plan names
 // every id and key the household is made with, and is kept before any request, so a run cut off anywhere finishes
 // with the same household and never makes a second one. Once made, `den.household` holds its key, as
@@ -345,7 +345,7 @@ export interface JoinLink {
 }
 
 /**
- * This browser's household joining another (den#295), kept before the join starts so a reload finishes it: `source`
+ * This browser's household joining another, kept before the join starts so a reload finishes it: `source`
  * is this browser's household, `destination` the one it joins.
  */
 export interface HouseholdJoinPlan {

@@ -248,9 +248,9 @@ async function followedLibrary(
             fresh && found
               ? [
                   {
-                    title: 'Dexter.Resurrection.S02E01.1080p.WEB.mkv',
+                    title: 'Show.S02E01.1080p.WEB.mkv',
                     url: `${E2E_ORIGIN}/den/p/ticket`,
-                    behaviorHints: { filename: 'Dexter.Resurrection.S02E01.1080p.WEB.mkv' },
+                    behaviorHints: { filename: 'Show.S02E01.1080p.WEB.mkv' },
                     attributes: { cached: true, resolution: '1080p' },
                   },
                 ]

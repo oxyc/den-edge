@@ -25,7 +25,7 @@ import {
 
 const ACTIVE_PROFILE_KEY = 'den.profile.active.v1';
 
-/** The Kid a household not made yet will have: offered by the switcher, and made with the household (den#295). */
+/** The Kid a household not made yet will have: offered by the switcher, and made with the household. */
 const UNBORN_KID = {
   id: profileId('ffffffffffffffffffffffffffffffff'),
   role: 'kid' as const,
@@ -189,7 +189,7 @@ const validProfileId = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
 
 /**
- * After this browser's household joined another (den#295): the profile it had open is the one it became there, a Kid
+ * After this browser's household joined another: the profile it had open is the one it became there, a Kid
  * the Kid it merged into and the Owner the joined household's Owner (whose PIN the join asked for, when it has one). A
  * Visitor stays a Visitor. Nothing changes for a household without profiles (`owner` null).
  */
@@ -256,7 +256,7 @@ export class ProfileModeCoordinator {
   #startPin: string | null = null;
 
   /**
-   * `startsKid`, for a browser whose household is not made yet (den#295): its switcher offers the Kid it will have.
+   * `startsKid`, for a browser whose household is not made yet: its switcher offers the Kid it will have.
    * Choosing it takes a new Owner PIN, twice, and hands it to `startsKid`, which makes the household; true once made.
    */
   constructor(
@@ -601,7 +601,7 @@ export class ProfileModeCoordinator {
   }
 
   /**
-   * Whether choosing `target` first sets the Owner PIN (den#295): Kid is in every household from the start, and the
+   * Whether choosing `target` first sets the Owner PIN: Kid is in every household from the start, and the
    * first switch to it, with no PIN yet, makes the one that brings the Owner back.
    */
   setsPin(target: ActiveProfileMode): boolean {

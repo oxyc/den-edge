@@ -1,4 +1,4 @@
-//! The authorization server for Den's MCP connector (oxyc/den#25): an LLM client such as Claude or ChatGPT registers
+//! The authorization server for Den's MCP connector: an LLM client such as Claude or ChatGPT registers
 //! itself, sends its person here to say yes, and gets short-lived access tokens for den-mcp, which this server relays
 //! `/mcp` to. OAuth 2.1 as the MCP authorization spec asks for it:
 //!

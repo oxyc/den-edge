@@ -1617,7 +1617,7 @@ export class LibraryLog {
   }
 
   /**
-   * Make this library a household born profile-aware in this browser (den#295), opened through `destination` at wire
+   * Make this library a household born profile-aware in this browser, opened through `destination` at wire
    * 5. In order: its first write (an empty `set:prefs`) starts it at wire minimum 5; this browser registers as its
    * member; the Owner library is started under that membership, as a Kid's is; then the `profiles` directory goes in
    * by CAS. The directory is the same committed shape as every profile household, and its
@@ -1885,7 +1885,7 @@ export class LibraryLog {
 
   /**
    * Every v4 document this library holds on den-edge, read to its head: its watch history, watchlist, progress and
-   * ratings, which a household join carries into another household (den#295). `gone` when den-edge holds no library
+   * ratings, which a household join carries into another household. `gone` when den-edge holds no library
    * under this key; null when it couldn't be read whole. A row this build can't read as a document, or a row in an
    * older form, also answers null: what isn't carried would be lost when the library is retired.
    */

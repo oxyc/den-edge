@@ -317,12 +317,12 @@ mod tests {
     #[tokio::test]
     async fn a_tab_is_named_without_asking_tmdb_anything() {
         let state = crate::handler::tests::Harness::new().state;
-        let out = rewrite(&state, SHELL.as_bytes(), "/watchlist", None, &headers("d.oxy.fi"))
+        let out = rewrite(&state, SHELL.as_bytes(), "/watchlist", None, &headers("den.example"))
             .await
             .expect("a tab names itself");
         assert!(out.contains("<title>Watchlist · Den</title>"), "{out}");
-        assert!(out.contains("content=\"https://d.oxy.fi/watchlist\""), "{out}");
-        assert!(out.contains("https://d.oxy.fi/og.png"), "{out}");
+        assert!(out.contains("content=\"https://den.example/watchlist\""), "{out}");
+        assert!(out.contains("https://den.example/og.png"), "{out}");
         assert!(out.contains("not endorsed or certified by TMDB"), "{out}");
         // The block is replaced, not added to: two og:title tags would leave the answer to chance.
         assert_eq!(out.matches("og:title").count(), 1, "{out}");
@@ -332,9 +332,9 @@ mod tests {
     #[tokio::test]
     async fn home_and_a_shell_with_no_marked_block_are_left_alone() {
         let state = crate::handler::tests::Harness::new().state;
-        assert!(rewrite(&state, SHELL.as_bytes(), "/", None, &headers("d.oxy.fi")).await.is_none());
+        assert!(rewrite(&state, SHELL.as_bytes(), "/", None, &headers("den.example")).await.is_none());
         let plain = b"<head><title>Den</title></head>";
-        assert!(rewrite(&state, plain, "/watchlist", None, &headers("d.oxy.fi")).await.is_none());
+        assert!(rewrite(&state, plain, "/watchlist", None, &headers("den.example")).await.is_none());
         // Without a Host there is nothing to build an absolute URL from, and a relative one is refused by
         // most of what builds a preview.
         assert!(rewrite(&state, SHELL.as_bytes(), "/watchlist", None, &HeaderMap::new()).await.is_none());
@@ -344,6 +344,8 @@ mod tests {
     #[tokio::test]
     async fn a_title_keeps_the_fallback_when_tmdb_cannot_be_asked() {
         let state = crate::handler::tests::Harness::new().state;
-        assert!(rewrite(&state, SHELL.as_bytes(), "/movie/550", None, &headers("d.oxy.fi")).await.is_none());
+        assert!(rewrite(&state, SHELL.as_bytes(), "/movie/550", None, &headers("den.example"))
+            .await
+            .is_none());
     }
 }

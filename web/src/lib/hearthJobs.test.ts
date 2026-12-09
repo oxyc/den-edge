@@ -275,7 +275,7 @@ describe('HearthJobsClient and HearthJobsStore (hearth-jobs-v1)', () => {
       setItem: (k: string, v: string) => storage.set(k, v),
       removeItem: (k: string) => storage.delete(k),
     });
-    vi.stubGlobal('location', { href: 'https://d.oxy.fi/downloads', replace });
+    vi.stubGlobal('location', { href: 'https://den.example/downloads', replace });
 
     try {
       let posts = 0;

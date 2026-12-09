@@ -4,7 +4,7 @@ import { E2E_ORIGIN } from './base-url.mjs';
 
 // The parser-time lead (index.html's inline script) can be adopted and fully loaded before the billboard's titles
 // arrive. Billboard then reports its hero ready in the same flush as the lead's arrival; Home must still count
-// that as ready, preload its next screens and start background work a second later — measured on d.oxy.fi, it
+// that as ready, preload its next screens and start background work a second later — measured on den.example, it
 // did neither, and a tap waited for the Detail chunk.
 test('a lead already painted before the billboard arrives still readies Home', async ({ page }) => {
   await guardNetwork(page);

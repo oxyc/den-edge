@@ -1,4 +1,4 @@
-// A browser's own household (den#295) joining another, typically a TV's: the household joined keeps its identity,
+// A browser's own household joining another, typically a TV's: the household joined keeps its identity,
 // settings and Owner PIN, and the browser's household brings its activity. Its Owner's documents merge into the
 // joined household's Owner library; each Kid's into a Kid of the same name and age there, or into one made for it
 // through the Kid journal under a fixed operation id. Once den-edge is proved to hold all of it, the browser's

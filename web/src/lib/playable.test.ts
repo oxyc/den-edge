@@ -62,7 +62,7 @@ describe('playable', () => {
     // Refused outright until 2026-09-16, whatever the browser said, on the evidence of one UHD remux an iPhone
     // would not play — a refusal later traced to a slow initialization segment and to colour tags read from a
     // container that named none, both fixed in den-remux. Measured since at 20, 40 and 60 Mbit/s on an iPhone
-    // and on macOS Safari: 2160p High tier plays in every path (oxyc/den#36). Media Capabilities still has the
+    // and on macOS Safari: 2160p High tier plays in every path. Media Capabilities still has the
     // last word, here as on any other stack — this probe answers yes to it.
     expect(await playable(iphone)).toMatchObject({ hevcMain10: 153, hevcHighTier: 153, hdr: true });
   });

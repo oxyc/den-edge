@@ -720,7 +720,7 @@ export type LibraryTask =
       verify?: true;
     }
   /**
-   * Start, or finish, the household `householdKey` that a browser with no TV makes on its first kept action (den#295):
+   * Start, or finish, the household `householdKey` that a browser with no TV makes on its first kept action:
    * born at wire minimum 5 with an Owner library and a committed profile directory. Idempotent on its
    * inputs, which the page keeps before it asks. `ifKept` starts nothing (`empty`) while the library kept here holds
    * nothing a person kept: a browser that kept a library before households is moved on load, one that only browsed is not.
@@ -737,7 +737,7 @@ export type LibraryTask =
   /** The household's Kid, made once when its directory has none: no Owner PIN is asked, since none may exist yet. */
   | { kind: 'profile.create-default' }
   /**
-   * This browser's own household `sourceLibraryKey` joins this one (den#295): its Owner's and Kids' activity merge in,
+   * This browser's own household `sourceLibraryKey` joins this one: its Owner's and Kids' activity merge in,
    * then it is retired. `pin` is this household's Owner PIN, asked once when it has one.
    */
   | { kind: 'household.join'; sourceLibraryKey: string; pin?: string }

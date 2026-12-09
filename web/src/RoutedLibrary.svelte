@@ -137,7 +137,7 @@
     onhouseholdadmin?: (allowed: boolean) => void;
   } = $props();
 
-  // A browser with no TV opens its own household once it has one (den#295); until then, the library kept only here.
+  // A browser with no TV opens its own household once it has one; until then, the library kept only here.
   const keptLocal = untrack(() => (link ? null : keptLocalLibraryKey()));
   let ownHousehold = $state<string | null>(
     untrack(() => (link ? null : settledHousehold(keptLocal))),
@@ -323,7 +323,7 @@
     };
   });
   // Every device belongs in the household's device list when it opens the library, not only after somebody visits
-  // Settings on that device. This also makes a TV paired from localhost visible later on d.oxy.fi, where the
+  // Settings on that device. This also makes a TV paired from localhost visible later on den.example, where the
   // browser-local pairing record does not exist. The heartbeat is an automatic mutation: wait until both the
   // household and active profile have finished their paged first reads, so loading deferred policy does not compete
   // with opening them on an old device. The existing one-second grace then leaves their first render a turn of its
@@ -752,7 +752,7 @@
     }
   });
 
-  // Every profile household has a Kid out of the box (den#295): one born here, and one split before Kids were automatic.
+  // Every profile household has a Kid out of the box: one born here, and one split before Kids were automatic.
   // The Owner's visit makes it, once; the switcher shows it as soon as the directory has it. The service may be between
   // connections then (the household reconnecting at wire 5, or a session replaced as the page navigates): the request
   // waits that out and is asked again of the household open by then.
@@ -855,7 +855,7 @@
   const joinsAsBoolean = async (key: string) => (await joinLibrary(key)) === 'joined';
 
   /**
-   * This browser's own household joins the household `destination` (den#295): the household joined wins, and what was
+   * This browser's own household joins the household `destination`: the household joined wins, and what was
    * kept here (Owner and Kid activity) moves into its profiles before this browser's household is retired. The plan
    * is kept first, so a reload finishes a join cut off anywhere (`resumeHouseholdJoin`).
    */
@@ -1018,7 +1018,7 @@
     }
   }
 
-  // den#295: the first thing kept here makes this browser's household on den-edge, and what was kept moves into it.
+  // the first thing kept here makes this browser's household on den-edge, and what was kept moves into it.
   // A library kept here before the household was planned moves as the page opens (`ifKept`: only when it holds
   // something kept, so a browser that only looked around still writes nothing). Asked again on a later kept action, or
   // by itself after `Retry-After`; a host that starts no library for this browser (`refused`) is not asked again this

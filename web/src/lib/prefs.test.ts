@@ -183,7 +183,7 @@ describe('prefs', () => {
 
   it('takes the addon URLs the TV takes: https, or http on the LAN', () => {
     expect(acceptsAddonURL('https://addon.example/manifest.json')).toBe(true);
-    expect(acceptsAddonURL('http://192.168.86.193:8080/manifest.json')).toBe(true);
+    expect(acceptsAddonURL('http://192.168.1.10:8080/manifest.json')).toBe(true);
     expect(acceptsAddonURL('http://den.local/manifest.json')).toBe(true);
     expect(acceptsAddonURL('http://172.20.0.1/manifest.json')).toBe(true);
     expect(acceptsAddonURL('http://addon.example/manifest.json')).toBe(false);

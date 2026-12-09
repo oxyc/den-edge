@@ -40,8 +40,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          DEN_TV_WEB_URL: ${{ vars.DEN_TV_WEB_URL }}
         run: |
           set -euo pipefail
+          test -n "$DEN_TV_WEB_URL" || {
+            echo "::error::set the repository variable DEN_TV_WEB_URL (the hosted TV app's URL, e.g. https://tv.den.example/)"
+            exit 1
+          }
           version=$(cat tv-packaging/webos/VERSION)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version_gt() {
@@ -67,7 +72,7 @@ jobs:
 
           npm ci --ignore-scripts
           npm install --global @webos-tools/cli@3.2.6
-          node scripts/tv-package.mjs webos --url https://den-tv.oxy.fi/ --version "$version"
+          node scripts/tv-package.mjs webos --url "$DEN_TV_WEB_URL" --version "$version"
           mkdir -p tv-release/den-tv-webos
           mv "tv-packages/webos/packages/com.den.edge.tv_${version}_all.ipk" den-tv-webos.ipk
           cp den-tv-webos.ipk tv-release/den-tv-webos/den-tv-webos.ipk

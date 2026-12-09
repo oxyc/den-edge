@@ -9,7 +9,7 @@ import { GID, newEdge, routeGuestEdge } from './guest-edge.mjs';
 const SECRET = 'guest-atlas-secret';
 const GRANT = {
   gid: GID,
-  name: 'Oskar',
+  name: 'Alex',
   secret: SECRET,
   addons: { atlas: `/atlas/~${GID}`, den: `/den/~${GID}` },
   overrides: [],

@@ -1141,7 +1141,7 @@ export class LibraryLogAuthority {
   }
 
   /**
-   * A browser's own household (den#295), started or finished from the library kept only here: the page keeps the
+   * A browser's own household, started or finished from the library kept only here: the page keeps the
    * plan before it asks, and asking again with it finishes what a cut-off run began (`LibraryLog.createBornHousehold`).
    */
   async #createHousehold(
@@ -1182,7 +1182,7 @@ export class LibraryLogAuthority {
   }
 
   /**
-   * Every profile household has a Kid out of the box (den#295): made here, once, when the directory den-edge holds
+   * Every profile household has a Kid out of the box: made here, once, when the directory den-edge holds
    * has no live Kid. No Owner PIN is asked, since a household born in a browser has none until the first switch to
    * Kid sets it. It is the Kid journal's creation (`profile.create` without the PIN), so a run cut off anywhere is
    * finished by the next, and its fixed operation id never makes a second Kid on this device.
@@ -1220,7 +1220,7 @@ export class LibraryLogAuthority {
   }
 
   /**
-   * This browser's own household joins this one (den#295, `householdJoin.ts`). Run under one lock per source, so a
+   * This browser's own household joins this one (`householdJoin.ts`). Run under one lock per source, so a
    * second tab waits and then finds the work done. The progress is kept sealed under this household's key on this
    * device; den-edge is read afresh for everything else.
    */

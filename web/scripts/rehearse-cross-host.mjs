@@ -1,4 +1,4 @@
-// Real native↔browser household qualification for den#550. This orchestration deliberately keeps only provider
+// Real native↔browser household qualification. This orchestration deliberately keeps only provider
 // metadata/media synthetic: the browser is the built app with its Wasm Worker/IndexedDB/crypto, native is the real
 // DenMobile process with UniFFI/Keychain/SQLite, and both talk to one isolated persistent den-edge store.
 //

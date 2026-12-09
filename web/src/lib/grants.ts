@@ -1,4 +1,4 @@
-// Guest grants (oxyc/den#100): a library owner shares their addons with a named, revocable guest, who plays through
+// Guest grants: a library owner shares their addons with a named, revocable guest, who plays through
 // den-remux without ever holding the owner's install links.
 //
 // The owner's side talks to `/lib/{id}/grants` with the library's membership proof (`relayFetch` attaches it). The

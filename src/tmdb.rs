@@ -3972,7 +3972,7 @@ mod tests {
         crate::lock(&UPSTREAMS).push(("slow-preview".to_owned(), slow));
         let shell = b"<head><!--den:meta--><title>Den</title><!--/den:meta--></head>";
         let mut host = HeaderMap::new();
-        host.insert(header::HOST, HeaderValue::from_static("d.oxy.fi"));
+        host.insert(header::HOST, HeaderValue::from_static("den.example"));
 
         let preview = crate::meta::rewrite(&h.state, shell, "/movie/550", None, &host).await;
         assert!(preview.is_none(), "the page went out with the generic block");

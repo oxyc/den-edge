@@ -1,4 +1,4 @@
-// "Download my history" (oxyc/den#164): the library's watch history as files other trackers can import, built in the
+// "Download my history": the library's watch history as files other trackers can import, built in the
 // browser from the decrypted v4 documents (den-spec wire/library-v4.md), since nothing else can read them. A title's
 // status, reaction and every viewing are den-core's derivation (`title_state`, `film_state_v4`,
 // `episode_state_v4`), so the export shows the plays Den itself shows: an un-watched viewing or one before a reset

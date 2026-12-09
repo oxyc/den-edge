@@ -252,7 +252,7 @@ describe('identityOf', () => {
 
   it('carries the release, the chosen audio track and its language once a session is open', () => {
     const fields = identityOf(title, 2, 4, {
-      release: { filename: 'Fight.Club.1999.1080p.BluRay.x264-GROUP', size: 7_654_321_000 },
+      release: { filename: 'Film.2019.1080p.BluRay.x264-GROUP', size: 7_654_321_000 },
       audioTrack: 1,
       audioLanguage: 'en',
     });
@@ -261,7 +261,7 @@ describe('identityOf', () => {
       mediaType: 'movie',
       season: 2,
       episode: 4,
-      release: { name: 'Fight.Club.1999.1080p.BluRay.x264-GROUP', size: 7_654_321_000 },
+      release: { name: 'Film.2019.1080p.BluRay.x264-GROUP', size: 7_654_321_000 },
       audioTrackIndex: 1,
       audioLanguage: 'en',
       audioCodec: 'aac',

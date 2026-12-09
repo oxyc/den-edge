@@ -121,7 +121,7 @@ impl TryFrom<String> for Language {
 // id and media kind, the release opened, and the chosen audio/subtitle tracks — gated as one group by
 // `LOG_IDENTITY` (`AppState::log_identity`, default on). Joinable to the session, device or guest by the
 // request id every one of these reports is already logged with (`handler::log_line`'s `rid=`); never a title, a
-// URL, a token or a library id. The box's journal is RAM-only and reaches only its owner (den#246).
+// URL, a token or a library id. The box's journal is RAM-only and reaches only its owner.
 //
 // Present on the struct whatever the switch says — accepting the field is this box's call, not a caller's — and
 // reaching the log only through `tag()`, which leaves the whole group out when `log_identity` is false.
@@ -3551,7 +3551,7 @@ mod tests {
             "mediaType": "movie",
             "season": 2,
             "episode": 4,
-            "release": { "name": "Fight.Club.1999.1080p.BluRay.x264-GROUP", "size": 7_654_321_000u64 },
+            "release": { "name": "Film.2019.1080p.BluRay.x264-GROUP", "size": 7_654_321_000u64 },
             "audioTrackIndex": 1,
             "audioLanguage": "en",
             "audioCodec": "aac",
@@ -3574,7 +3574,7 @@ mod tests {
             "mediaType:movie",
             "season:2",
             "episode:4",
-            "release:Fight.Club.1999.1080p.BluRay.x264-GROUP",
+            "release:Film.2019.1080p.BluRay.x264-GROUP",
             "releaseSize:7654321000",
             "audioTrack:1",
             "audioLang:en",
@@ -3595,7 +3595,7 @@ mod tests {
     #[test]
     fn an_over_long_or_bad_charset_release_name_logs_no_release() {
         let too_long = "x".repeat(MAX_RELEASE_NAME_LEN + 1);
-        let bad_charset = "Fight Club <script>1999</script>";
+        let bad_charset = "Film <script>2019</script>";
         for name in [too_long.as_str(), bad_charset] {
             let mut body = outcome();
             body["release"] = serde_json::json!({ "name": name, "size": 123 });

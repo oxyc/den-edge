@@ -746,7 +746,7 @@
     );
   }
 
-  // The household joined has an Owner PIN, asked once before this browser's household moves in (den#295). The TV's
+  // The household joined has an Owner PIN, asked once before this browser's household moves in. The TV's
   // code is spent by then, so the handover waits here for it.
   let joinPin = $state<{ key: string; link: JoinLink } | null>(null);
   let ownerPin = $state('');

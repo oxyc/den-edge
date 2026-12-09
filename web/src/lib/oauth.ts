@@ -1,4 +1,4 @@
-// Connecting an assistant (Claude, ChatGPT) to Den's MCP server (oxyc/den#25). den-edge is the authorization server:
+// Connecting an assistant (Claude, ChatGPT) to Den's MCP server. den-edge is the authorization server:
 // an assistant sends its person to `/connect?request=<id>`, this browser shows who is asking and says yes or no, and
 // den-edge sends the person back to the assistant. Only a library member or a guest with a live invite can say yes;
 // `relayFetch` attaches that proof to these calls and to nothing else. Settings › Assistants lists what is
