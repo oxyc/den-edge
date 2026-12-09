@@ -323,7 +323,9 @@ describe('findReel', () => {
       idPrefixes: ['tt', 'tmdb:'],
     };
     const { asked, fetchImpl } = addons({ '/atlas/manifest.json': atlas });
-    expect(await findReel(['https://d-atlas.oxy.fi/manifest.json'], ROUTES, fetchImpl)).toBeNull();
+    expect(
+      await findReel(['https://d-atlas.den.example/manifest.json'], ROUTES, fetchImpl),
+    ).toBeNull();
     expect(asked).toEqual(['/reel/health']);
   });
 });
