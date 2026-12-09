@@ -1331,13 +1331,14 @@ export function sendHeartbeat(
   fetchImpl: typeof fetch = fetch,
   onExpired?: () => void,
 ): void {
-  if (session.external || playedInCastPage(session)) return;
+  if (session.external) return;
   if (session.neutral) {
     void session.neutral.heartbeat?.().then((status) => {
       if (status === 'expired') onExpired?.();
     });
     return;
   }
+  if (playedInCastPage(session)) return;
   const url =
     session.control?.heartbeat ?? session.playlist.replace(/\/master\.m3u8$/, '/heartbeat');
   void fetchImpl(url, { method: 'POST' }).catch(() => undefined);

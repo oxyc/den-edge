@@ -2723,7 +2723,7 @@
         )
           return;
         if (status === 'expired') {
-          if (!(await renewNeutral(current)) && session === current)
+          if (!(await renewNeutral(current)) && session === current && !ended)
             lose(element.currentTime || lastPosition || 0);
         } else {
           nativeExpiryProbe = undefined;
@@ -2936,7 +2936,7 @@
         ? undefined
         : (current.control?.report ?? reportUrlOf(current.playlist));
     const stopWatching = () => {
-      if (__DEN_TV__) {
+      if (__DEN_TV__ || current.neutral) {
         nativeExpiryProbe?.abort();
         nativeExpiryProbe = undefined;
       }
@@ -4666,12 +4666,22 @@
       true,
     );
     if (session) {
-      const current = session;
-      const ping = () =>
-        session === current &&
+      const ping = () => {
+        const current = session;
+        if (!current || failure || ended) {
+          clearInterval(heartbeat);
+          return;
+        }
         sendHeartbeat(current, undefined, () => {
-          if (session === current) void renewNeutral(current);
+          if (session !== current || failure || ended) return;
+          void renewNeutral(current).then((renewed) => {
+            if (!renewed && session === current && !failure && !ended) {
+              clearInterval(heartbeat);
+              lose(video?.currentTime || remoteTime || lastPosition || 0);
+            }
+          });
         });
+      };
       ping();
       clearInterval(heartbeat);
       heartbeat = setInterval(ping, HEARTBEAT_MS);

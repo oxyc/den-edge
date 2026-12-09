@@ -1793,7 +1793,7 @@ describe('sendHeartbeat', () => {
     expect(calls).toEqual([]);
   });
 
-  it('calls the neutral session heartbeat control and invokes onExpired on expiry', async () => {
+  it('calls the neutral session heartbeat control (even on cast-framed remote sessions) and invokes onExpired on expiry', async () => {
     const calls: string[] = [];
     const heartbeat = vi.fn(async () => 'expired' as const);
     const onExpired = vi.fn();
@@ -1801,6 +1801,8 @@ describe('sendHeartbeat', () => {
       {
         ...session,
         playlist: 'https://video.example/media.m3u8',
+        publicBase: 'https://media.test',
+        castOrigin: 'https://cast.test',
         neutral: {
           sessionId: 'session_opaque',
           continuityId: 'continuity_opaque',
