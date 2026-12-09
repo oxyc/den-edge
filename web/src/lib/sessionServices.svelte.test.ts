@@ -13,7 +13,9 @@ let atlasUnreachable = false;
 let guestPluginUrls = $state.raw<string[]>([]);
 let refreshGrants: () => Promise<'verified' | 'retained-unverified'> = async () => 'verified';
 let autoDiscover = true;
-const debridReads: Array<(value: { configured: boolean; reachable: boolean } | null) => void> = [];
+const debridReads: Array<
+  (value: { state: 'ok' | 'slow' | 'down'; providerName?: string } | null) => void
+> = [];
 const discoveryPublishes: Array<{
   scout?: (value: { base: string; install: string; playback?: string } | null) => void;
   atlas: (value: { base: string } | null) => void;
@@ -53,7 +55,7 @@ vi.mock('./grants.svelte', () => ({
 }));
 vi.mock('./debridStatus', () => ({
   readDebridState: () =>
-    new Promise<{ configured: boolean; reachable: boolean } | null>((resolve) =>
+    new Promise<{ state: 'ok' | 'slow' | 'down'; providerName?: string } | null>((resolve) =>
       debridReads.push(resolve),
     ),
 }));
@@ -368,7 +370,7 @@ describe('SessionServices', () => {
     first.atlas({ base: '/late-atlas-a' });
     first.reel({ base: '/late-reel-a' });
     first.remux?.('/late-remux-a');
-    debridReads[0]!({ configured: true, reachable: true });
+    debridReads[0]!({ state: 'down', providerName: 'TorBox' });
     await Promise.resolve();
     expect(services.scout).toBeNull();
     expect(services.atlas).toBeNull();

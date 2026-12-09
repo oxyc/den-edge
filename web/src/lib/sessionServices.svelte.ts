@@ -2,7 +2,7 @@
 // owns the live probes and the render-facing addresses they discover.
 
 import { availability } from './availability.svelte';
-import { readDebridState, type DebridState } from './debridStatus';
+import { readDebridState, type DebridReport } from './debridStatus';
 import { discoverServices } from './discoverServices';
 import { guestGrants } from './grants.svelte';
 import { sharedInstallOf } from './grants';
@@ -56,7 +56,7 @@ export class SessionServices {
   remuxAway = $state(false);
   remuxBlocked = $state(false);
   /** The debrid service behind the playback addon, read once per live discovery; null when Hearth doesn't say. */
-  debrid = $state<DebridState | null>(null);
+  debrid = $state<DebridReport | null>(null);
 
   #for?: string;
   #stop?: () => void;
@@ -384,8 +384,8 @@ export class SessionServices {
                 this.scout = found;
                 if (this.#foregroundReady) availability.connect(found, this.content);
                 if (found)
-                  void readDebridState(found).then((state) => {
-                    if (current && this.scout === found) this.debrid = state;
+                  void readDebridState(found).then((report) => {
+                    if (current && this.scout === found) this.debrid = report;
                   });
                 this.#settled();
               },

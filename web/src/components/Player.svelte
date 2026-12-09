@@ -176,6 +176,7 @@
   import {
     hlsFatalFromMessage,
     identityOf,
+    playbackCauseOf,
     reportClientFailure,
     reportableLanguage,
     replaceClientFailureGeneration,
@@ -2188,9 +2189,10 @@
         ? 'initial'
         : 'refreshed'
       : null;
+    const directFailure = playbackCauseOf(result.directFailure, result.directFailureNeutral);
     if (result.external) torbox = 'offered';
-    else if (result.directFailure) {
-      const why = torboxRuledOut(result.directFailure);
+    else if (directFailure) {
+      const why = torboxRuledOut(directFailure);
       torbox = why ? { unavailable: why } : 'offered';
     }
     // Hearth would have tried TorBox first, and answered Remux without a word of one that failed: it has none.
