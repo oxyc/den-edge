@@ -313,7 +313,7 @@ describe('synced prefs', () => {
     expect(listeningTransportTv([{ tv: stale, listening: false }])).toBeUndefined();
   });
 
-  it('lists the devices that name themselves, newest first, and lists this one only when stale', () => {
+  it('lists the devices that name themselves, newest first, reading the v3 fields older entries carry', () => {
     const devices = row({
       'aaaa000000000001.name': { value: { string: 'Apple TV' }, at },
       'aaaa000000000001.kind': { value: { string: 'tv' }, at },
@@ -369,20 +369,56 @@ describe('synced prefs', () => {
         handoff: {},
       },
     ]);
+    expect(Object.keys(forgetDevice('aaaa000000000001'))).toHaveLength(16);
+  });
+
+  it('lists this browser in the v4 shape, and lists it only when stale', () => {
     const self = { id: 'bbbb000000000002', name: 'Mac', kind: 'browser' as const };
-    expect(selfEntry(devices, self, 9000 + SEEN_EVERY - 1)).toBeNull();
-    expect(selfEntry(devices, { ...self, name: 'MacBook' }, 9001)).toMatchObject({
+    const v4 = row({
+      'bbbb000000000002.name': { value: { string: 'Mac' }, at },
+      'bbbb000000000002.kind': { value: { string: 'browser' }, at },
+      'bbbb000000000002.seen': { value: { int: 9000 }, at },
+      'bbbb000000000002.format': { value: { int: 4 }, at },
+    });
+    expect(selfEntry(v4, self, 9000 + SEEN_EVERY - 1)).toBeNull();
+    expect(selfEntry(v4, { ...self, name: 'MacBook' }, 9001)).toMatchObject({
       'bbbb000000000002.name': { string: 'MacBook' },
     });
-    expect(selfEntry(devices, self, 9000 + SEEN_EVERY)).toEqual({
+    // Format 4, and none of the fields only the retired v2→v3 handoff read.
+    expect(selfEntry(v4, self, 9000 + SEEN_EVERY)).toEqual({
       'bbbb000000000002.name': { string: 'Mac' },
       'bbbb000000000002.kind': { string: 'browser' },
       'bbbb000000000002.seen': { int: 9000 + SEEN_EVERY },
-      'bbbb000000000002.format': { int: 3 },
-      'bbbb000000000002.facade': { strings: [] },
-      'bbbb000000000002.delivers': { strings: [] },
+      'bbbb000000000002.format': { int: 4 },
     });
-    expect(Object.keys(forgetDevice('aaaa000000000001'))).toHaveLength(16);
+    expect(selfEntry(undefined, self, 9000)).toEqual({
+      'bbbb000000000002.name': { string: 'Mac' },
+      'bbbb000000000002.kind': { string: 'browser' },
+      'bbbb000000000002.seen': { int: 9000 },
+      'bbbb000000000002.format': { int: 4 },
+    });
+  });
+
+  it('rewrites an entry this browser left in the v3 shape, clearing only the retired fields it holds', () => {
+    const self = { id: 'bbbb000000000002', name: 'Mac', kind: 'browser' as const };
+    const v3 = row({
+      'bbbb000000000002.name': { value: { string: 'Mac' }, at },
+      'bbbb000000000002.kind': { value: { string: 'browser' }, at },
+      'bbbb000000000002.seen': { value: { int: 9000 }, at },
+      'bbbb000000000002.format': { value: { int: 3 }, at },
+      'bbbb000000000002.facade': { value: { strings: [] }, at },
+      'bbbb000000000002.delivers': { value: { strings: [] }, at },
+      // Already cleared: no second tombstone.
+      'bbbb000000000002.waiting:trakt': { value: null, at },
+    });
+    expect(selfEntry(v3, self, 9001)).toEqual({
+      'bbbb000000000002.name': { string: 'Mac' },
+      'bbbb000000000002.kind': { string: 'browser' },
+      'bbbb000000000002.seen': { int: 9001 },
+      'bbbb000000000002.format': { int: 4 },
+      'bbbb000000000002.facade': null,
+      'bbbb000000000002.delivers': null,
+    });
   });
 
   it("publishes a TV's command key and transport capability, and again whenever either changes", () => {
@@ -399,9 +435,7 @@ describe('synced prefs', () => {
         'aaaa000000000001.name': { value: { string: 'Bedroom TV' }, at },
         'aaaa000000000001.kind': { value: { string: 'tv' }, at },
         'aaaa000000000001.seen': { value: { int: 9000 }, at },
-        'aaaa000000000001.format': { value: { int: 3 }, at },
-        'aaaa000000000001.facade': { value: { strings: [] }, at },
-        'aaaa000000000001.delivers': { value: { strings: [] }, at },
+        'aaaa000000000001.format': { value: { int: 4 }, at },
         ...(key ? { 'aaaa000000000001.play': { value: { string: key }, at } } : {}),
         ...(control ? { 'aaaa000000000001.control': { value: { int: control }, at } } : {}),
       });

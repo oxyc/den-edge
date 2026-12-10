@@ -2749,7 +2749,7 @@ describe('LibraryLogAuthority', () => {
           name: 'MacBook',
           kind: 'browser',
           lastSeenAt: expect.any(Number),
-          libraryFormat: 3,
+          libraryFormat: 4,
         },
         { id: tv, name: 'Apple TV', kind: 'tv', lastSeenAt: 900, libraryFormat: 3 },
       ],
