@@ -1576,13 +1576,14 @@
     lend(signal?: AbortSignal): Promise<AssistantConnection | undefined>;
   }
 
-  function whileNeeded(
+  const loadAssistant = () => import('./lib/assistant');
+  /** Receipts are every member's, so they load beside none of the assistant's own loops. */
+  const loadReceipts = () => import('./lib/playbackReceipts');
+
+  function whileNeeded<Module>(
     needed: boolean,
-    run: (
-      assistant: typeof import('./lib/assistant'),
-      work: AssistantWork,
-      signal: AbortSignal,
-    ) => void,
+    load: () => Promise<Module>,
+    run: (module: Module, work: AssistantWork, signal: AbortSignal) => void,
     unavailable?: (signal: AbortSignal) => void,
   ) {
     // The reduced Tizen 3 build has no assistant policy core. Refuse at the shared admission boundary, before a
@@ -1594,14 +1595,14 @@
     if (!needed || !model) return;
     const stop = new AbortController();
     const authority = household ?? model;
-    const assistant =
+    const loaded =
       import.meta.env.DEN_E2E &&
       (globalThis as typeof globalThis & { __denFailAssistantImport?: boolean })
         .__denFailAssistantImport
         ? Promise.reject(new TypeError('fixture assistant module is offline'))
-        : import('./lib/assistant');
-    void Promise.all([assistant, authority.relayMembership()]).then(
-      ([assistant, membership]) => {
+        : load();
+    void Promise.all([loaded, authority.relayMembership()]).then(
+      ([loaded, membership]) => {
         if (stop.signal.aborted || current !== session) return;
         if (!membership) {
           console.warn('asst/membership-wait');
@@ -1609,7 +1610,7 @@
           return;
         }
         run(
-          assistant,
+          loaded,
           {
             model,
             household,
@@ -1634,7 +1635,7 @@
   }
 
   $effect(() =>
-    whileNeeded(renewNeeded, ({ renew: renewListed }, work, signal) => {
+    whileNeeded(renewNeeded, loadAssistant, ({ renew: renewListed }, work, signal) => {
       const renew = () =>
         void renewListed(
           (grants) => (work.household ?? work.model).renewAssistant(grants),
@@ -1648,7 +1649,7 @@
 
   $effect(() => {
     const current = session;
-    return whileNeeded(drainNeeded, ({ drain }, work, signal) => {
+    return whileNeeded(drainNeeded, loadAssistant, ({ drain }, work, signal) => {
       void drain(
         {
           id: work.libraryId,
@@ -1703,6 +1704,7 @@
     };
     return whileNeeded(
       true,
+      loadReceipts,
       ({ recover, Status }, work, signal) => {
         PlaybackReceiptStatus = Status;
         publish('pending', signal);
@@ -1724,7 +1726,7 @@
   $effect(() => {
     if (!__DEN_TV__) return;
     const current = session;
-    return whileNeeded(drainNeeded, ({ drain }, work, signal) => {
+    return whileNeeded(drainNeeded, loadAssistant, ({ drain }, work, signal) => {
       void (async () => {
         const plays = await import('./lib/householdPlays');
         await plays.whilePlayKey(async (playKey, active) => {
@@ -1765,7 +1767,7 @@
   });
 
   $effect(() =>
-    whileNeeded(publishNeeded, ({ publish }, work, signal) => {
+    whileNeeded(publishNeeded, loadAssistant, ({ publish }, work, signal) => {
       void publish(
         {
           id: work.libraryId,

@@ -693,9 +693,9 @@
       return 'unsupported';
     const authority = householdModel ?? model;
     if (!authority || signal.aborted) return 'temporarily-unavailable';
-    const assistant = await import('./lib/assistant');
+    const receipts = await import('./lib/playbackReceipts');
     if (signal.aborted) return 'temporarily-unavailable';
-    return (await assistant.prepare(authority, signal)) ? 'ready' : 'temporarily-unavailable';
+    return (await receipts.prepare(authority, signal)) ? 'ready' : 'temporarily-unavailable';
   }
   $effect(() => {
     const downloadsPage = route.page === 'downloads' && !__DEN_TV_LEGACY_JS_CORE__;
