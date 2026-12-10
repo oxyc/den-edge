@@ -478,6 +478,8 @@ export async function startStack() {
     TORRENTIO_URL: `http://127.0.0.1:${indexerPort}`,
     MEDIAFUSION_URL: `http://127.0.0.1:${indexerPort}/none`,
     CINEMETA_URL: `http://127.0.0.1:${indexerPort}/none`,
+    // The installs here name no indexers: they ask the operator's defaults, set here as on a box.
+    SCOUT_DEFAULT_INDEXERS: 'torrentio,mediafusion',
     SCOUT_CACHE_DIR: join(work, 'scout'),
     REEL_CACHE_DIR: join(work, 'reel'),
     SUBS_CACHE_DIR: join(work, 'subs'),
