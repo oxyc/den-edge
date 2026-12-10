@@ -13,6 +13,7 @@
 import type { MediaType } from './library';
 import { warmHls } from './hlsLoader';
 import { parseRoute } from './route';
+import { PlayerScreen } from './screens.svelte';
 
 type Warm = (ref: { type: MediaType; id: number }) => void;
 
@@ -52,6 +53,10 @@ export function warmLink(href: string | null | undefined): void {
   // Chrome/Firefox need the split hls.js chunk once the detail trailer has a source. Start it on the
   // same strong intent as Reel's lookup, not on Home startup or hover, and DetailMedia joins this load.
   warmHls();
+  // The Player chunk is module code only: no session, link or request beyond the chunk itself. Idle preloading
+  // keeps it out of Home (`screens.svelte.ts`) because of its size; a title press is the intent that justifies it,
+  // so the Play tap finds it parsed instead of fetching it. Old TV engines skip it, as they skip hls.js.
+  if (!__DEN_TV_LEGACY_JS_CORE__) void PlayerScreen.load();
   warmer?.({ type: route.type, id: route.id });
 }
 
