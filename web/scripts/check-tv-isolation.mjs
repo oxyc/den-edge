@@ -571,5 +571,10 @@ if (process.argv.includes('--capture')) {
   // Opt-in addon activity events via Hearth (#1507): protocol/client/queue/session module, playback and library
   // capture hooks, capability probe, and lazy Settings › Activity sharing UI measured 160,569 on main at 00165332.
   // Allow the next 128-byte boundary plus one step for CI gzip variance; initial startup delta remains -79,614.
-  if (coreTotalDelta > 160768) throw new Error('Browser total JS/CSS budget exceeded');
+  // Playback receipts drain from their own lazy module (#1551), so opening a library no longer loads the assistant
+  // module; with the session start's overlapped waits (#1552) and the TV Back restoration frame gate (#1549) this
+  // measured 161,125 on main at 8baee5ca (+533 over 58ea38ce, before the three). The initial
+  // bundle is unchanged (124,274 against 124,279). Allow the next 128-byte boundary plus one step for CI gzip
+  // variance.
+  if (coreTotalDelta > 161280) throw new Error('Browser total JS/CSS budget exceeded');
 }
