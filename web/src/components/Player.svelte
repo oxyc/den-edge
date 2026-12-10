@@ -1637,7 +1637,7 @@
     }
     // Receipt authority does not depend on the release either, so it is prepared beside the release continuity lookup
     // and the policy load. It is begun only once a session can follow (a missing identifier ends the start above), and
-    // its outcome is applied below, ahead of the link measurement so that probe still runs on a quiet connection.
+    // it is awaited ahead of the link measurement so that probe still runs on a quiet connection.
     const receiptsPreparing =
       playback && onmanagedplayback
         ? (async (): Promise<PlaybackReceiptPreparation> => {
@@ -1693,7 +1693,9 @@
     // Away from home every byte crosses the home upload: den-remux is told what the link carries, measured once.
     // A direct remote origin can be measured before creation. Through the public control relay the link is what this
     // browser remembers (timed on the title's page, or at an earlier play); with nothing remembered, the first session
-    // is measured inside for the next to ask with, and plays on as it is (`castMessage`).
+    // is measured inside for the next to ask with, and plays on as it is (`castMessage`). The receipt preparation is
+    // let finish first, so its requests are not on the connection being timed; its outcome is applied further down.
+    await receiptsPreparing;
     const maxBitrate =
       extra.maxBitrate ??
       (/^https?:/.test(route)
