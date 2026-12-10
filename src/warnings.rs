@@ -4,12 +4,13 @@
 //! preflight, and they answer no preflight and send no `Access-Control-Allow-Origin`. The TV can, because a native
 //! request is not CORS-checked.
 //!
-//! So den-edge asks, and keeps what it learns. A title's warnings are stored once, under its IMDb id, and served to
-//! the app's own users: a member of a library here, a guest holding a live grant, or a caller with a key of their
-//! own. A visitor who is none of these is served nothing, so this route is no open copy of their data. Who is asking
-//! also decides whether a question may leave the box: a caller's own key is spent on its own question, and a member
-//! of a library here gets the household's (env `DOESTHEDOGDIE_KEY`). A guest is answered from what is kept, or not
-//! at all, so a guest never spends one.
+//! So den-edge asks, and keeps what it learns. A title's warnings are stored once, under its IMDb id, and shown to
+//! whoever opens the title in the app, a visitor included. Every answer is `private`, so no shared cache passes it
+//! on, and a visitor who is not a member, a live guest or a caller with a key of their own reads at a browsing pace
+//! (`ANON_BURST`, `ANON_PER_MINUTE`), so the route is no bulk copy of their data. Who is asking also decides whether a
+//! question may leave the box: a caller's own key is spent on its own question, and a member of a library here gets
+//! the household's (env `DOESTHEDOGDIE_KEY`). Anyone else is answered from what is kept, or not at all, so a visitor
+//! never spends one.
 //!
 //! Their API terms (doesthedogdie.com/api/terms) set the rest. The key is never handed out, and only the warnings a
 //! page shows are (§3). Nothing kept is served or held past the 30 days they allow before cached data must be
@@ -58,6 +59,10 @@ const UPSTREAM_PER_MINUTE: u32 = 15;
 /// allowance of `UPSTREAM_PER_MINUTE`, so without this what the box asked doesthedogdie had no ceiling. The
 /// household's key is not counted here, so no caller's key can spend it.
 const CALLERS_PER_MINUTE: u32 = 30;
+/// Titles an anonymous visitor may open at once, then `ANON_PER_MINUTE` a minute after that, per address. A detail
+/// page asks one title, so a visitor paging quickly through a row stays well inside it.
+pub(crate) const ANON_BURST: u32 = 40;
+const ANON_PER_MINUTE: u32 = 30;
 const DAY: Duration = Duration::from_secs(86_400);
 /// How long anything kept is served: the 30 days their terms allow before cached data must be refreshed.
 const FRESH: Duration = Duration::from_secs(30 * 86_400);
@@ -118,11 +123,17 @@ pub async fn handle(state: &AppState, req: Request, rid: &str) -> Response {
     let Some(imdb) = path.strip_prefix("/imdb/").filter(|id| valid_imdb(id)).map(str::to_owned) else {
         return json(StatusCode::NOT_FOUND, "not_found");
     };
-    // Kept warnings are shown to the app's own users — a library member, a guest holding a live grant, or a caller
-    // with a key of their own — and to no one else, so this route is no open copy of their data (§3).
+    // Kept warnings are shown to whoever opens a title in the app (§3 allows display to end users). What §3 forbids is
+    // handing their data out as data, so a visitor who is not one of the app's known users — a library member, a
+    // guest holding a live grant, or a caller with a key of their own — reads at a browsing pace and no faster: a
+    // walk over the catalogue is refused long before it is a copy.
     let grant = req.headers().get(crate::grants::HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
     if !may_read(state, grant.as_deref(), member.as_deref(), own.is_some()).await {
-        return json(StatusCode::NOT_FOUND, "not_cached");
+        if let Some(wait) =
+            crate::link::throttled_bucket(state, &format!("warnings-anon:{ip}"), ANON_BURST, ANON_PER_MINUTE)
+        {
+            return retry_after(StatusCode::TOO_MANY_REQUESTS, &error("rate_limited"), wait);
+        }
     }
 
     let asked = req.headers();
@@ -136,7 +147,7 @@ pub async fn handle(state: &AppState, req: Request, rid: &str) -> Response {
         match verdict(body.matches(ABSENT), age) {
             Kept::Absent => {
                 state.metrics.provider_cache_access(Provider::Warnings, CacheAccess::Negative);
-                return absent();
+                return absent_private();
             }
             Kept::Fresh => {
                 state.metrics.provider_cache_access(Provider::Warnings, CacheAccess::Fresh);
@@ -166,7 +177,7 @@ pub async fn handle(state: &AppState, req: Request, rid: &str) -> Response {
                 match verdict(body.matches(ABSENT), age) {
                     Kept::Absent => {
                         state.metrics.provider_cache_access(Provider::Warnings, CacheAccess::Negative);
-                        return absent();
+                        return absent_private();
                     }
                     Kept::Fresh => {
                         state.metrics.provider_cache_access(Provider::Warnings, CacheAccess::Fresh);
@@ -600,7 +611,14 @@ async fn cache_store(state: &AppState, file: Option<&Path>, body: &Bytes) {
 
 async fn forget(state: &AppState, file: Option<&Path>) -> Response {
     cache_store(state, file, &Bytes::from_static(ABSENT)).await;
-    absent()
+    absent_private()
+}
+
+/// `absent` as this route answers it: private like every other answer here, so no shared cache keeps any of it.
+fn absent_private() -> Response {
+    let mut resp = absent();
+    resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600"));
+    resp
 }
 
 /// `remaining` is what is left of the 30 days. A browser keeps it for a day at most and may show it for up to a day
@@ -754,10 +772,10 @@ mod tests {
         handle.set_modified(SystemTime::now() - age).unwrap();
     }
 
-    /// What is kept is served, privately and for no longer than 30 days, to a caller who is one of the app's users —
-    /// here one with a key of their own. A visitor who is none is served nothing, kept or not, and spends nothing.
+    /// What is kept is served, privately and for no longer than 30 days, to a visitor as to a caller with a key of its
+    /// own. A visitor spends nothing: what is not kept is simply not there.
     #[tokio::test]
-    async fn kept_warnings_are_served_to_the_apps_users_and_never_to_a_visitor() {
+    async fn kept_warnings_are_served_privately_and_a_visitor_never_asks_doesthedogdie() {
         let cache = temp_dir();
         let h = Harness::in_dir_with(temp_dir(), |state| {
             state.warnings_cache_dir = Some(cache.clone());
@@ -776,11 +794,12 @@ mod tests {
         let kept = json!({ "id": 10752, "warnings": [] });
         crate::tmdb::write(&file, &Bytes::from(kept.to_string())).await;
         let resp = visitor().await;
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "a visitor read kept warnings");
-        assert_eq!(body_json(resp).await, json!({ "error": "not_cached" }));
-        let resp =
-            h.send("GET", "/warnings/imdb/tt0050798", None, &[("x-den-library-member", "0123:forged")]).await;
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "a claim to membership is checked, not believed");
+        assert_eq!(resp.status(), StatusCode::OK, "a visitor is shown what is kept");
+        assert_eq!(
+            resp.headers()[header::CACHE_CONTROL],
+            "private, max-age=86400, stale-while-revalidate=86400"
+        );
+        assert_eq!(body_json(resp).await, kept);
 
         let resp = reader().await;
         assert_eq!(resp.status(), StatusCode::OK);
@@ -810,20 +829,51 @@ mod tests {
         assert_ne!(resp.headers().get("x-den-warnings").map(|v| v.as_bytes()), Some(&b"hit"[..]));
 
         crate::tmdb::write(&file, &Bytes::from_static(ABSENT)).await;
-        let resp = reader().await;
-        assert_eq!(resp.headers()[header::CACHE_CONTROL], "public, max-age=3600");
-        assert_eq!(
-            body_json(resp).await,
-            json!({ "error": "not_found" }),
-            "a kept 'no such title' answers as one"
-        );
+        for resp in [reader().await, visitor().await] {
+            assert_eq!(resp.headers()[header::CACHE_CONTROL], "private, max-age=3600");
+            assert_eq!(
+                body_json(resp).await,
+                json!({ "error": "not_found" }),
+                "a kept 'no such title' answers as one"
+            );
+        }
 
         let metrics = h.state.metrics.render();
         assert!(
-            metrics.contains(r#"den_edge_provider_cache_access_total{provider="warnings",result="fresh"} 3"#)
+            metrics.contains(r#"den_edge_provider_cache_access_total{provider="warnings",result="fresh"} 4"#)
         );
         assert!(metrics
-            .contains(r#"den_edge_provider_cache_access_total{provider="warnings",result="negative"} 1"#));
+            .contains(r#"den_edge_provider_cache_access_total{provider="warnings",result="negative"} 2"#));
+    }
+
+    /// A visitor reads kept warnings at a browsing pace: a burst of titles, then a few a minute, and past that a 429
+    /// that says when to come back. A member at the same address is not held to it.
+    #[tokio::test]
+    async fn a_visitor_reads_at_a_browsing_pace_and_a_walk_over_the_catalogue_is_refused() {
+        let cache = temp_dir();
+        crate::tmdb::write(
+            &cache.join("tt0050798.json"),
+            &Bytes::from(json!({ "id": 1, "warnings": [] }).to_string()),
+        )
+        .await;
+        let h = Harness::in_dir_with(temp_dir(), |state| state.warnings_cache_dir = Some(cache.clone()));
+        let get = |headers: Vec<(&'static str, String)>| {
+            let h = &h;
+            async move {
+                let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                h.send("GET", "/warnings/imdb/tt0050798", None, &headers).await
+            }
+        };
+        for i in 0..ANON_BURST {
+            assert_eq!(get(vec![]).await.status(), StatusCode::OK, "title {i} of a burst");
+        }
+        let refused = get(vec![]).await;
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        let wait: u64 = refused.headers()[header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
+        assert!((1..=2).contains(&wait), "one more title fits within a couple of seconds, not {wait}");
+        assert_eq!(body_json(refused).await, json!({ "error": "rate_limited" }));
+        let own = vec![("x-api-key", "own-key".to_owned())];
+        assert_eq!(get(own).await.status(), StatusCode::OK, "a caller with its own key is not a visitor");
     }
 
     /// Anyone could send any string as a key, and every question on one spent the same minute's allowance the

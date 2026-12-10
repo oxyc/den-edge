@@ -204,7 +204,7 @@ served what is kept; a member's request may ask upstream.
 | `/tmdb/3/…` | GET | none (members get a larger allowance) | TMDB with `TMDB_KEY` on an allowlist of paths; `404 tmdb_proxy_off` without the key |
 | `/tmdb/warm` | POST | none | starts warming the TMDB cache: `204` |
 | `/ratings/imdb/<tt>` | GET | none (member for upstream) | OMDb ratings with `OMDB_KEY` |
-| `/warnings/imdb/<tt>` | GET | member, live grant or own `x-api-key` (member for upstream) | doesthedogdie content warnings with `DOESTHEDOGDIE_KEY`; anyone else `404 not_cached` |
+| `/warnings/imdb/<tt>` | GET | none (member for upstream) | doesthedogdie content warnings with `DOESTHEDOGDIE_KEY`, always `private`; anyone not a member, live grant or own `x-api-key` reads kept warnings at a browsing pace (`429` past it) |
 | `/skipdb/<tt>[/<s>/<e>]` | GET | none | SkipDB skip segments, falling back to den-remux's detected segments (`SEGMENTS_KEY`) |
 | `/metadata/title` | PUT | member | a client publishes allowlisted title metadata it observed |
 | `/metadata/title/query` | POST | none | reads those observations |
