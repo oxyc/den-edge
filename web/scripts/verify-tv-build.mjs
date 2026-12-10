@@ -53,6 +53,9 @@ const entryHtml = await readFile(resolve(directory, 'index.html'), 'utf8');
 const expectedViewport = 'width=1920, initial-scale=1';
 if (!entryHtml.includes(`<meta name="viewport" content="${expectedViewport}">`))
   throw new Error('TV entry is missing its fixed 1920px viewport');
+// Every TV page draws posters from here: the connection opens while the app still loads, as in the browser shell.
+if (!entryHtml.includes('<link rel="preconnect" href="https://image.tmdb.org">'))
+  throw new Error('TV entry does not preconnect to the poster origin');
 const tizenVersion = process.env.DEN_TIZEN_VERSION;
 const tizen3 = platform === 'tizen' && tizenVersion === '3.0';
 if (platform === 'tizen' && (tizen3 || tizenVersion === '5.5')) {
