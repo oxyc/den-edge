@@ -1,4 +1,6 @@
-/* Keep the consistent TV face small: Latin covers the UI and most title data, Latin Extended covers Finnish and
+/* Inter is licensed under the SIL OFL 1.1; the licence text ships with the build as /inter-OFL-1.1.txt
+   (web/public/inter-OFL-1.1.txt).
+   Keep the consistent TV face small: Latin covers the UI and most title data, Latin Extended covers Finnish and
    European names. Other scripts fall back per glyph instead of making every first TV launch fetch every Inter subset. */
 @font-face {
   font-family: 'Inter TV';
