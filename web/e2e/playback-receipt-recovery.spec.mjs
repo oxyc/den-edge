@@ -29,6 +29,13 @@ test('the production library exposes one bounded receipt retry and announces rec
 }) => {
   await routeGuestEdge(page, newEdge());
 
+  // Draining receipts is every member's, so it must not fetch the assistant's own code (its chunk in this build).
+  const assistantChunks = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (/\/assistant[-.]/.test(pathname)) assistantChunks.push(pathname);
+  });
+
   const releases = [];
   let attempts = 0;
   await page.route(`${E2E_ORIGIN}/playback/receipts/drain`, async (route) => {
@@ -63,6 +70,7 @@ test('the production library exposes one bounded receipt retry and announces rec
   releases.shift()();
   await expect(receiptStatus(page)).toContainText('Saved playback progress is up to date.');
   await expect.poll(() => attempts).toBe(2);
+  expect(assistantChunks).toEqual([]);
 });
 
 test('an unavailable lazy receipt module exposes Retry and recovers through the production route', async ({
