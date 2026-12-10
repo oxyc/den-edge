@@ -94,11 +94,13 @@ function restore(selector?: string): () => void {
   let done = false;
   let timer = 0;
   let restored = false;
+  let frame = 0;
   const finish = () => {
     if (done) return;
     done = true;
     observer.disconnect();
     clearTimeout(timer);
+    cancelAnimationFrame(frame);
   };
   const attempt = () => {
     if (done) return;
@@ -139,7 +141,22 @@ function restore(selector?: string): () => void {
         target.scrollIntoView({ block: 'nearest', inline: 'center' });
     }
   };
-  const observer = new MutationObserver(attempt);
+  // Until the remembered control has been focused, every mutation batch attempts at once: the retained page's own
+  // focus restoration runs after the first attempt and is then allowed to win (a later attempt finds focus
+  // elsewhere and finishes), so delaying that first attempt would take focus from the page's choice.
+  // Afterwards Home mounts cards in many separate mutation batches, and each attempt measures layout the batch just
+  // made stale, forcing a synchronous layout every time. One attempt per frame sees the same DOM the next paint
+  // will, and still reasserts focus and its visibility through the retained-route swap.
+  const observer = new MutationObserver(() => {
+    if (!restored) {
+      attempt();
+      return;
+    }
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      attempt();
+    });
+  });
   timer = window.setTimeout(() => {
     // Route pages are retained and swap visibility asynchronously. Keep reasserting the remembered target
     // through that transition; otherwise a later inert/active update can leave focus on body. Only use the
