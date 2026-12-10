@@ -1080,6 +1080,29 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Tearjerkers: 'Tearjerkers',
   Telugu: 'Telugu',
   'Terms of Use': 'Användarvillkor',
+  Privacy: 'Integritet',
+  'Report a problem': 'Rapportera ett problem',
+  GitHub: 'GitHub',
+  'Report abuse, wrong data or anything else that is not right on':
+    'Rapportera missbruk, felaktiga uppgifter eller något annat som inte stämmer på',
+  'Report a security issue privately through': 'Rapportera ett säkerhetsproblem privat via',
+  'a security advisory': 'en säkerhetsrapport',
+  'Your library is encrypted before it arrives.': 'Ditt bibliotek krypteras innan det kommer fram.',
+  'What you watch, rate and save, your backups and your messages are sealed on your own devices. This server stores them without being able to read them; it sees only their size and when they change.':
+    'Det du tittar på, betygsätter och sparar, dina säkerhetskopior och dina meddelanden förseglas på dina egna enheter. Den här servern lagrar dem utan att kunna läsa dem; den ser bara hur stora de är och när de ändras.',
+  'Pairing and sharing keep small records.': 'Parkoppling och delning sparar små uppgifter.',
+  'Pairing codes, recovery codes and guest invites are kept so devices can join a library and guests can use it. Your library key stays in your browser or device.':
+    'Parkopplingskoder, återställningskoder och gästinbjudningar sparas så att enheter kan ansluta till ett bibliotek och gäster kan använda det. Din biblioteksnyckel stannar i din webbläsare eller enhet.',
+  'Title data is kept per title, not per person.':
+    'Uppgifter om titlar sparas per titel, inte per person.',
+  'Ratings (OMDb), content warnings (DoesTheDogDie.com) and title details (TMDB) are fetched by this server and kept by title, so no record says who looked something up. Content warnings are kept for at most 30 days.':
+    'Betyg (OMDb), innehållsvarningar (DoesTheDogDie.com) och titeluppgifter (TMDB) hämtas av den här servern och sparas per titel, så inget säger vem som slog upp något. Innehållsvarningar sparas i högst 30 dagar.',
+  'Logs are brief and short-lived.': 'Loggarna är korta och kortlivade.',
+  'Each request leaves one log line, held in memory and lost when the server restarts; a playback report names what was played. Error reports from the app carry no personal details and are only logged.':
+    'Varje förfrågan lämnar en loggrad som hålls i minnet och försvinner när servern startas om; en uppspelningsrapport anger vad som spelades. Felrapporter från appen innehåller inga personuppgifter och loggas bara.',
+  'No ads or analytics.': 'Ingen reklam eller analys.',
+  'Den has no advertising or analytics trackers. Posters load from TMDB and some trailers from YouTube, whose servers see your address when they do.':
+    'Den har ingen reklam och inga analysspårare. Affischer laddas från TMDB och vissa trailers från YouTube, vars servrar då ser din adress.',
   Thai: 'Thai',
   'That didn’t work. Try again in a moment.': 'Det fungerade inte. Försök igen om en stund.',
   'That file has no viewing history in it.': 'Den filen har ingen visningshistorik.',

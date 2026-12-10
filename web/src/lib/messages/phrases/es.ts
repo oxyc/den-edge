@@ -1094,6 +1094,30 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Tearjerkers: 'Lágrimas',
   Telugu: 'telugu',
   'Terms of Use': 'Términos de uso',
+  Privacy: 'Privacidad',
+  'Report a problem': 'Informar de un problema',
+  GitHub: 'GitHub',
+  'Report abuse, wrong data or anything else that is not right on':
+    'Informa de abusos, datos erróneos o cualquier otra cosa que no esté bien en',
+  'Report a security issue privately through':
+    'Informa de un problema de seguridad en privado mediante',
+  'a security advisory': 'un aviso de seguridad',
+  'Your library is encrypted before it arrives.': 'Tu biblioteca se cifra antes de llegar.',
+  'What you watch, rate and save, your backups and your messages are sealed on your own devices. This server stores them without being able to read them; it sees only their size and when they change.':
+    'Lo que ves, valoras y guardas, tus copias de seguridad y tus mensajes se sellan en tus propios dispositivos. Este servidor los almacena sin poder leerlos; solo ve su tamaño y cuándo cambian.',
+  'Pairing and sharing keep small records.': 'Vincular y compartir guardan pequeños registros.',
+  'Pairing codes, recovery codes and guest invites are kept so devices can join a library and guests can use it. Your library key stays in your browser or device.':
+    'Los códigos de vinculación, los códigos de recuperación y las invitaciones se guardan para que los dispositivos puedan unirse a una biblioteca y los invitados usarla. La clave de tu biblioteca se queda en tu navegador o dispositivo.',
+  'Title data is kept per title, not per person.':
+    'Los datos de los títulos se guardan por título, no por persona.',
+  'Ratings (OMDb), content warnings (DoesTheDogDie.com) and title details (TMDB) are fetched by this server and kept by title, so no record says who looked something up. Content warnings are kept for at most 30 days.':
+    'Las valoraciones (OMDb), las advertencias de contenido (DoesTheDogDie.com) y los detalles de los títulos (TMDB) los obtiene este servidor y los guarda por título, así que ningún registro dice quién buscó algo. Las advertencias de contenido se guardan como máximo 30 días.',
+  'Logs are brief and short-lived.': 'Los registros son breves y duran poco.',
+  'Each request leaves one log line, held in memory and lost when the server restarts; a playback report names what was played. Error reports from the app carry no personal details and are only logged.':
+    'Cada solicitud deja una línea de registro, guardada en memoria y perdida al reiniciar el servidor; un informe de reproducción indica qué se reprodujo. Los informes de error de la app no llevan datos personales y solo se registran.',
+  'No ads or analytics.': 'Sin anuncios ni analíticas.',
+  'Den has no advertising or analytics trackers. Posters load from TMDB and some trailers from YouTube, whose servers see your address when they do.':
+    'Den no tiene publicidad ni rastreadores de analíticas. Los pósteres se cargan desde TMDB y algunos tráileres desde YouTube, cuyos servidores ven tu dirección al hacerlo.',
   Thai: 'tailandés',
   'That didn’t work. Try again in a moment.': 'No funcionó. Inténtalo de nuevo en un momento.',
   'That file has no viewing history in it.': 'Ese archivo no tiene historial de visualización.',
