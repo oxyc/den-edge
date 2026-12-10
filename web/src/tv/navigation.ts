@@ -141,10 +141,17 @@ function restore(selector?: string): () => void {
         target.scrollIntoView({ block: 'nearest', inline: 'center' });
     }
   };
-  // Home mounts cards in many separate mutation batches. Each attempt measures layout, which the batch just made
-  // stale, so running one per batch forces a synchronous layout every time. One attempt per frame sees the same
-  // DOM the next paint will, and still reasserts focus and its visibility through the retained-route swap.
+  // Until the remembered control has been focused, every mutation batch attempts at once: the retained page's own
+  // focus restoration runs after the first attempt and is then allowed to win (a later attempt finds focus
+  // elsewhere and finishes), so delaying that first attempt would take focus from the page's choice.
+  // Afterwards Home mounts cards in many separate mutation batches, and each attempt measures layout the batch just
+  // made stale, forcing a synchronous layout every time. One attempt per frame sees the same DOM the next paint
+  // will, and still reasserts focus and its visibility through the retained-route swap.
   const observer = new MutationObserver(() => {
+    if (!restored) {
+      attempt();
+      return;
+    }
     frame ||= requestAnimationFrame(() => {
       frame = 0;
       attempt();
