@@ -113,3 +113,40 @@ test('a remote press made before a focused placeholder becomes its card keeps it
   );
   await expect(home).toBeFocused();
 });
+
+// A held remote key auto-repeats faster than a slow TV draws. A repeat that arrives before the previous move has had
+// its frame is dropped, so the focus does not run ahead of what the viewer sees; the first press is never held back.
+test('a held arrow key moves focus once per animation frame', async ({ page }) => {
+  await routeHome(page);
+  await page.goto(E2E_ORIGIN);
+  await page.getByRole('button', { name: 'Look around instead' }).click();
+  const row = page.getByRole('region', { name: 'Mind-Bending' });
+  const card = (id) => row.getByRole('link', { name: new RegExp(`Movie ${id}`) });
+  await expect(card(2004)).toBeAttached({ timeout: 30_000 });
+  await row.evaluate((region) => region.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(row.locator('a.proxy')).toHaveCount(0, { timeout: 30_000 });
+  await card(2001).focus();
+  const focusedKey = () =>
+    page.evaluate(() => document.activeElement?.getAttribute('data-tv-focus-key'));
+  /** Each key event is dispatched to whatever holds focus when it arrives, all inside one task. */
+  const keydowns = (repeats) =>
+    page.evaluate((flags) => {
+      for (const repeat of flags)
+        document.activeElement.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'ArrowRight',
+            bubbles: true,
+            cancelable: true,
+            repeat,
+          }),
+        );
+    }, repeats);
+  const nextFrame = () =>
+    page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
+
+  await keydowns([false, true, true, true]);
+  expect(await focusedKey(), 'one card for one frame of a held key').toBe('movie:2002');
+  await nextFrame();
+  await keydowns([true]);
+  expect(await focusedKey(), 'a repeat in a later frame moves again').toBe('movie:2003');
+});

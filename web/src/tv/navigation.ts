@@ -184,6 +184,8 @@ export function installTVNavigation(): () => void {
   let forwardingBackToEditor = false;
   let menuFocusSweep = false;
   let menuFocusOriginKey: string | null = null;
+  // Set from a directional press until the next animation frame, when its focus move has been drawn.
+  let moveFrame = 0;
 
   // A phone used to inspect the TV build needs Search mounted before its tap ends: mobile WebKit only starts the
   // software keyboard when the destination input receives focus during that activation. On a TV, remote focus is
@@ -441,6 +443,17 @@ export function installTVNavigation(): () => void {
       // Arrow keys inside a native editor belong to its caret/list selection. Up/down at a search field is
       // likewise left to that field's own results behavior.
       if (isEditable(target) && editing === target) return;
+      // A held key auto-repeats faster than a slow TV draws. Every repeat would run a full spatial scan and queue
+      // behind the frame it should follow, so a repeat is dropped until the previous move has had its frame. The
+      // first press is never held back, and only directional repeats are limited.
+      if (event.repeat && moveFrame) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      moveFrame ||= requestAnimationFrame(() => {
+        moveFrame = 0;
+      });
       // A radio group uses roving tabindex, so only its selected input participates in the page-wide spatial
       // scan. Keep horizontal presses inside the segmented control and commit the newly focused option just as
       // a native keyboard interaction does; vertical presses still leave the row.
@@ -640,6 +653,7 @@ export function installTVNavigation(): () => void {
     document.removeEventListener('click', focusSearchDuringActivation);
     for (const stop of pendingRestores) stop();
     pendingRestores.clear();
+    cancelAnimationFrame(moveFrame);
     document.documentElement.classList.remove('den-tv', 'tv-remote-active');
   };
 }
