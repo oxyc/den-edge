@@ -3549,6 +3549,10 @@
     {activityProfileId}
     jobs={hearthJobs}
     {active}
+    resolveImdb={(type, imdbId, signal) =>
+      session.content
+        .query({ kind: 'title.by-imdb', type, imdbId }, signal)
+        .then((answer) => (answer.title.state === 'ready' ? answer.title.value.id : null))}
   />
 {:else if route.page === 'addon'}
   <section class="library-failure" role="alert">

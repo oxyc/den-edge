@@ -72,6 +72,8 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Addon catalogs': 'Catálogos de complementos',
   Apply: 'Aplicar',
   'No titles in this catalog.': 'No hay títulos en este catálogo.',
+  'This catalog is unavailable.': 'Este catálogo no está disponible.',
+  'The next page is unavailable.': 'La página siguiente no está disponible.',
   Videos: 'Videos',
   Live: 'En vivo',
   'This HLS stream could not be played.': 'No se pudo reproducir esta transmisión HLS.',

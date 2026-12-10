@@ -1,12 +1,15 @@
 <script lang="ts">
   import {
-    addonContentHref,
+    addonCatalogPages,
     contentIdentityKey,
+    noteOpenedCatalogItem,
     type AddonCatalog,
     type AddonReadClient,
     type CatalogItem,
     type ReadAddon,
   } from '../lib/addonContent';
+  import { Pager } from '../lib/pager.svelte';
+  import { addonItemHref } from '../lib/route';
 
   let { client }: { client: AddonReadClient } = $props();
 
@@ -15,17 +18,53 @@
     addon: ReadAddon;
     catalog: AddonCatalog;
     arguments: Record<string, string | string[]>;
-    items: CatalogItem[];
-    loading: boolean;
-    error?: string;
+    pager: Pager<CatalogItem>;
   };
 
-  let shelves = $state<Shelf[]>([]);
+  let shelves = $state.raw<Shelf[]>([]);
   let addons = $state<ReadAddon[]>([]);
   let unavailable = $state(false);
 
-  const supportsPagination = (catalog: AddonCatalog) =>
-    catalog.extras.some((extra) => extra.name === 'skip');
+  /** `addonCatalogPages` returns only titles the shelf does not hold yet. */
+  const concat = (held: readonly CatalogItem[], next: readonly CatalogItem[]) => [...held, ...next];
+
+  function shelf(
+    here: AddonReadClient,
+    addon: ReadAddon,
+    catalog: AddonCatalog,
+    arguments_: Record<string, string | string[]>,
+  ): Shelf {
+    const pager = new Pager<CatalogItem>(
+      addonCatalogPages(here, addon.authority, catalog, arguments_),
+      () => true,
+      concat,
+    );
+    void pager.more();
+    return {
+      key: `${addon.authority}:${catalog.type}:${catalog.id}`,
+      addon,
+      catalog,
+      arguments: arguments_,
+      pager,
+    };
+  }
+
+  /** The next page is asked for two row-widths before the shelf's end, as a browse row does (`BrowseRow`). */
+  function loadsAtEnd(end: HTMLElement, pager: Pager<CatalogItem>) {
+    $effect(() => {
+      void pager.titles.length;
+      const scroller = end.parentElement;
+      if (!scroller) return;
+      const tail = new IntersectionObserver(
+        (entries) => {
+          if (pager.page > 0 && entries.some((entry) => entry.isIntersecting)) void pager.more();
+        },
+        { root: scroller, rootMargin: '0px 200%' },
+      );
+      tail.observe(end);
+      return () => tail.disconnect();
+    });
+  }
 
   const initialArguments = (catalog: AddonCatalog): Record<string, string | string[]> =>
     Object.fromEntries(
@@ -47,49 +86,22 @@
         addons = await here.addons(request.signal);
         if (request.signal.aborted) return;
         shelves = addons.flatMap((addon) =>
-          addon.catalogs.map((catalog) => ({
-            key: `${addon.authority}:${catalog.type}:${catalog.id}`,
-            addon,
-            catalog,
-            arguments: initialArguments(catalog),
-            items: [],
-            loading: true,
-          })),
-        );
-        await Promise.all(
-          shelves.map(async (shelf) => {
-            try {
-              const items = await here.catalog(
-                shelf.addon.authority,
-                shelf.catalog,
-                shelf.arguments,
-                request.signal,
-              );
-              if (!request.signal.aborted)
-                shelves = shelves.map((candidate) =>
-                  candidate.key === shelf.key ? { ...candidate, items, loading: false } : candidate,
-                );
-            } catch {
-              if (!request.signal.aborted)
-                shelves = shelves.map((candidate) =>
-                  candidate.key === shelf.key
-                    ? { ...candidate, loading: false, error: 'This catalog is unavailable.' }
-                    : candidate,
-                );
-            }
-          }),
+          addon.catalogs.map((catalog) => shelf(here, addon, catalog, initialArguments(catalog))),
         );
       } catch {
         if (!request.signal.aborted) unavailable = true;
       }
     })();
-    return () => request.abort();
+    return () => {
+      request.abort();
+      for (const held of shelves) held.pager.dispose();
+    };
   });
 
-  async function reload(shelf: Shelf, form: HTMLFormElement) {
+  function reload(current: Shelf, form: HTMLFormElement) {
     const data = new FormData(form);
     const arguments_: Record<string, string | string[]> = {};
-    for (const extra of shelf.catalog.extras) {
+    for (const extra of current.catalog.extras) {
       if (extra.name === 'skip') continue;
       const values = data
         .getAll(extra.name)
@@ -97,47 +109,9 @@
         .slice(0, extra.maximumSelections ?? 1);
       if (values.length) arguments_[extra.name] = values.length === 1 ? values[0]! : values;
     }
-    shelves = shelves.map((candidate) =>
-      candidate.key === shelf.key
-        ? { ...candidate, arguments: arguments_, loading: true, error: undefined }
-        : candidate,
-    );
-    try {
-      const items = await client.catalog(shelf.addon.authority, shelf.catalog, arguments_);
-      shelves = shelves.map((candidate) =>
-        candidate.key === shelf.key
-          ? { ...candidate, arguments: arguments_, items, loading: false }
-          : candidate,
-      );
-    } catch {
-      shelves = shelves.map((candidate) =>
-        candidate.key === shelf.key
-          ? { ...candidate, loading: false, error: 'This catalog is unavailable.' }
-          : candidate,
-      );
-    }
-  }
-
-  async function more(shelf: Shelf) {
-    if (!supportsPagination(shelf.catalog)) return;
-    const arguments_ = { ...shelf.arguments, skip: String(shelf.items.length) };
-    shelves = shelves.map((candidate) =>
-      candidate.key === shelf.key ? { ...candidate, loading: true, error: undefined } : candidate,
-    );
-    try {
-      const items = await client.catalog(shelf.addon.authority, shelf.catalog, arguments_);
-      shelves = shelves.map((candidate) =>
-        candidate.key === shelf.key
-          ? { ...candidate, items: [...candidate.items, ...items], loading: false }
-          : candidate,
-      );
-    } catch {
-      shelves = shelves.map((candidate) =>
-        candidate.key === shelf.key
-          ? { ...candidate, loading: false, error: 'The next page is unavailable.' }
-          : candidate,
-      );
-    }
+    current.pager.dispose();
+    const next = shelf(client, current.addon, current.catalog, arguments_);
+    shelves = shelves.map((candidate) => (candidate.key === current.key ? next : candidate));
   }
 </script>
 
@@ -208,10 +182,15 @@
         </form>
       {/if}
     </header>
-    {#if shelf.items.length}
+    {#if shelf.pager.titles.length}
       <div class="addon-row">
-        {#each shelf.items as item (contentIdentityKey(item.identity))}
-          <a class="addon-card" href={addonContentHref(item.identity)} aria-label={item.name}>
+        {#each shelf.pager.titles as item (contentIdentityKey(item.identity))}
+          <a
+            class="addon-card"
+            href={addonItemHref(shelf.addon, item)}
+            aria-label={item.name}
+            onclick={() => noteOpenedCatalogItem(item)}
+          >
             {#if item.artwork?.poster}
               <img src={item.artwork.poster} alt="" loading="lazy" />
             {:else}
@@ -221,23 +200,25 @@
             {#if item.facts?.releaseInfo}<small>{String(item.facts.releaseInfo)}</small>{/if}
           </a>
         {/each}
+        {#if shelf.pager.failed}
+          <!-- A page that didn't load says so where the shelf stopped, rather than the shelf simply ending. -->
+          <button class="more" type="button" onclick={() => void shelf.pager.retry()}>
+            Try again
+          </button>
+        {/if}
+        <span class="end" aria-hidden="true" use:loadsAtEnd={shelf.pager}></span>
       </div>
-      {#if supportsPagination(shelf.catalog)}
-        <button
-          class="more"
-          type="button"
-          disabled={shelf.loading}
-          onclick={() => void more(shelf)}
-        >
-          {shelf.loading ? 'Loading page' : 'More'}
-        </button>
+      {#if shelf.pager.failed}
+        <p class="status" role="alert">The next page is unavailable.</p>
       {/if}
-    {:else if shelf.loading}
+    {:else if !shelf.pager.done}
       <p class="status">Loading {shelf.catalog.name}…</p>
-    {:else if !shelf.error}
+    {:else if shelf.pager.failed}
+      <p class="status" role="alert">This catalog is unavailable.</p>
+      <button class="more" type="button" onclick={() => void shelf.pager.retry()}>Try again</button>
+    {:else}
       <p class="status">No titles in this catalog.</p>
     {/if}
-    {#if shelf.error}<p class="status" role="alert">{shelf.error}</p>{/if}
   </section>
 {/each}
 
@@ -333,6 +314,15 @@
 
   .more {
     margin-top: 0.5rem;
+  }
+
+  .addon-row .more {
+    align-self: start;
+    margin-top: 0;
+  }
+
+  .end {
+    width: 1px;
   }
 
   .visually-hidden {

@@ -526,6 +526,13 @@ function request(value: unknown): value is ContentRequest {
       );
     case 'title.external-id':
       return exact(value, ['kind', 'title']) && titleRef(value.title);
+    case 'title.by-imdb':
+      return (
+        exact(value, ['kind', 'type', 'imdbId']) &&
+        media(value.type) &&
+        typeof value.imdbId === 'string' &&
+        /^tt\d{1,12}$/.test(value.imdbId)
+      );
     case 'title.eligibility':
       return (
         exact(value, ['kind', 'titles']) &&
@@ -737,6 +744,8 @@ function result(value: unknown): value is ContentResult {
       );
     case 'title.external-id':
       return exact(value, ['kind', 'imdbId']) && resource(value.imdbId);
+    case 'title.by-imdb':
+      return exact(value, ['kind', 'title']) && readyValue(value.title, (ref) => titleRef(ref));
     case 'title.eligibility':
       return (
         exact(value, ['kind', 'allowed']) &&
