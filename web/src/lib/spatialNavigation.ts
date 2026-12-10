@@ -23,17 +23,53 @@ export const isEditable = (element: Element | null): element is HTMLElement => {
   ].includes(control.type);
 };
 
-export function visible(
-  element: HTMLElement,
-  ancestry = new WeakMap<HTMLElement, boolean>(),
-): boolean {
+/**
+ * What one scan has already learned about the document. Every element of a retained page shares its ancestors, so
+ * the verdict on a hidden or inert page root is read once and every control beneath it is rejected from that cache
+ * without further DOM or layout reads. A measured rectangle is kept for the scoring that follows in the same press.
+ */
+export interface Reads {
+  shown: WeakMap<HTMLElement, boolean>;
+  excluded: WeakMap<HTMLElement, boolean>;
+  rects: WeakMap<HTMLElement, DOMRect>;
+}
+
+export const newReads = (): Reads => ({
+  shown: new WeakMap(),
+  excluded: new WeakMap(),
+  rects: new WeakMap(),
+});
+
+const measure = (element: HTMLElement, reads: Reads): DOMRect => {
+  let rect = reads.rects.get(element);
+  if (!rect) {
+    rect = element.getBoundingClientRect();
+    reads.rects.set(element, rect);
+  }
+  return rect;
+};
+
+export function visible(element: HTMLElement, reads = newReads()): boolean {
+  // The same test as `closest('[hidden], [inert], [aria-hidden="true"]')`, cached per ancestor.
+  const excluded = (node: HTMLElement | null): boolean => {
+    if (!node) return false;
+    const known = reads.excluded.get(node);
+    if (known !== undefined) return known;
+    const result =
+      node.hasAttribute('hidden') ||
+      node.hasAttribute('inert') ||
+      node.getAttribute('aria-hidden') === 'true' ||
+      excluded(node.parentElement);
+    reads.excluded.set(node, result);
+    return result;
+  };
+  if (excluded(element)) return false;
   if (element.hidden || element.matches(':disabled, [aria-disabled="true"]')) return false;
-  if (element.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
   const closedDetails = element.closest('details:not([open])');
   if (closedDetails && element !== closedDetails.querySelector(':scope > summary')) return false;
   const shown = (node: HTMLElement | null, representedControl: boolean): boolean => {
     if (!node) return true;
-    const known = ancestry.get(node);
+    const known = reads.shown.get(node);
     if (known !== undefined) return known;
     const style = getComputedStyle(node);
     // Some native controls deliberately paint through a visible sibling (for example a radio beneath a
@@ -45,11 +81,11 @@ export function visible(
         style.visibility === 'hidden' ||
         (style.opacity === '0' && !representedControl)
       ) && shown(node.parentElement, false);
-    ancestry.set(node, result);
+    reads.shown.set(node, result);
     return result;
   };
   if (!shown(element, element.hasAttribute('data-spatial-visible'))) return false;
-  const rect = element.getBoundingClientRect();
+  const rect = measure(element, reads);
   return rect.width > 1 && rect.height > 1;
 }
 
@@ -61,18 +97,28 @@ export const activeModal = () => {
   return modals[modals.length - 1];
 };
 
-export const focusables = () => {
+function scan(): { elements: HTMLElement[]; reads: Reads } {
   // Also scope explicitly on engines whose modal dialog implementation does not expose document inertness.
   const root: ParentNode = activeModal() ?? document;
-  const ancestry = new WeakMap<HTMLElement, boolean>();
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (element) => element.tabIndex >= 0 && visible(element, ancestry),
+  const reads = newReads();
+  const elements = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (element) => element.tabIndex >= 0 && visible(element, reads),
   );
-};
+  return { elements, reads };
+}
 
-function firstChoice(region: ParentNode, candidates: HTMLElement[]): HTMLElement | undefined {
+export const focusables = () => scan().elements;
+
+/** The controls one press can move between, with the rectangles measured while finding them. */
+interface Pool {
+  list: HTMLElement[];
+  has(element: HTMLElement): boolean;
+  rect(element: HTMLElement): DOMRect;
+}
+
+function firstChoice(region: ParentNode, pool: Pool): HTMLElement | undefined {
   const choices = Array.from(region.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((choice) =>
-    candidates.includes(choice),
+    pool.has(choice),
   );
   return (
     choices.find(
@@ -93,7 +139,7 @@ function controlledRegion(root: Document | ShadowRoot, id: string): HTMLElement 
 function semanticDestination(
   current: HTMLElement,
   direction: Direction,
-  candidates: HTMLElement[],
+  candidates: Pool,
 ): HTMLElement | undefined {
   const root = current.getRootNode();
   if (!(root instanceof Document || root instanceof ShadowRoot)) return undefined;
@@ -107,7 +153,7 @@ function semanticDestination(
     if (section?.dataset.spatialSection === 'vertical' && direction === 'left' && section.id) {
       const owner = Array.from(
         root.querySelectorAll<HTMLElement>(`nav a[href="#${CSS.escape(section.id)}"]`),
-      ).find((link) => candidates.includes(link));
+      ).find((link) => candidates.has(link));
       if (owner) return owner;
     }
     if (direction === 'right' && current.matches('nav a[href^="#"]')) {
@@ -119,7 +165,7 @@ function semanticDestination(
     const list = current.closest<HTMLElement>('[data-spatial-list="horizontal"]');
     if (list) {
       const choices = Array.from(list.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((choice) =>
-        candidates.includes(choice),
+        candidates.has(choice),
       );
       const here = choices.indexOf(current);
       if (here >= 0) {
@@ -130,8 +176,8 @@ function semanticDestination(
     // A declared section is also a horizontal boundary. Geometry still chooses among controls within it, but an
     // edge press stays put instead of escaping to Back, a card, or another visually overlapping section.
     if (section && section.dataset.spatialSection !== 'vertical') {
-      const withinSection = candidates.filter((candidate) => section.contains(candidate));
-      return geometricDestination(current, direction, withinSection) ?? current;
+      const withinSection = candidates.list.filter((candidate) => section.contains(candidate));
+      return geometricDestination(candidates, current, direction, withinSection) ?? current;
     }
   }
 
@@ -149,11 +195,7 @@ function semanticDestination(
       const controller = root.querySelector<HTMLElement>(
         `[aria-expanded="true"][aria-controls="${CSS.escape(region.id)}"]`,
       );
-      if (
-        controller &&
-        candidates.includes(controller) &&
-        firstChoice(region, candidates) === current
-      )
+      if (controller && candidates.has(controller) && firstChoice(region, candidates) === current)
         return controller;
     }
   }
@@ -182,19 +224,19 @@ function semanticDestination(
   // and any later toolbar/list pair whose visually nearest element is not its semantic parent.
   if (direction === 'up' || direction === 'down') {
     if (section) {
-      const withinSection = candidates.filter((candidate) => section.contains(candidate));
-      const inside = geometricDestination(current, direction, withinSection);
+      const withinSection = candidates.list.filter((candidate) => section.contains(candidate));
+      const inside = geometricDestination(candidates, current, direction, withinSection);
       if (inside) return inside;
 
-      const from = current.getBoundingClientRect();
+      const from = candidates.rect(current);
       let nextSection: HTMLElement | undefined;
       let nextScore = Infinity;
       for (const candidate of root.querySelectorAll<HTMLElement>('[data-spatial-section]')) {
         if (candidate === section || candidate.contains(section) || section.contains(candidate))
           continue;
-        const sectionCandidates = candidates.filter((choice) => candidate.contains(choice));
+        const sectionCandidates = candidates.list.filter((choice) => candidate.contains(choice));
         if (!sectionCandidates.length) continue;
-        const value = score(from, candidate.getBoundingClientRect(), direction);
+        const value = score(from, candidates.rect(candidate), direction);
         if (value !== null && value < nextScore) {
           nextScore = value;
           nextSection = candidate;
@@ -212,13 +254,13 @@ function semanticDestination(
     // (for example Settings -> Content while the visible Playback group is first). The page declares its groups;
     // the navigation engine remains independent of their names and controls.
     if (!section && direction === 'down' && current.closest('nav[aria-label="Main navigation"]')) {
-      const from = current.getBoundingClientRect();
+      const from = candidates.rect(current);
       let entry: HTMLElement | undefined;
       let entryScore = Infinity;
       for (const candidate of root.querySelectorAll<HTMLElement>('[data-spatial-section]')) {
-        const sectionCandidates = candidates.filter((choice) => candidate.contains(choice));
+        const sectionCandidates = candidates.list.filter((choice) => candidate.contains(choice));
         if (!sectionCandidates.length) continue;
-        const value = score(from, candidate.getBoundingClientRect(), direction);
+        const value = score(from, candidates.rect(candidate), direction);
         if (value !== null && value < entryScore) {
           entryScore = value;
           entry = candidate;
@@ -238,7 +280,7 @@ function semanticDestination(
           `[role="tab"][aria-selected="true"][aria-controls="${CSS.escape(panel.id)}"]`,
         )
       : null;
-    if (selected && candidates.includes(selected)) return selected;
+    if (selected && candidates.has(selected)) return selected;
   }
 
   // An action painted over a primary surface is spatially above it even when both occupy the same rectangle.
@@ -248,7 +290,7 @@ function semanticDestination(
   if (overlay && actions) {
     const action = firstChoice(actions, candidates);
     const primary = Array.from(overlay.querySelectorAll<HTMLElement>(FOCUSABLE)).find(
-      (choice) => candidates.includes(choice) && !actions.contains(choice),
+      (choice) => candidates.has(choice) && !actions.contains(choice),
     );
     if (direction === 'up' && !actions.contains(current) && action) return action;
     if (direction === 'down' && actions.contains(current) && primary) return primary;
@@ -262,10 +304,10 @@ function semanticDestination(
   if (split && rail && grid) {
     if (direction === 'right' && rail.contains(current)) return firstChoice(grid, candidates);
     if (direction === 'left' && grid.contains(current)) {
-      const from = current.getBoundingClientRect();
-      const hasGridChoiceToLeft = candidates.some((choice) => {
+      const from = candidates.rect(current);
+      const hasGridChoiceToLeft = candidates.list.some((choice) => {
         if (choice === current || !grid.contains(choice)) return false;
-        const other = choice.getBoundingClientRect();
+        const other = candidates.rect(choice);
         return (
           other.left + other.width / 2 < from.left + from.width / 2 - 2 &&
           Math.min(from.bottom, other.bottom) > Math.max(from.top, other.top)
@@ -297,18 +339,19 @@ function score(from: DOMRect, to: DOMRect, direction: Direction): number | null 
 }
 
 function geometricDestination(
+  pool: Pool,
   current: HTMLElement,
   direction: Direction,
   candidates: HTMLElement[],
 ): HTMLElement | undefined {
-  const from = current.getBoundingClientRect();
+  const from = pool.rect(current);
   let winner: HTMLElement | undefined;
   let best = Infinity;
   for (const candidate of candidates) {
     // Composite widgets can expose both a focusable child and wrapper. Neither is a spatial neighbor.
     if (candidate === current || candidate.contains(current) || current.contains(candidate))
       continue;
-    const value = score(from, candidate.getBoundingClientRect(), direction);
+    const value = score(from, pool.rect(candidate), direction);
     if (value !== null && value < best) {
       best = value;
       winner = candidate;
@@ -325,15 +368,16 @@ export function moveFocus(
     : 'smooth',
 ): boolean {
   const current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const allCandidates = focusables();
+  const { elements: allCandidates, reads } = scan();
   // Progressive enhancement only: low-priority links remain in the document's native Tab order and keep all
   // pointer/screen-reader semantics, but they do not interrupt the short directional path between primary controls.
-  const candidates = allCandidates.filter(
+  const list = allCandidates.filter(
     (element) => !element.hasAttribute('data-spatial-skip') && include(element),
   );
-  if (!candidates.length) return false;
-  if (!current || !visible(current) || !allCandidates.includes(current)) {
-    const first = candidates[0]!;
+  if (!list.length) return false;
+  // A scanned control already passed `visible`, so membership is also the current control's visibility check.
+  if (!current || !new Set(allCandidates).has(current)) {
+    const first = list[0]!;
     first.focus({ preventScroll: true });
     first.scrollIntoView({ block: 'center', inline: 'center' });
     return true;
@@ -341,8 +385,14 @@ export function moveFocus(
   // ARIA ownership outranks visual proximity. For example, Up from an episode in a season tab panel returns to
   // the selected season rather than a title-level action which happens to be geometrically nearer. Keeping this
   // in the shared engine gives the browser keyboard enhancement and every TV adapter the same rule.
+  const members = new Set(list);
+  const candidates: Pool = {
+    list,
+    has: (element) => members.has(element),
+    rect: (element) => measure(element, reads),
+  };
   const semantic = semanticDestination(current, direction, candidates);
-  if (semantic && candidates.includes(semantic)) {
+  if (semantic && members.has(semantic)) {
     semantic.focus({ preventScroll: true });
     semantic.scrollIntoView({ behavior, block: 'nearest', inline: 'nearest' });
     return true;
@@ -350,10 +400,10 @@ export function moveFocus(
   // Cards in a declared grid are one navigation surface. A fixed Back button can be geometrically closer than
   // the preceding row after scrolling, but it must not win while there is still a card in the requested direction.
   const grid = current.closest<HTMLElement>('[data-spatial-grid]');
-  const gridCandidates = grid ? candidates.filter((candidate) => grid.contains(candidate)) : [];
+  const gridCandidates = grid ? list.filter((candidate) => grid.contains(candidate)) : [];
   const winner =
-    geometricDestination(current, direction, gridCandidates) ??
-    geometricDestination(current, direction, candidates);
+    geometricDestination(candidates, current, direction, gridCandidates) ??
+    geometricDestination(candidates, current, direction, list);
   if (!winner) return false;
   winner.focus({ preventScroll: true });
   winner.scrollIntoView({ behavior, block: 'nearest', inline: 'nearest' });
