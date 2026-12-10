@@ -228,6 +228,37 @@ for (const [name, browserType, available] of [
   });
 }
 
+test('session start loads den-core policy and prepares receipts together, not one after the other', async ({
+  page,
+}) => {
+  const seen = await mockNeutralPlayer(page);
+  // Hold the deferred policy's wasm until the receipt boundary has been asked. Started one after the other, the
+  // receipt would wait behind the held wasm, so the hold ends on its own timeout and `together` stays false.
+  let held = false;
+  let released = false;
+  let together = false;
+  let release;
+  const receiptAsked = new Promise((resolve) => (release = resolve));
+  await page.route(/\/den_core_deferred_bg(?:-[\w-]+)?\.wasm$/, async (route) => {
+    held = true;
+    await Promise.race([receiptAsked, new Promise((resolve) => setTimeout(resolve, 6_000))]);
+    released = true;
+    return route.continue();
+  });
+  await page.route(`${ORIGIN}/test/receipt-ready`, (route) => {
+    together = held && !released;
+    release();
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(`${ORIGIN}/test/player.html?playback=managed&receiptBoundary`);
+  await expect(page.getByTestId('playback-source')).toHaveText('Home cinema', {
+    timeout: 30_000,
+  });
+  expect(held, 'the session start asked for the deferred policy').toBe(true);
+  expect(together, 'the receipt was prepared while the policy was still loading').toBe(true);
+  expect(seen.operations[0]).toMatchObject({ path: '/den/config/playback/sessions' });
+});
+
 test('a neutral failure displays Hearth recovery text and retry starts a fresh operation', async ({
   page,
 }) => {

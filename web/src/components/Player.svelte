@@ -1606,6 +1606,14 @@
     swapped = null;
     unchanged = null;
     receiptUnsupported = false;
+    // Neither of these depends on the title or the release, so they load while the identifier and release lookups
+    // below are answered, and are awaited where their result is needed. The subtitle pick asks den-core's deferred
+    // module, inside a commit that must not wait on anything. A claim that fails still fails at its own await, not here.
+    const policyLoaded = ensureDeferredSyncPolicy().catch((error: unknown) =>
+      console.warn('den: subtitle policy failed to load', error),
+    );
+    const claiming = decodes ? Promise.resolve(decodes) : playable();
+    claiming.catch(() => undefined);
     // Each wait below may outlast the player: once it is closed, nothing more is asked for, and no session started.
     if (!imdb) {
       const answer = await content
@@ -1627,6 +1635,31 @@
       }
       imdb = found;
     }
+    // Receipt authority does not depend on the release either, so it is prepared beside the release continuity lookup
+    // and the policy load. It is begun only once a session can follow (a missing identifier ends the start above), and
+    // it is awaited ahead of the link measurement so that probe still runs on a quiet connection.
+    const receiptsPreparing =
+      playback && onmanagedplayback
+        ? (async (): Promise<PlaybackReceiptPreparation> => {
+            try {
+              const receiptSignal = AbortSignal.any([
+                attempt.signal,
+                AbortSignal.timeout(RECEIPT_PREPARE_MS),
+              ]);
+              // The deadline owns the whole callback, including the first lazy module load and any transport
+              // reconnect. Passing it down still cancels work that observes the signal; racing it here prevents an
+              // uncooperative boundary from holding playback indefinitely.
+              return await beforeAbort(onmanagedplayback(receiptSignal), receiptSignal);
+            } catch (error) {
+              if (!attempt.signal.aborted)
+                console.warn(
+                  'den: managed playback receipt authority could not be prepared',
+                  error,
+                );
+              return 'temporarily-unavailable';
+            }
+          })()
+        : undefined;
     if (!pick && !replacing && title.type === 'tv') {
       const continued = await continuityPick(requestedEpisode, generation, attempt.signal);
       if (continued) {
@@ -1645,11 +1678,8 @@
       [interfaceLanguage],
       replacingAudioLanguage,
     );
-    // The subtitle pick below asks den-core's deferred module, inside a commit that must not wait on anything.
-    await ensureDeferredSyncPolicy().catch((error: unknown) =>
-      console.warn('den: subtitle policy failed to load', error),
-    );
-    const claimed = (decodes ??= await playable());
+    await policyLoaded;
+    const claimed = (decodes ??= await claiming);
     if (attempt.signal.aborted || ended) return false;
     // What this browser hasn't disproved. After a refusal it asks as something that takes no HEVC, no HDR and no
     // E-AC-3, so den-remux copies another release this browser does decode — never converting one mid-film.
@@ -1663,7 +1693,9 @@
     // Away from home every byte crosses the home upload: den-remux is told what the link carries, measured once.
     // A direct remote origin can be measured before creation. Through the public control relay the link is what this
     // browser remembers (timed on the title's page, or at an earlier play); with nothing remembered, the first session
-    // is measured inside for the next to ask with, and plays on as it is (`castMessage`).
+    // is measured inside for the next to ask with, and plays on as it is (`castMessage`). The receipt preparation is
+    // let finish first, so its requests are not on the connection being timed; its outcome is applied further down.
+    await receiptsPreparing;
     const maxBitrate =
       extra.maxBitrate ??
       (/^https?:/.test(route)
@@ -1761,21 +1793,8 @@
     // `managed_request`), and its Remux answer says nothing of whether TorBox is there. A selected audio track no
     // longer rules it out: Scout asks TorBox to create that exact track's stream.
     const torboxTried = false;
-    if (playback && onmanagedplayback) {
-      let receiptPreparation: PlaybackReceiptPreparation = 'temporarily-unavailable';
-      try {
-        const receiptSignal = AbortSignal.any([
-          attempt.signal,
-          AbortSignal.timeout(RECEIPT_PREPARE_MS),
-        ]);
-        // The deadline owns the whole callback, including the first lazy module load and any transport reconnect.
-        // Passing it down still cancels work that observes the signal; racing it here prevents an uncooperative
-        // boundary from holding playback indefinitely.
-        receiptPreparation = await beforeAbort(onmanagedplayback(receiptSignal), receiptSignal);
-      } catch (error) {
-        if (!attempt.signal.aborted)
-          console.warn('den: managed playback receipt authority could not be prepared', error);
-      }
+    if (receiptsPreparing) {
+      const receiptPreparation = await receiptsPreparing;
       if (attempt.signal.aborted) return false;
       if (receiptPreparation === 'unsupported') receiptUnsupported = true;
       else if (receiptPreparation !== 'ready')
