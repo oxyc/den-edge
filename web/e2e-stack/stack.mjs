@@ -442,7 +442,12 @@ export async function startStack() {
   const listenerAsks = [];
   const torboxState = { managed: true };
   const servers = [];
+  // Every fake and front leaves an idle keep-alive connection for its client to close, as the real upstreams keep theirs
+  // longer than Hearth's pools do. Node's default closes one after 6 s (5 s plus Node 24's 1 s buffer), about the gap
+  // between two flows' plays. Hearth's TorBox and CDN clients send one request a play, so the next flow's first request
+  // went down a connection that was closing, never arrived, and Hearth fell back to Remux.
   const serve = async (server) => {
+    server.keepAliveTimeout = 0;
     servers.push(server);
     return listen(server);
   };
@@ -618,6 +623,7 @@ export async function startStack() {
     publicBase,
     castOrigin,
     cdnPort,
+    torboxPort,
     pair,
     async stop() {
       await edge.stop();
