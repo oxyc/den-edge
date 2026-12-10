@@ -2487,10 +2487,10 @@ mod tests {
         [(HEADER, header)]
     }
 
-    /// Kept content warnings are the app's to show its own users: a member and a guest with a live grant read them,
-    /// a stranger and a guest whose grant was ended do not.
+    /// Kept content warnings are shown to a stranger at a browsing pace. A member and a guest with a live grant are not
+    /// held to it; a forged grant and one that was ended are a stranger's.
     #[tokio::test]
-    async fn kept_content_warnings_are_read_by_members_and_live_guests_only() {
+    async fn only_members_and_live_guests_read_kept_warnings_past_a_strangers_pace() {
         let mut h = harness().await;
         let cache = temp_dir();
         Arc::get_mut(&mut h.state).unwrap().warnings_cache_dir = Some(cache.clone());
@@ -2504,16 +2504,19 @@ mod tests {
                 h.send("GET", "/warnings/imdb/tt0050798", None, &headers).await.status()
             }
         };
-        assert_eq!(read(vec![]).await, StatusCode::NOT_FOUND, "a stranger");
+        for _ in 0..crate::warnings::ANON_BURST {
+            assert_eq!(read(vec![]).await, StatusCode::OK, "a stranger within a browsing pace");
+        }
+        assert_eq!(read(vec![]).await, StatusCode::TOO_MANY_REQUESTS, "a stranger past it");
         assert_eq!(read(vec![(crate::library::MEMBER_HEADER, member())]).await, StatusCode::OK, "a member");
         assert_eq!(read(vec![(HEADER, guest.clone())]).await, StatusCode::OK, "a live guest");
         assert_eq!(
             read(vec![(HEADER, format!("{gid}:not-the-secret"))]).await,
-            StatusCode::NOT_FOUND,
+            StatusCode::TOO_MANY_REQUESTS,
             "a forged grant"
         );
         assert_eq!(host_call(&h, "DELETE", &format!("/{gid}"), None).await.0, StatusCode::NO_CONTENT);
-        assert_eq!(read(vec![(HEADER, guest)]).await, StatusCode::NOT_FOUND, "an ended grant");
+        assert_eq!(read(vec![(HEADER, guest)]).await, StatusCode::TOO_MANY_REQUESTS, "an ended grant");
     }
 
     #[tokio::test]
