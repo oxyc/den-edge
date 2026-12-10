@@ -473,6 +473,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Get the code on a device already in that library: in Den under Settings › Linked devices › Get a code, or on its Apple TV under Settings › Linked devices.':
     'Hämta koden på en enhet som redan finns i det biblioteket: i Den under Inställningar › Länkade enheter › Hämta en kod, eller på dess Apple TV under Inställningar › Länkade enheter.',
   Giallo: 'Giallo',
+  GitHub: 'GitHub',
   'Give your library to a phone, a laptop, or Den opened at another address, without going to the TV.':
     'Ge ditt bibliotek till en telefon, en bärbar dator eller Den öppnad på en annan adress, utan att gå till TV:n.',
   'Go to': 'Gå till',
@@ -810,6 +811,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Prejudice: 'Fördomar',
   'Preview PIN:': 'Förhandsgranska PIN:',
   'Prime Video viewing history': 'Prime Video visningshistorik',
+  Privacy: 'Integritet',
   profile: 'profil',
   Profile: 'Profil',
   'Profile libraries need to rotate together. Key reset will be available after Den finishes that update.':
@@ -853,6 +855,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Reload Den': 'Ladda om Den',
   Remake: 'Nyinspelning',
   Remove: 'Ta bort',
+  'Report a problem': 'Rapportera ett problem',
   'Remove add-on': 'Ta bort tillägget',
   'Remove add-on…': 'Ta bort tillägg...',
   'Remove from Continue Watching': 'Ta bort från Fortsätt titta',

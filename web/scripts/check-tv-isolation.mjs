@@ -237,7 +237,9 @@ if (process.argv.includes('--capture')) {
   // Swedish and Spanish measure 54,227 on top of the Play on TV toasts (+436). Allow the next 128-byte boundary containing it.
   // 2026-12-07 (#1507): Opt-in addon activity sharing Settings copy (10 phrases in Spanish and Swedish) measures
   // 54,570 (+343). Allow the next 128-byte boundary plus one step for CI gzip variance.
-  if (current.translationGzip > 54784) throw new Error('Lazy translation catalog budget exceeded');
+  // 2026-12-10: About's Privacy statement and Report a problem row (Spanish and Swedish) measure 54,843 (+273).
+  // Allow the next 128-byte boundary plus one step for CI gzip variance.
+  if (current.translationGzip > 55040) throw new Error('Lazy translation catalog budget exceeded');
   // The series poster fade (one stream-list search per series at the episode its poster asks about, with the
   // Continue Watching targets it reads) adds 1.0 KiB to the poster graph versus main, which sat 0.5 KiB under the
   // ceiling. Allow one KiB; the initial and catalog ceilings are unchanged.
