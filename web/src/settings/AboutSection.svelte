@@ -37,7 +37,7 @@
   /**
    * The sources Den calls itself. Ratings and content warnings are credited whatever the keys say, since den-edge
    * serves the ones it keeps to every browser: OMDb's under the licence its data carries, doesthedogdie's in the
-   * wording its API terms require (§6).
+   * wording its API terms require (§6), and SkipDB's skip segments under its ODbL 1.0 attribution.
    */
   const own: Credit[] = [
     {
@@ -49,6 +49,11 @@
       text: 'Content warnings: Powered by DoesTheDogDie.com',
       link: 'Powered by DoesTheDogDie.com',
       url: 'https://www.doesthedogdie.com',
+    },
+    {
+      text: 'Skip segments from SkipDB (ODbL 1.0)',
+      link: 'SkipDB (ODbL 1.0)',
+      url: 'https://skipdb.tv/license',
     },
   ];
 </script>
