@@ -12,7 +12,8 @@
 //   4. a TorBox stream cast to a receiver plays there (Hearth: 409 torbox_item_not_found once the page's session ended)
 //   5. a Den Remux stream cast to a receiver is handed off once through neutral replacement (den-edge #1124)
 //   6. every flow: no console error, no failed request, and nothing but media GETs to an origin that is not Den's
-// and the flows of the playback scenario matrix: an iPhone on Den Remux, resuming, and the next episode.
+// and the flows of the playback scenario matrix: an iPhone on Den Remux, resuming, and the next episode. Last, the fakes
+// themselves keep an idle connection for Hearth to close, as the real upstreams do.
 import { test, expect, chromium, webkit, devices } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { castSdk, tmdb } from './fixtures.mjs';
@@ -769,5 +770,45 @@ test.describe('the playback scenario matrix', () => {
     expect(next).not.toHaveProperty('episode');
     await playingPast(video(page), 1);
     clean(seen, { edgeFrom });
+  });
+});
+
+test.describe('the stack’s fakes', () => {
+  // Hearth's TorBox and CDN clients each send one request a play and keep its connection for the next. A fake that
+  // closes an idle connection itself races that next request, which never arrives: Hearth then falls back to Remux, and
+  // a flow that expects TorBox's stream in the page fails (the next episode did, after the resume flow's play).
+  test('TorBox’s API and CDN keep an idle keep-alive connection for their client to close', async () => {
+    const http = await import('node:http');
+    const https = await import('node:https');
+    const fakes = [
+      {
+        url: `http://127.0.0.1:${stack.torboxPort}/v1/api/user/me`,
+        request: http.request,
+        agent: new http.Agent({ keepAlive: true, maxSockets: 1 }),
+      },
+      {
+        url: `https://127.0.0.1:${stack.cdnPort}/stream/0/index.m3u8`,
+        request: https.request,
+        agent: new https.Agent({ keepAlive: true, maxSockets: 1 }),
+      },
+    ];
+    const ask = ({ url, request, agent }) =>
+      new Promise((done, fail) => {
+        const req = request(url, { agent, rejectUnauthorized: false }, (res) => {
+          res.resume();
+          res.on('end', () => done({ status: res.statusCode, reused: req.reusedSocket }));
+        });
+        req.on('error', fail);
+        req.end();
+      });
+    try {
+      for (const fake of fakes) expect(await ask(fake)).toEqual({ status: 200, reused: false });
+      // Past Node's own idle close (5 s, and Node 24's 1 s buffer), which a fake left at its default makes.
+      await new Promise((done) => setTimeout(done, 7_000));
+      for (const fake of fakes)
+        expect(await ask(fake), fake.url).toEqual({ status: 200, reused: true });
+    } finally {
+      for (const { agent } of fakes) agent.destroy();
+    }
   });
 });
