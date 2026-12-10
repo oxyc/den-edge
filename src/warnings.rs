@@ -5,9 +5,11 @@
 //! request is not CORS-checked.
 //!
 //! So den-edge asks, and keeps what it learns. A title's warnings are stored once, under its IMDb id, and served to
-//! every browser that opens it — a visitor included. Who is asking decides only whether a question may leave the
-//! box: a caller's own key is spent on its own question, and a member of a library here gets the household's (env
-//! `DOESTHEDOGDIE_KEY`). Anyone else is answered from what is kept, or not at all, so a visitor never spends one.
+//! the app's own users: a member of a library here, a guest holding a live grant, or a caller with a key of their
+//! own. A visitor who is none of these is served nothing, so this route is no open copy of their data. Who is asking
+//! also decides whether a question may leave the box: a caller's own key is spent on its own question, and a member
+//! of a library here gets the household's (env `DOESTHEDOGDIE_KEY`). A guest is answered from what is kept, or not
+//! at all, so a guest never spends one.
 //!
 //! Their API terms (doesthedogdie.com/api/terms) set the rest. The key is never handed out, and only the warnings a
 //! page shows are (§3). Nothing kept is served or held past the 30 days they allow before cached data must be
@@ -116,6 +118,12 @@ pub async fn handle(state: &AppState, req: Request, rid: &str) -> Response {
     let Some(imdb) = path.strip_prefix("/imdb/").filter(|id| valid_imdb(id)).map(str::to_owned) else {
         return json(StatusCode::NOT_FOUND, "not_found");
     };
+    // Kept warnings are shown to the app's own users — a library member, a guest holding a live grant, or a caller
+    // with a key of their own — and to no one else, so this route is no open copy of their data (§3).
+    let grant = req.headers().get(crate::grants::HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    if !may_read(state, grant.as_deref(), member.as_deref(), own.is_some()).await {
+        return json(StatusCode::NOT_FOUND, "not_cached");
+    }
 
     let asked = req.headers();
     let file = state.warnings_cache_dir.as_ref().map(|dir| dir.join(format!("{imdb}.json")));
@@ -185,6 +193,15 @@ pub async fn handle(state: &AppState, req: Request, rid: &str) -> Response {
             None => *refused,
         },
     }
+}
+
+/// Whether this caller is one of the app's users: one with a key of their own, a member of a library here, or a
+/// guest whose grant is live.
+async fn may_read(state: &AppState, grant: Option<&str>, member: Option<&str>, own_key: bool) -> bool {
+    if own_key || crate::library::is_household_member(state, member).await {
+        return true;
+    }
+    grant.is_some() && crate::grants::authenticate(state, grant, None).await.is_ok()
 }
 
 /// "There is no such title", which is believed here for days, so a browser may believe it for an hour. Shared with
@@ -623,10 +640,11 @@ fn answer_file(
 fn policy(remaining: Duration) -> String {
     let max_age = remaining.min(DAY);
     let stale = remaining.saturating_sub(max_age).min(DAY);
+    // Private: only the app's own users are served, so no shared cache may hand the answer to anyone else.
     if stale.is_zero() {
-        format!("public, max-age={}", max_age.as_secs())
+        format!("private, max-age={}", max_age.as_secs())
     } else {
-        format!("public, max-age={}, stale-while-revalidate={}", max_age.as_secs(), stale.as_secs())
+        format!("private, max-age={}, stale-while-revalidate={}", max_age.as_secs(), stale.as_secs())
     }
 }
 
@@ -673,9 +691,9 @@ mod tests {
     /// A browser's copy, kept and then shown while it is asked again, never outlives the 30 days since the fetch.
     #[test]
     fn a_browser_keeps_warnings_no_longer_than_the_terms_allow() {
-        assert_eq!(policy(FRESH), "public, max-age=86400, stale-while-revalidate=86400");
-        assert_eq!(policy(DAY + DAY / 2), "public, max-age=86400, stale-while-revalidate=43200");
-        assert_eq!(policy(Duration::from_secs(3600)), "public, max-age=3600");
+        assert_eq!(policy(FRESH), "private, max-age=86400, stale-while-revalidate=86400");
+        assert_eq!(policy(DAY + DAY / 2), "private, max-age=86400, stale-while-revalidate=43200");
+        assert_eq!(policy(Duration::from_secs(3600)), "private, max-age=3600");
     }
 
     #[test]
@@ -726,7 +744,7 @@ mod tests {
         let body = Bytes::from(vec![b' '; MAX_CACHE_BYTES + 1]);
         let response = keep(Some(&file), body.clone(), "miss", &HeaderMap::new()).await;
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "public, max-age=60");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "private, max-age=60");
         assert!(!file.exists(), "an answer outside the durable ceiling is never kept");
         assert_eq!(response.into_body().collect().await.unwrap().to_bytes().len(), body.len());
     }
@@ -736,29 +754,40 @@ mod tests {
         handle.set_modified(SystemTime::now() - age).unwrap();
     }
 
-    /// A visitor spends nothing: what is kept is served to them, and what is not is simply not there.
+    /// What is kept is served, privately and for no longer than 30 days, to a caller who is one of the app's users —
+    /// here one with a key of their own. A visitor who is none is served nothing, kept or not, and spends nothing.
     #[tokio::test]
-    async fn a_visitor_is_served_what_is_kept_and_never_asks_doesthedogdie() {
+    async fn kept_warnings_are_served_to_the_apps_users_and_never_to_a_visitor() {
         let cache = temp_dir();
         let h = Harness::in_dir_with(temp_dir(), |state| {
             state.warnings_cache_dir = Some(cache.clone());
             state.warnings_key = Some("household".into());
         });
-        let get = || h.send("GET", "/warnings/imdb/tt0050798", None, &[]);
+        let visitor = || h.send("GET", "/warnings/imdb/tt0050798", None, &[]);
+        let own = ("x-api-key", "own-key");
+        let owns = [own];
+        let reader = || h.send("GET", "/warnings/imdb/tt0050798", None, &owns);
 
-        let resp = get().await;
+        let resp = visitor().await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
         assert_eq!(body_json(resp).await, json!({ "error": "not_cached" }));
 
         let file = cache.join("tt0050798.json");
         let kept = json!({ "id": 10752, "warnings": [] });
         crate::tmdb::write(&file, &Bytes::from(kept.to_string())).await;
-        let resp = get().await;
+        let resp = visitor().await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "a visitor read kept warnings");
+        assert_eq!(body_json(resp).await, json!({ "error": "not_cached" }));
+        let resp =
+            h.send("GET", "/warnings/imdb/tt0050798", None, &[("x-den-library-member", "0123:forged")]).await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "a claim to membership is checked, not believed");
+
+        let resp = reader().await;
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(resp.headers()["x-den-warnings"], "hit");
         assert_eq!(
             resp.headers()[header::CACHE_CONTROL],
-            "public, max-age=86400, stale-while-revalidate=86400"
+            "private, max-age=86400, stale-while-revalidate=86400"
         );
         let etag = resp.headers()[header::ETAG].to_str().unwrap().to_owned();
         let modified = resp.headers()[header::LAST_MODIFIED].to_str().unwrap().to_owned();
@@ -766,23 +795,22 @@ mod tests {
 
         // A browser holding it is told it is unchanged, under the same policy.
         for (name, value) in [("if-none-match", &etag), ("if-modified-since", &modified)] {
-            let resp = h.send("GET", "/warnings/imdb/tt0050798", None, &[(name, value)]).await;
+            let resp = h.send("GET", "/warnings/imdb/tt0050798", None, &[(name, value), own]).await;
             assert_eq!(resp.status(), StatusCode::NOT_MODIFIED, "{name}");
             assert_eq!(
                 resp.headers()[header::CACHE_CONTROL],
-                "public, max-age=86400, stale-while-revalidate=86400"
+                "private, max-age=86400, stale-while-revalidate=86400"
             );
             assert_eq!(resp.headers()[header::ETAG], etag.as_str());
         }
 
         aged(&file, FRESH + DAY);
-        let resp = get().await;
+        let resp = reader().await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND, "nothing is served past 30 days");
-        assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store", "a member asking changes it at once");
-        assert_eq!(body_json(resp).await, json!({ "error": "not_cached" }));
+        assert_ne!(resp.headers().get("x-den-warnings").map(|v| v.as_bytes()), Some(&b"hit"[..]));
 
         crate::tmdb::write(&file, &Bytes::from_static(ABSENT)).await;
-        let resp = get().await;
+        let resp = reader().await;
         assert_eq!(resp.headers()[header::CACHE_CONTROL], "public, max-age=3600");
         assert_eq!(
             body_json(resp).await,
@@ -790,19 +818,12 @@ mod tests {
             "a kept 'no such title' answers as one"
         );
 
-        let resp =
-            h.send("GET", "/warnings/imdb/tt0050798", None, &[("x-den-library-member", "0123:forged")]).await;
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "a claim to membership is checked, not believed");
-
         let metrics = h.state.metrics.render();
-        assert!(
-            metrics.contains(r#"den_edge_provider_cache_access_total{provider="warnings",result="cold"} 2"#)
-        );
         assert!(
             metrics.contains(r#"den_edge_provider_cache_access_total{provider="warnings",result="fresh"} 3"#)
         );
         assert!(metrics
-            .contains(r#"den_edge_provider_cache_access_total{provider="warnings",result="negative"} 2"#));
+            .contains(r#"den_edge_provider_cache_access_total{provider="warnings",result="negative"} 1"#));
     }
 
     /// Anyone could send any string as a key, and every question on one spent the same minute's allowance the
@@ -900,7 +921,7 @@ mod tests {
 
         let resp = get().await;
         assert_eq!(resp.status(), StatusCode::OK);
-        assert_eq!(resp.headers()[header::CACHE_CONTROL], "public, max-age=60");
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], "private, max-age=60");
         let named = body_json(resp).await;
         assert_eq!(named["warnings"][0]["name"], "a dog dies", "{named}");
         assert_eq!(named["warnings"][0]["category"], Value::Null);
