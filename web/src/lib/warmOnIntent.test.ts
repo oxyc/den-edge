@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { warmHls } from './hlsLoader';
+import { PlayerScreen } from './screens.svelte';
 import { forgetWarmOnIntent, warmLink, warmOnIntent } from './warmOnIntent';
 
 vi.mock('./hlsLoader', () => ({ warmHls: vi.fn() }));
+vi.mock('./screens.svelte', () => ({ PlayerScreen: { load: vi.fn(async () => {}) } }));
 
 /** A press that lands on a link to `href`, or on nothing that is a link at all. */
 const press = (on: EventTarget, href: string | null) => {
@@ -21,6 +23,7 @@ const press = (on: EventTarget, href: string | null) => {
 afterEach(() => {
   forgetWarmOnIntent();
   vi.mocked(warmHls).mockClear();
+  vi.mocked(PlayerScreen.load).mockClear();
 });
 
 describe('warmOnIntent', () => {
@@ -42,6 +45,21 @@ describe('warmOnIntent', () => {
 
     press(on, '/movie/42-the-movie');
     expect(warmHls).toHaveBeenCalledOnce();
+  });
+
+  it('loads the Player module on a title pointerdown, so the Play tap does not fetch it', () => {
+    const on = new EventTarget();
+    warmOnIntent(() => {}, on);
+    expect(PlayerScreen.load, 'registration is Home startup').not.toHaveBeenCalled();
+
+    on.dispatchEvent(new Event('pointerover'));
+    expect(PlayerScreen.load, 'hover is not intent').not.toHaveBeenCalled();
+
+    press(on, '/settings');
+    expect(PlayerScreen.load, 'only a title leads to playback').not.toHaveBeenCalled();
+
+    press(on, '/movie/42-the-movie');
+    expect(PlayerScreen.load).toHaveBeenCalledOnce();
   });
 
   /**
