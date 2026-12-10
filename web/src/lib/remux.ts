@@ -986,9 +986,10 @@ interface SubtitlePick {
 /**
  * The row to turn on by den-core's `subtitle_pick`, the Apple apps' rule: `language` is the one asked for (Settings',
  * or the one a replacement session keeps), absent for the automatic choice; `viewer` the viewer's languages, the first
- * deciding; `audio` the language heard, an untagged one being the title's `original`. Over a dub that is the forced
- * track; over audio in the viewer's own language, none. An OpenSubtitles row is a download, every other row the
- * stream's own. Needs the deferred policy module (`ensureDeferredSyncPolicy`).
+ * deciding; `audio` the language heard, an untagged one being the title's `original`; `filename` the release's file
+ * name, which decides what an untagged own row is (English unless the name names another language). Over a dub that
+ * is the forced track; over audio in the viewer's own language, none. An OpenSubtitles row is a download, every other
+ * row the stream's own. Needs the deferred policy module (`ensureDeferredSyncPolicy`).
  */
 export function pickSubtitleTrack(
   tracks: readonly SubtitleTrack[],
@@ -997,6 +998,7 @@ export function pickSubtitleTrack(
     viewer: readonly string[];
     audio?: string | null;
     original?: string;
+    filename?: string;
   },
 ): SubtitleTrack | undefined {
   const own = tracks.filter((track) => track.source !== 'opensubtitles');
@@ -1021,6 +1023,7 @@ export function pickSubtitleTrack(
     })),
     // Every row arrives with the session: there is no later lookup to wait for.
     settled: true,
+    filename: want.filename ?? null,
   });
   if (answer.outcome !== 'pick' || answer.index === undefined) return undefined;
   return (answer.source === 'external' ? downloaded : own)[answer.index];

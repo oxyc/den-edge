@@ -2169,6 +2169,7 @@
         viewer: viewerLanguages ?? [interfaceLanguage],
         audio: result.audioTracks[result.audioTrack]?.language,
         original: title.originalLanguage,
+        filename: result.release.filename,
       };
       const languages = automatic
         ? [undefined]
@@ -5163,7 +5164,8 @@
     );
   }
 
-  /** Apple TV deliberately leaves an untagged embedded track as Unknown; a filename is not language evidence. */
+  /** A row's identity. An untagged embedded track keeps its own value and label (Unknown); only the automatic pick
+   * reads it as a language, from the release's file name (`pickSubtitleTrack`). */
   function subtitleValue(track: NonNullable<Session['subtitles']>[number]): string {
     return track.value ?? track.language;
   }
@@ -7030,6 +7032,7 @@
           viewer: viewerLanguages ?? [interfaceLanguage],
           audio: current.audioTracks[current.audioTrack]?.language,
           original: title.originalLanguage,
+          filename: current.release.filename,
         });
       } catch (error) {
         console.warn('den: subtitle pick failed', error);
