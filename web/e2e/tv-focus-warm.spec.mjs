@@ -86,6 +86,57 @@ test('a poster the remote rests on fetches its details; one it passes does not',
   ).toEqual([]);
 });
 
+// Back keeps reasserting the remembered card for a moment while retained pages swap. A page that keeps mounting
+// content in many small batches must not turn that into a layout measurement per batch.
+test('Back restoration measures the remembered card once per frame, not once per mutation batch', async ({
+  page,
+}) => {
+  await routeHome(page);
+  await page.goto(E2E_ORIGIN);
+  await page.getByRole('button', { name: 'Look around instead' }).click();
+  const row = page.getByRole('region', { name: 'Mind-Bending' });
+  const card = row.getByRole('link', { name: /Movie 2002/ });
+  await expect(card).toBeAttached({ timeout: 30_000 });
+  await row.evaluate((region) => region.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(row.locator('a.proxy')).toHaveCount(0, { timeout: 30_000 });
+  await card.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/movie\/2002(?:-|$)/);
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/\/movie\//);
+  await expect(card).toBeFocused({ timeout: 5_000 });
+
+  const frames = 6;
+  const reads = await card.evaluate(
+    async (element, { frames, batches }) => {
+      let count = 0;
+      for (const node of [element, element.querySelector('.art')]) {
+        const measure = node.getBoundingClientRect.bind(node);
+        node.getBoundingClientRect = () => {
+          count++;
+          return measure();
+        };
+      }
+      for (let frame = 0; frame < frames; frame++) {
+        for (let batch = 0; batch < batches; batch++) {
+          const probe = document.createElement('div');
+          document.body.append(probe);
+          // The observer's notification is queued by the mutation, ahead of this continuation.
+          await Promise.resolve();
+          probe.remove();
+        }
+        await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      }
+      return count;
+    },
+    { frames, batches: 5 },
+  );
+  expect(
+    reads,
+    'reads of the remembered card across 30 mutation batches in 6 frames',
+  ).toBeLessThanOrEqual(frames * 3);
+});
+
 // A card not yet mounted is a light proxy link. Focusing one mounts its card and moves focus onto it a render later.
 // A press handled before that render (a busy TV can land the next one first) has moved on, and keeps its place.
 test('a remote press made before a focused placeholder becomes its card keeps its place', async ({

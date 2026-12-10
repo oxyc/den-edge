@@ -94,11 +94,13 @@ function restore(selector?: string): () => void {
   let done = false;
   let timer = 0;
   let restored = false;
+  let frame = 0;
   const finish = () => {
     if (done) return;
     done = true;
     observer.disconnect();
     clearTimeout(timer);
+    cancelAnimationFrame(frame);
   };
   const attempt = () => {
     if (done) return;
@@ -139,7 +141,15 @@ function restore(selector?: string): () => void {
         target.scrollIntoView({ block: 'nearest', inline: 'center' });
     }
   };
-  const observer = new MutationObserver(attempt);
+  // Home mounts cards in many separate mutation batches. Each attempt measures layout, which the batch just made
+  // stale, so running one per batch forces a synchronous layout every time. One attempt per frame sees the same
+  // DOM the next paint will, and still reasserts focus and its visibility through the retained-route swap.
+  const observer = new MutationObserver(() => {
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      attempt();
+    });
+  });
   timer = window.setTimeout(() => {
     // Route pages are retained and swap visibility asynchronously. Keep reasserting the remembered target
     // through that transition; otherwise a later inert/active update can leave focus on body. Only use the
