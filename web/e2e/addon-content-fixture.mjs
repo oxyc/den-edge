@@ -333,16 +333,15 @@ export async function completeAddonJourney(
   const catalog = page.getByRole('region', { name: 'Independent courses' });
   const fixedCatalog = page.getByRole('region', { name: 'One-page courses' });
   await expect(fixedCatalog.getByRole('link', { name: 'Sur without a map' })).toBeVisible();
-  await expect(fixedCatalog.getByRole('button', { name: 'More' })).toHaveCount(0);
+  await expect(fixedCatalog.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await catalog.getByRole('searchbox', { name: 'Search' }).fill('sur');
   const readsBeforeFilter = routed.reads.filter(({ operation }) => operation === 'catalog').length;
   await catalog.getByRole('button', { name: 'Apply' }).click();
   await expect
     .poll(() => routed.reads.filter(({ operation }) => operation === 'catalog').length)
     .toBeGreaterThan(readsBeforeFilter);
-  await catalog.getByRole('button', { name: 'More' }).click();
+  // A one-title page is less than a screenful, so the shelf asks for the next pages at once, up to the one that fails.
   await expect(catalog.getByRole('link', { name: 'A second independent course' })).toBeVisible();
-  await catalog.getByRole('button', { name: 'More' }).click();
   await expect(catalog.getByRole('alert')).toHaveText('The next page is unavailable.');
   await catalog.getByRole('link', { name: 'Sur without a map' }).click();
   await expect(page.getByRole('heading', { name: 'Sur without a map', level: 1 })).toBeVisible();

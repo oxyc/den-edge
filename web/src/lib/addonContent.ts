@@ -215,6 +215,117 @@ export const addonContentHref = (identity: ContentIdentity, video?: VideoIdentit
   return `/addon/${path}${video ? `?video=${encodeURIComponent(video.id)}` : ''}`;
 };
 
+/**
+ * Whether `addon` answers `meta` for `identity`: Hearth refuses any other with `resource_not_found`, so a title from
+ * a catalog-only addon has no detail of its own and opens as the Den title it names instead (`addonDenTitle`).
+ */
+export const declaresMeta = (addon: ReadAddon, identity: ContentIdentity): boolean =>
+  addon.resources.some(
+    (resource) =>
+      resource.name === 'meta' &&
+      (!resource.types.length || resource.types.includes(identity.type)) &&
+      (!resource.idPrefixes.length ||
+        resource.idPrefixes.some((prefix) => identity.id.startsWith(prefix))),
+  );
+
+/**
+ * The Den title an addon's content names, by its TMDB id or else its IMDb id: from what Hearth read off the addon's
+ * meta (`external`), or from the id itself (`tmdb:550`, `tt0137523`), which is how most Stremio addons key a film or
+ * series. Null for content that is neither a film nor a series, or that names no title Den can look up.
+ */
+export function addonDenTitle(
+  identity: ContentIdentity,
+  external: readonly ContentIdentity[] = [],
+): { type: 'movie' | 'tv'; tmdb?: number; imdb?: string } | null {
+  const type =
+    identity.type === 'movie'
+      ? 'movie'
+      : identity.type === 'series' || identity.type === 'tv'
+        ? 'tv'
+        : null;
+  if (!type) return null;
+  const ids = [identity.id, ...external.map((other) => `${other.namespace}:${other.id}`)];
+  for (const id of ids) {
+    const tmdb = /^tmdb:(\d+)$/.exec(id)?.[1];
+    if (tmdb && Number(tmdb) > 0) return { type, tmdb: Number(tmdb) };
+  }
+  for (const id of ids) {
+    const imdb = /^(?:imdb:)?(tt\d+)$/.exec(id)?.[1];
+    if (imdb) return { type, imdb };
+  }
+  return null;
+}
+
+/**
+ * The catalog item a viewer just opened, for its detail page: what Hearth read off the addon's meta (its IMDb or TMDB
+ * id, name and artwork) is not in the address, and an addon without a `meta` resource has no other way to say it.
+ */
+let openedItem: CatalogItem | undefined;
+export const noteOpenedCatalogItem = (item: CatalogItem): void => {
+  openedItem = item;
+};
+export const openedCatalogItem = (identity: ContentIdentity): CatalogItem | undefined =>
+  openedItem && contentIdentityKey(openedItem.identity) === contentIdentityKey(identity)
+    ? openedItem
+    : undefined;
+
+/** Stremio's own catalog step: an addon that pages by it ignores an offset that is not a multiple of it. */
+const STREMIO_PAGE = 100;
+
+/**
+ * Page `n` of one addon catalog (1-based), new titles only, in the addon's order; `[]` once it has run out.
+ *
+ * Stremio's `skip` is an item offset with no declared page size and no total, so the offset asked is how many items
+ * the addon has answered so far, never `page × size`. An addon that pages by Stremio's 100 instead answers an offset
+ * between with a page already held; it is asked again at the next multiple of 100, and by 100s from then on. The
+ * catalog has run out at an empty page, a page of nothing new, or a page shorter than the first (the protocol's own
+ * end). A catalog that declares no `skip` is its first answer alone.
+ */
+export function addonCatalogPages(
+  client: Pick<AddonReadClient, 'catalog'>,
+  authority: string,
+  catalog: AddonCatalog,
+  arguments_: Record<string, string | string[]>,
+): (page: number, signal?: AbortSignal) => Promise<CatalogItem[]> {
+  const paged = catalog.extras.some((extra) => extra.name === 'skip');
+  const seen = new Set<string>();
+  let offset = 0;
+  let stride = 0;
+  let firstSize = 0;
+  let ended = false;
+  const fresh = (items: CatalogItem[]) =>
+    items.filter((item) => {
+      const key = contentIdentityKey(item.identity);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  // Page 1 asks without `skip`, so it is the same request as an addon that never pages.
+  const ask = (at: number, signal?: AbortSignal) =>
+    client.catalog(
+      authority,
+      catalog,
+      at > 0 ? { ...arguments_, skip: String(at) } : arguments_,
+      signal,
+    );
+  return async (page, signal) => {
+    if (ended || (page > 1 && !paged)) return [];
+    let at = offset;
+    let items = await ask(at, signal);
+    let added = fresh(items);
+    if (page > 1 && items.length && !added.length && !stride && at % STREMIO_PAGE) {
+      at = Math.ceil(at / STREMIO_PAGE) * STREMIO_PAGE;
+      items = await ask(at, signal);
+      added = fresh(items);
+      if (added.length) stride = STREMIO_PAGE;
+    }
+    if (page === 1) firstSize = items.length;
+    offset = at + (stride || items.length);
+    if (!added.length || items.length < firstSize) ended = true;
+    return added;
+  };
+}
+
 export class AddonReadClient {
   constructor(
     readonly base: string,

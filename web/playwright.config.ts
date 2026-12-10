@@ -39,6 +39,7 @@ const WORKERS = Math.max(1, Math.min(4, Math.floor((memory - GB) / (1.5 * GB))))
  * page it gates (Settings) can draw.
  */
 export const PRODUCTION_BUILD_SPECS = [
+  'addon-catalog.spec.mjs',
   'addon-content.spec.mjs',
   'big-library-crash.spec.mjs',
   'continue-airing-tracker.spec.mjs',

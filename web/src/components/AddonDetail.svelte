@@ -6,8 +6,10 @@
   } from '../lib/addonActivity';
   import { savedAddonContent, setAddonContentSaved } from '../lib/addonState';
   import {
+    addonDenTitle,
     contentIdentityKey,
     addonContentHref,
+    openedCatalogItem,
     type AddonMetadata,
     type AddonReadClient,
     type AddonVideo,
@@ -18,8 +20,11 @@
   } from '../lib/addonContent';
   import type { Immutable, LibraryModel } from '../lib/libraryModel.svelte';
   import type { HearthJobsStore } from '../lib/hearthJobs.svelte';
+  import type { MediaType } from '../lib/library';
   import type { SettingsView } from '../lib/libraryServiceProtocol';
+  import { navigate } from '../lib/navigation';
   import { named } from '../lib/pageTitle';
+  import { titleHref } from '../lib/route';
   import { nameTab } from '../lib/tabName.svelte';
   import AddonPlayer from './AddonPlayer.svelte';
 
@@ -36,6 +41,7 @@
     activityProfileId = null,
     jobs = null,
     active,
+    resolveImdb,
   }: {
     client: AddonReadClient;
     identity: ContentIdentity;
@@ -49,6 +55,8 @@
     activityProfileId?: string | null;
     jobs?: HearthJobsStore | null;
     active: boolean;
+    /** The TMDB id of the film or series an IMDb id names; null when there is none, or it can't be found now. */
+    resolveImdb: (type: MediaType, imdbId: string, signal: AbortSignal) => Promise<number | null>;
   } = $props();
 
   let metadata = $state.raw<AddonMetadata>();
@@ -97,12 +105,31 @@
       (value) => {
         if (!request.signal.aborted) metadata = value;
       },
-      () => {
-        if (!request.signal.aborted) failure = 'Couldn’t load';
+      (error) => {
+        if (request.signal.aborted) return;
+        if (error instanceof Error && error.message === 'resource_not_found')
+          void fallBack(content, request.signal);
+        else failure = 'Couldn’t load';
       },
     );
     return () => request.abort();
   });
+
+  /**
+   * A title from an addon with no `meta` for it opens as the Den title it names, by TMDB id or else IMDb id. One
+   * that names neither, or whose IMDb id can't be looked up now, shows what its catalog said about it.
+   */
+  async function fallBack(content: ContentIdentity, signal: AbortSignal) {
+    const item = openedCatalogItem(content);
+    const title = addonDenTitle(content, item?.external);
+    const tmdb =
+      title?.tmdb ??
+      (title?.imdb ? await resolveImdb(title.type, title.imdb, signal).catch(() => null) : null);
+    if (signal.aborted) return;
+    if (title && tmdb) navigate(titleHref({ type: title.type, id: tmdb, title: item?.name }), true);
+    else if (item) metadata = item;
+    else failure = 'Couldn’t load';
+  }
 
   const orderedVideos = $derived.by(() => {
     const videos = metadata?.videos ?? [];

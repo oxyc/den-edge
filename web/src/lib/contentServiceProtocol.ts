@@ -22,9 +22,9 @@ import type {
  * the compact billboard projection; an earlier Worker must not silently reject that new critical-path query.
  * Version 10 adds selective title-extras retry and bounded per-lane answers, which must not be sent to or accepted
  * from an older long-lived SharedWorker that only knows the all-lane request. Version 11 adds den-core's
- * new-episode decision (`new.episodes`).
+ * new-episode decision (`new.episodes`). Version 12 adds the TMDB title an IMDb id names (`title.by-imdb`).
  */
-export const CONTENT_SERVICE_PROTOCOL = 11 as const;
+export const CONTENT_SERVICE_PROTOCOL = 12 as const;
 export type ContentServiceProtocol = typeof CONTENT_SERVICE_PROTOCOL;
 
 export const CONTENT_SERVICE_WIRE_LIMITS = {
@@ -291,6 +291,8 @@ type ContentOperation =
       fields?: ContentTitleExtrasField[];
     }
   | { kind: 'title.external-id'; title: ContentTitleRef }
+  /** The film or series an IMDb id names, for a Stremio addon's title that has no detail of its own. */
+  | { kind: 'title.by-imdb'; type: MediaType; imdbId: string }
   /** The one shared age check every boundary (detail, trailer, play, download, cast...) asks. */
   | { kind: 'title.eligibility'; titles: ContentTitleRef[] }
   | { kind: 'season'; title: ContentTitleRef & { type: 'tv' }; season: number }
@@ -407,6 +409,7 @@ export type ContentResult =
   | { kind: 'title.hero'; hero: OptionalContent<TitleHero> }
   | { kind: 'title.extras'; extras: ContentTitleExtras }
   | { kind: 'title.external-id'; imdbId: OptionalContent<string> }
+  | { kind: 'title.by-imdb'; title: OptionalContent<ContentTitleRef> }
   /** The asked titles the policy establishes, in the order asked. */
   | { kind: 'title.eligibility'; allowed: ContentTitleRef[] }
   | { kind: 'season'; episodes: OptionalContent<Episode[]> }

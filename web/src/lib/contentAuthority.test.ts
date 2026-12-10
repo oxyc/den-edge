@@ -81,6 +81,37 @@ describe('ContentAuthority', () => {
     ]);
   });
 
+  it('finds the film or series an IMDb id names, of the asked type only', async () => {
+    const asked: string[] = [];
+    const tmdbFetch = vi.fn<typeof fetch>(async (input) => {
+      asked.push(String(input));
+      return new URL(String(input)).pathname.endsWith('/tt0000001')
+        ? json({ movie_results: [], tv_results: [] })
+        : json({ movie_results: [{ id: 550 }], tv_results: [{ id: 1399 }] });
+    });
+    const authority = new ContentAuthority(credentials(), { tmdbFetch });
+    const signal = new AbortController().signal;
+
+    await expect(
+      authority.query({ kind: 'title.by-imdb', type: 'movie', imdbId: 'tt0137523' }, signal),
+    ).resolves.toEqual({
+      kind: 'title.by-imdb',
+      title: { state: 'ready', value: { type: 'movie', id: 550 } },
+    });
+    await expect(
+      authority.query({ kind: 'title.by-imdb', type: 'tv', imdbId: 'tt0944947' }, signal),
+    ).resolves.toEqual({
+      kind: 'title.by-imdb',
+      title: { state: 'ready', value: { type: 'tv', id: 1399 } },
+    });
+    await expect(
+      authority.query({ kind: 'title.by-imdb', type: 'movie', imdbId: 'tt0000001' }, signal),
+    ).resolves.toEqual({ kind: 'title.by-imdb', title: { state: 'absent' } });
+    const url = new URL(asked[0]!);
+    expect(url.pathname).toBe('/3/find/tt0137523');
+    expect(url.searchParams.get('external_source')).toBe('imdb_id');
+  });
+
   it('keeps a useful service-directory half when the other provider request is unavailable', async () => {
     const tmdbFetch = vi.fn<typeof fetch>(async (input) => {
       const path = new URL(String(input)).pathname;

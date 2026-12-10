@@ -557,6 +557,23 @@ export class ContentAuthority implements ContentReader, ContentServiceAuthority 
               : optional(result, 'tmdb'),
         };
       }
+      case 'title.by-imdb': {
+        const found = await this.#wait(this.byImdb(request.type, request.imdbId), signal);
+        if (found.kind !== 'found' || !found.value)
+          return {
+            kind: 'title.by-imdb',
+            title: found.kind === 'found' ? { state: 'absent' } : optional(found, 'tmdb'),
+          };
+        const admission = await this.#allowed(found.value, policy, signal);
+        return {
+          kind: 'title.by-imdb',
+          title: admission
+            ? { state: 'ready', value: found.value }
+            : admission === false
+              ? REFUSED
+              : ATLAS_UNAVAILABLE,
+        };
+      }
       case 'season': {
         const admission = await this.#allowed(request.title, policy, signal);
         if (!admission)
@@ -998,6 +1015,23 @@ export class ContentAuthority implements ContentReader, ContentServiceAuthority 
       return typeof value === 'string' && /^tt\d+$/.test(value)
         ? { kind: 'found', value: { imdbId: value } }
         : unavailable('invalid-answer');
+    });
+  }
+
+  /** The film or series of `type` an IMDb id names (TMDB's `/find`); null when TMDB knows none. */
+  byImdb(type: MediaType, imdbId: string): Promise<ProviderResult<ContentRef | null>> {
+    if (!/^tt\d+$/.test(imdbId)) return Promise.resolve(unavailable('invalid-answer'));
+    const key = this.#tmdbKey();
+    return this.#join(`by-imdb\0${type}:${imdbId}\0${key}`, async () => {
+      const body = await this.#tmdb(`/find/${imdbId}`, key, { external_source: 'imdb_id' });
+      if (body.kind === 'missing') return { kind: 'found', value: null };
+      if (body.kind !== 'found') return body;
+      const results = body.value[type === 'movie' ? 'movie_results' : 'tv_results'];
+      const id = Array.isArray(results) ? object(results[0])?.id : undefined;
+      return {
+        kind: 'found',
+        value: typeof id === 'number' && validRef({ type, id }) ? { type, id } : null,
+      };
     });
   }
 

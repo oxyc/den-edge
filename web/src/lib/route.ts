@@ -9,7 +9,15 @@
 // `/connect` is the assistant connector's consent page (`ConnectDialog`), shown over Home.
 
 import type { MediaType } from './library';
-import { addonContentHref, validAddonIdentity, type ContentIdentity } from './addonContent';
+import {
+  addonContentHref,
+  addonDenTitle,
+  declaresMeta,
+  validAddonIdentity,
+  type CatalogItem,
+  type ContentIdentity,
+  type ReadAddon,
+} from './addonContent';
 
 export type Route =
   | { page: 'library' }
@@ -314,6 +322,19 @@ export const titleHref = (title: {
   const query = params.length ? `?${params.join('&')}` : '';
   return `/${title.type === 'tv' ? 'tv' : 'movie'}/${title.id}${name ? `-${name}` : ''}${query}`;
 };
+
+/**
+ * Where an addon catalog's title opens: the addon's own detail when it declares `meta` for it, else the Den title
+ * page of the TMDB id it names. Anything else opens the addon detail page too, which looks the title up by its IMDb
+ * id or shows what the catalog said about it (`AddonDetail`).
+ */
+export function addonItemHref(addon: ReadAddon, item: CatalogItem): string {
+  if (declaresMeta(addon, item.identity)) return addonContentHref(item.identity);
+  const title = addonDenTitle(item.identity, item.external);
+  return title?.tmdb
+    ? titleHref({ type: title.type, id: title.tmdb, title: item.name })
+    : addonContentHref(item.identity);
+}
 
 export const personHref = (id: number, name?: string) => {
   const slugged = slug(name);

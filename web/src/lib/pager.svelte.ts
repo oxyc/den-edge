@@ -1,6 +1,7 @@
-// A list that loads a page at a time: a browse row, or Search's Explore grid. Both ask for the next page as their
-// end nears, and both hide titles after loading — a hide rule, or a shelf's primary genre — so a page can arrive
-// with nothing left to show. This keeps asking while that happens, a few pages at most per go.
+// A list that loads a page at a time: a browse row, Search's Explore grid, or an addon's catalog shelf. Each asks
+// for the next page as its end nears, and the first two hide titles after loading — a hide rule, or a shelf's
+// primary genre — so a page can arrive with nothing left to show. This keeps asking while that happens, a few pages
+// at most per go.
 
 import { appendUniqueTitles } from './catalog';
 import type { Title } from './library';
@@ -9,9 +10,9 @@ import type { Title } from './library';
 const FILL = 8;
 const MAX_BURST = 3;
 
-export class Pager {
+export class Pager<T = Title> {
   /** Every title loaded so far, before the caller's hide rules. */
-  titles = $state.raw<Title[]>([]);
+  titles = $state.raw<T[]>([]);
   /** The source has run out, failed, or been given up on. */
   done = $state(false);
   /** The source ran out: every title there is has been loaded, not merely as many as it was worth asking for. */
@@ -22,16 +23,25 @@ export class Pager {
   failed = $state(false);
   #loading = false;
   readonly #lifetime = new AbortController();
-  readonly #load: (page: number, signal?: AbortSignal) => Promise<Title[]>;
-  readonly #admitted: (title: Title) => boolean;
+  readonly #load: (page: number, signal?: AbortSignal) => Promise<T[]>;
+  readonly #admitted: (title: T) => boolean;
+  readonly #append: (existing: readonly T[], next: readonly T[]) => T[];
 
-  /** `admitted` is read on every call, so it may close over props that change. */
+  /**
+   * `admitted` is read on every call, so it may close over props that change. `append` adds a page to what is
+   * held; the default drops a TMDB title already there, which a list of anything else replaces with its own rule.
+   */
   constructor(
-    load: (page: number, signal?: AbortSignal) => Promise<Title[]>,
-    admitted: (title: Title) => boolean,
+    load: (page: number, signal?: AbortSignal) => Promise<T[]>,
+    admitted: (title: T) => boolean,
+    append: (existing: readonly T[], next: readonly T[]) => T[] = appendUniqueTitles as unknown as (
+      existing: readonly T[],
+      next: readonly T[],
+    ) => T[],
   ) {
     this.#load = load;
     this.#admitted = admitted;
+    this.#append = append;
   }
 
   async more() {
@@ -45,7 +55,7 @@ export class Pager {
           // A provider may ignore cancellation. Disposal still owns every observable mutation after the await.
           if (signal.aborted) break;
           this.page++;
-          this.titles = appendUniqueTitles(this.titles, next);
+          this.titles = this.#append(this.titles, next);
           if (next.length === 0) this.done = this.exhausted = true;
         } catch (error) {
           if (signal.aborted) break;
