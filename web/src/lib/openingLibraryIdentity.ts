@@ -125,3 +125,13 @@ export function opensLibrary(storage: Storage = localStorage): boolean {
     return false;
   }
 }
+
+/**
+ * Whether the address carries an invite (`#invite=`) or a phone link (`#code=`, with `phone=` for a guest's own): a
+ * browser with no library yet starts browsing for either (`appMain.ts`), so the library's chunk is wanted. Only a head
+ * start, like `opensLibrary`: the codes themselves are validated where they are read.
+ */
+export function linksIntoLibrary(hash: string = location.hash): boolean {
+  const params = new URLSearchParams(hash.slice(1));
+  return params.has('invite') || params.has('code');
+}

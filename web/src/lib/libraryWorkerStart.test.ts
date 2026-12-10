@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openingWorkers } from './libraryWorkerStart';
-import { openingLibraryIdentity } from './openingLibraryIdentity';
+import { linksIntoLibrary, openingLibraryIdentity } from './openingLibraryIdentity';
 
 const KEY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const OTHER_KEY = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=';
@@ -10,6 +10,21 @@ function storage(values: Record<string, string>): Storage {
     getItem: (key: string) => values[key] ?? null,
   } as Storage;
 }
+
+describe('linksIntoLibrary', () => {
+  it('is true for an invite link and a phone link, with or without a ticket', () => {
+    expect(linksIntoLibrary('#invite=ABCDEFGH')).toBe(true);
+    expect(linksIntoLibrary('#phone=ticket&code=ABCD-EFGH')).toBe(true);
+    expect(linksIntoLibrary('#code=ABCD-EFGH')).toBe(true);
+  });
+
+  it('is false for no fragment, the TV pairing QR and other fragments', () => {
+    expect(linksIntoLibrary('')).toBe(false);
+    expect(linksIntoLibrary('#')).toBe(false);
+    expect(linksIntoLibrary('#pair=abc')).toBe(false);
+    expect(linksIntoLibrary('#section')).toBe(false);
+  });
+});
 
 describe('openingWorkers', () => {
   it('starts none for a browser that shows only the pairing screen', () => {

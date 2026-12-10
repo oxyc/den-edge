@@ -79,6 +79,49 @@ test('a paired start asks for the library beside the app module, not after it ru
   expect(timeline[0]).toBe('library requested');
 });
 
+// The pairing screen (LinkTV), by file name in the dev server's modules and by chunk name in the build.
+const PAIRING = /\/(?:LinkTV|link-tv)[-.]/;
+
+/** Load `path` and say which came first: the first request for `chunk`, or the app module starting to run. */
+async function firstOfChunkAndApp(page, chunk, path) {
+  const timeline = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (chunk.test(pathname)) timeline.push('chunk requested');
+  });
+  page.on('console', (message) => {
+    if (message.text().includes('app module evaluated')) timeline.push('app module evaluated');
+  });
+  await page.goto(`${E2E_ORIGIN}${path}`);
+  await expect
+    .poll(() => timeline.includes('app module evaluated'), { timeout: 30_000 })
+    .toBe(true);
+  return timeline[0];
+}
+
+test('an unpaired start asks for the pairing screen beside the app module, not after it runs', async ({
+  page,
+}) => {
+  await routeGuestEdge(page, newEdge());
+  expect(await firstOfChunkAndApp(page, PAIRING, '/')).toBe('chunk requested');
+});
+
+test('a first visit by an invite link asks for the library beside the app module', async ({
+  page,
+}) => {
+  await routeGuestEdge(page, newEdge());
+  expect(await firstOfChunkAndApp(page, LIBRARY, `/#invite=0123abcd.${'A'.repeat(22)}`)).toBe(
+    'chunk requested',
+  );
+});
+
+test('a first visit by a phone link asks for the library beside the app module', async ({
+  page,
+}) => {
+  await routeGuestEdge(page, newEdge());
+  expect(await firstOfChunkAndApp(page, LIBRARY, '/#code=ABCD-EFGH-JKLM')).toBe('chunk requested');
+});
+
 test('an unpaired start loads the pairing screen without the paired library’s graph', async ({
   page,
 }) => {

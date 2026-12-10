@@ -1,7 +1,11 @@
 // Keep the entry tiny enough for a retained parser-time hero to paint before Svelte evaluates and mounts. The
 // application module is preloaded from index.html, so this changes CPU admission rather than adding a network chain.
 import './app.css';
-import { openingLibraryIdentity, opensLibrary } from './lib/openingLibraryIdentity';
+import {
+  linksIntoLibrary,
+  openingLibraryIdentity,
+  opensLibrary,
+} from './lib/openingLibraryIdentity';
 import { beginStartupRenderPhase, startupMark } from './lib/startupTiming';
 
 // A synced preference is authoritative once its profile opens. Until then, keep a warm non-English return visit
@@ -57,14 +61,18 @@ const start = () => {
     startupMark('app module requested');
     void import('./appMain').then(finished, finished);
   };
-  // A load that shows the library needs its chunk as well as the app module. Asking for both together keeps the
-  // library off the app module's critical path; `App.svelte` still decides what is shown and asks for the same import.
-  // Vite inserts that graph's preload links synchronously, but a module already preloaded by the HTML can evaluate
-  // before the browser starts their requests. One task gives networking admission without waiting for the graph.
-  if (opensLibrary()) {
-    void import('./RoutedLibrary.svelte').catch(() => undefined);
-    setTimeout(openApplication, 0);
-  } else openApplication();
+  // A load needs the chunk of the screen it shows as well as the app module: the library for a browser that has one or
+  // is arriving by an invite or phone link, the pairing screen for one that has not. Asking for both together keeps
+  // the screen off the app module's critical path; `App.svelte` still decides what is shown and asks for the same
+  // import. Vite inserts that graph's preload links synchronously, but a module already preloaded by the HTML can
+  // evaluate before the browser starts their requests. One task gives networking admission without waiting for the
+  // graph.
+  const screen =
+    opensLibrary() || linksIntoLibrary()
+      ? import('./RoutedLibrary.svelte')
+      : import('./LinkTV.svelte');
+  void screen.catch(() => undefined);
+  setTimeout(openApplication, 0);
 };
 const retainedHero = document.querySelector(
   '[data-den-early-billboard]:not([hidden]) [data-den-early-backdrop][data-path]',
