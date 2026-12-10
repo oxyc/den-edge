@@ -99,7 +99,12 @@ export function verifyTvCore() {
 export function verifyTizen3Core() {
   const source = coreManifest();
   const legacy = JSON.parse(readFileSync(resolve(tizen3Core, 'SOURCE.json')));
-  const expectedArtifacts = ['generated/den_core.js', 'index.d.ts', 'index.js'];
+  const expectedArtifacts = [
+    'THIRD-PARTY-LICENSES.md',
+    'generated/den_core.js',
+    'index.d.ts',
+    'index.js',
+  ];
   if (
     legacy.schema !== 1 ||
     legacy.sourceDigest !== source.sourceDigest ||
