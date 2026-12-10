@@ -484,6 +484,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Get the code on a device already in that library: in Den under Settings › Linked devices › Get a code, or on its Apple TV under Settings › Linked devices.':
     'Obtenga el código en un dispositivo que ya está en esa biblioteca: en Den en Configuración › Dispositivos vinculados › Obtener un código, o en su Apple TV en Configuración › Dispositivos vinculados.',
   Giallo: 'Giallo',
+  GitHub: 'GitHub',
   'Give your library to a phone, a laptop, or Den opened at another address, without going to the TV.':
     'Entregue su biblioteca a un teléfono, una computadora portátil o un Den abierto en otra dirección, sin tener que ir al televisor.',
   'Go to': 'Ir a',
@@ -824,6 +825,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Prejudice: 'Prejuicio',
   'Preview PIN:': 'PIN de vista previa:',
   'Prime Video viewing history': 'Historial de visualización de Prime Video',
+  Privacy: 'Privacidad',
   profile: 'perfil',
   Profile: 'Perfil',
   'Profile libraries need to rotate together. Key reset will be available after Den finishes that update.':
@@ -867,6 +869,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Reload Den': 'Recargar Den',
   Remake: 'Nueva versión',
   Remove: 'Quitar',
+  'Report a problem': 'Informar de un problema',
   'Remove add-on': 'Quitar complemento',
   'Remove add-on…': 'Quitar complemento…',
   'Remove from Continue Watching': 'Quitar de Continuar viendo',
