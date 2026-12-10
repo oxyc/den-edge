@@ -1146,6 +1146,9 @@ pub fn route_label(path: &str) -> &'static str {
         p if p.starts_with("/wake/controllers/") => "/wake/controllers/:id",
         "/wake/poll" => "/wake/poll",
         "/wake/targets" => "/wake/targets",
+        "/play/result" => "/play/result",
+        // The address in the path never becomes a label.
+        p if p.starts_with("/play/result/") => "/play/result/:address",
         p if p.starts_with("/assistant/request/") => "/assistant/request",
         // A grant id never becomes a label: every projection call counts as one route.
         p if p == "/assistant/projection" || p.starts_with("/assistant/projection/") => {
@@ -1273,7 +1276,8 @@ fn allowed_methods(route: &str) -> Option<&'static [Method]> {
         | "/playback/receipts/ack"
         | "/wake/controllers"
         | "/wake/poll" => Some(POST),
-        "/wake/targets" => Some(GET),
+        "/wake/targets" | "/play/result/:address" => Some(GET),
+        "/play/result" => Some(POST),
         "/wake/controllers/:id" => Some(DELETE),
         "/assistant/projection" => Some(&[Method::GET, Method::PUT, Method::DELETE]),
         "/assistant/tv" | "/assistant/request" => Some(GET),
@@ -1656,6 +1660,26 @@ pub mod tests {
             assert!(face.serves("/playback/startup"), "{face:?} must answer the startup beacon");
         }
         assert!(!Face::Invalid.serves("/playback/startup"));
+    }
+
+    #[test]
+    fn play_result_has_stable_labels_and_methods() {
+        assert_eq!(route_label("/play/result"), "/play/result");
+        assert_eq!(allowed_methods("/play/result"), Some(&[Method::POST][..]));
+        // An address never becomes a label.
+        let address = "0123456789abcdef0123456789abcdef";
+        assert_eq!(route_label(&format!("/play/result/{address}")), "/play/result/:address");
+        assert_eq!(allowed_methods("/play/result/:address"), Some(&[Method::GET][..]));
+    }
+
+    #[tokio::test]
+    async fn play_result_refuses_the_wrong_method_before_its_handler() {
+        let h = Harness::new();
+        assert_eq!(h.send("GET", "/play/result", None, &[]).await.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(
+            h.send("POST", "/play/result/0123456789abcdef0123456789abcdef", None, &[]).await.status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
     }
 
     #[test]
