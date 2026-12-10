@@ -2487,6 +2487,35 @@ mod tests {
         [(HEADER, header)]
     }
 
+    /// Kept content warnings are the app's to show its own users: a member and a guest with a live grant read them,
+    /// a stranger and a guest whose grant was ended do not.
+    #[tokio::test]
+    async fn kept_content_warnings_are_read_by_members_and_live_guests_only() {
+        let mut h = harness().await;
+        let cache = temp_dir();
+        Arc::get_mut(&mut h.state).unwrap().warnings_cache_dir = Some(cache.clone());
+        let kept = json!({ "id": 10752, "warnings": [] });
+        crate::tmdb::write(&cache.join("tt0050798.json"), &axum::body::Bytes::from(kept.to_string())).await;
+        let (gid, guest) = redeemed(&h, json!({})).await;
+        let read = |headers: Vec<(&'static str, String)>| {
+            let h = &h;
+            async move {
+                let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                h.send("GET", "/warnings/imdb/tt0050798", None, &headers).await.status()
+            }
+        };
+        assert_eq!(read(vec![]).await, StatusCode::NOT_FOUND, "a stranger");
+        assert_eq!(read(vec![(crate::library::MEMBER_HEADER, member())]).await, StatusCode::OK, "a member");
+        assert_eq!(read(vec![(HEADER, guest.clone())]).await, StatusCode::OK, "a live guest");
+        assert_eq!(
+            read(vec![(HEADER, format!("{gid}:not-the-secret"))]).await,
+            StatusCode::NOT_FOUND,
+            "a forged grant"
+        );
+        assert_eq!(host_call(&h, "DELETE", &format!("/{gid}"), None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(read(vec![(HEADER, guest)]).await, StatusCode::NOT_FOUND, "an ended grant");
+    }
+
     #[tokio::test]
     async fn an_existing_guest_keeps_the_same_hearth_url_while_replacing_or_removing_their_override() {
         let mut h = harness().await;

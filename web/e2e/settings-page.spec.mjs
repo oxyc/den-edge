@@ -328,6 +328,14 @@ for (const width of [320, 390, 820, 1280]) {
         'aria-expanded',
         'true',
       );
+      // The privacy statement and a place to report abuse, which the data's terms ask the app to publish.
+      await expect(
+        page.getByRole('heading', { name: 'Your library is encrypted before it arrives.' }),
+      ).toBeVisible();
+      await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute(
+        'href',
+        'https://github.com/oxyc/den-edge/issues',
+      );
       await expect(page.getByRole('button', { name: 'Collapse all in Settings' })).toBeVisible();
 
       await expectViewportWidth();

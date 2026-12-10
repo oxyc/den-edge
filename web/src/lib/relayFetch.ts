@@ -405,7 +405,9 @@ function membershipSensitive(url: URL): boolean {
 function grantOf(url: URL, init: RequestInit | undefined): string | null {
   const bound = boundGrantOf(url, init);
   if (bound) return bound;
-  if (OAUTH.test(url.pathname)) return credential ? null : (heldGrant() ?? null);
+  // Kept content warnings are served only to the app's own users, so a guest proves its grant for them.
+  if (OAUTH.test(url.pathname) || url.pathname.startsWith('/warnings/imdb/'))
+    return credential ? null : (heldGrant() ?? null);
   if (!remuxControl(url.pathname)) return null;
   return credential ? null : (heldGrant() ?? null);
 }

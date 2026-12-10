@@ -34,9 +34,33 @@
     ],
   ];
 
+  /** What this server keeps about a visitor, as its code and SECURITY.md's threat model describe it. */
+  const PRIVACY: readonly (readonly [string, string])[] = [
+    [
+      'Your library is encrypted before it arrives.',
+      'What you watch, rate and save, your backups and your messages are sealed on your own devices. This server stores them without being able to read them; it sees only their size and when they change.',
+    ],
+    [
+      'Pairing and sharing keep small records.',
+      'Pairing codes, recovery codes and guest invites are kept so devices can join a library and guests can use it. Your library key stays in your browser or device.',
+    ],
+    [
+      'Title data is kept per title, not per person.',
+      'Ratings (OMDb), content warnings (DoesTheDogDie.com) and title details (TMDB) are fetched by this server and kept by title, so no record says who looked something up. Content warnings are kept for at most 30 days.',
+    ],
+    [
+      'Logs are brief and short-lived.',
+      'Each request leaves one log line, held in memory and lost when the server restarts; a playback report names what was played. Error reports from the app carry no personal details and are only logged.',
+    ],
+    [
+      'No ads or analytics.',
+      'Den has no advertising or analytics trackers. Posters load from TMDB and some trailers from YouTube, whose servers see your address when they do.',
+    ],
+  ];
+
   /**
    * The sources Den calls itself. Ratings and content warnings are credited whatever the keys say, since den-edge
-   * serves the ones it keeps to every browser: OMDb's under the licence its data carries, doesthedogdie's in the
+   * serves the ones it keeps to the app's users: OMDb's under the licence its data carries, doesthedogdie's in the
    * wording its API terms require (§6), and SkipDB's skip segments under its ODbL 1.0 attribution.
    */
   const own: Credit[] = [
@@ -64,6 +88,27 @@
       <h3>{i18n.phrase(heading)}</h3>
       <p class="term">{i18n.phrase(body)}</p>
     {/each}
+  </SettingRow>
+  <SettingRow id="privacy" label="Privacy">
+    {#each PRIVACY as [heading, body] (heading)}
+      <h3>{i18n.phrase(heading)}</h3>
+      <p class="term">{i18n.phrase(body)}</p>
+    {/each}
+  </SettingRow>
+  <SettingRow id="report" label="Report a problem">
+    <p class="term">
+      {i18n.phrase('Report abuse, wrong data or anything else that is not right on')}
+      <a href="https://github.com/oxyc/den-edge/issues" target="_blank" rel="noreferrer noopener">
+        GitHub
+      </a>. {i18n.phrase('Report a security issue privately through')}
+      <a
+        href="https://github.com/oxyc/den-edge/security/advisories/new"
+        target="_blank"
+        rel="noreferrer noopener"
+      >
+        {i18n.phrase('a security advisory')}
+      </a>.
+    </p>
   </SettingRow>
 </SettingsSection>
 

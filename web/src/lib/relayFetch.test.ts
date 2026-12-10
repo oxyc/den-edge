@@ -441,6 +441,19 @@ test('a guest with no library of their own probes the relay under their grant', 
   expect(sent(spy)[GRANT]).toBeUndefined();
 });
 
+test('a guest proves its grant for kept content warnings, and a member its membership', async () => {
+  const spy = stub();
+  rememberGrant(GID, 'sekrit');
+  await relayFetch('/warnings/imdb/tt0050798');
+  expect(sent(spy)[GRANT]).toBe(`${GID}:sekrit`);
+  await relayFetch('/warnings/check');
+  expect(sent(spy)[GRANT]).toBeUndefined();
+  useLibraryCredential(KEYS);
+  await relayFetch('/warnings/imdb/tt0050798');
+  expect(sent(spy)[HEADER]).toBe('abc123:def456');
+  expect(sent(spy)[GRANT]).toBeUndefined();
+});
+
 test('a grant_expired answer is passed on, and only that one', async () => {
   const ended = vi.fn();
   onGrantEnded(ended);
