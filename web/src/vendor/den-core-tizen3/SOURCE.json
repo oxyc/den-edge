@@ -1,15 +1,30 @@
 {
   "schema": 1,
   "sourceManifest": "../den-core/SOURCE.json",
-  "sourceDigest": "33bfc800ede664eb1d4a2b16a737ca8725999c393012e350f0d59e40d52af065",
+  "sourceDigest": "c2761a70341bdc5f83f8258ffc03a1e7d391332286273f6996bca4ff975f00a9",
   "rust": "1.95.0",
   "binaryen": 133,
   "rustflags": "-Zunstable-options -Cpanic=immediate-abort -C target-feature=-reference-types,-multivalue",
   "excludes": [
     "assistant"
   ],
+  "cargoFeatures": {
+    "den_core": {
+      "target": "wasm32-unknown-unknown",
+      "selection": [
+        "-p",
+        "den-core-web-tizen3"
+      ],
+      "crates": {
+        "den-assistant": [],
+        "den-core-web-tizen3": [],
+        "den-sync": []
+      }
+    }
+  },
   "artifacts": {
-    "generated/den_core.js": "d3186a8ea0666b0532cba8be2ab391a778c9bb09e9d14c241166e2180012f3e5",
+    "THIRD-PARTY-LICENSES.md": "c815bb819e9e0d7a0e80578ce9ebe38c56f885cc57fec1caf9cf9745a45ae533",
+    "generated/den_core.js": "f9845f2c526e8fa34c5da68984cdc449d222d29cc22a4b32190eef2b4779a23d",
     "index.d.ts": "751d8b0b6bcb87ef3896968ce9c07998de92b6ad4e8a8050089a4716f7348db4",
     "index.js": "8624ce2d9e03a9bb4fe588ce91f35fd6c0fe7d2d3bb3a42da5bd7ce0133a0ad5"
   }

@@ -218,6 +218,26 @@ describe('pickSubtitleTrack (den-core subtitle_pick)', () => {
       }),
     ).toBe(sdh);
   });
+
+  /** Brothers S01E08: the file's own track is untagged, and OpenSubtitles offers an English one. */
+  it('reads an untagged own row as English, over an English download', () => {
+    const unknown = row('und', 'Unknown (in file)');
+    const download = row('en', 'English · OpenSubtitles', 'opensubtitles');
+    const want = { language: 'en', viewer: ['en'], audio: 'en', original: 'en' };
+    expect(
+      pickSubtitleTrack([unknown, download], {
+        ...want,
+        filename: 'Brothers.S01E08.2160p.Apple.TV+.WEB-DL.DDP.5.1.Atmos.DV.H.265-BlackTV.mkv',
+      }),
+    ).toBe(unknown);
+    // A release named for another language keeps it from being English.
+    expect(
+      pickSubtitleTrack([unknown, download], {
+        ...want,
+        filename: 'Dark.S01E01.GERMAN.1080p.WEB.x264.mkv',
+      }),
+    ).toBe(download);
+  });
 });
 
 describe('subtitle picker policy', () => {
