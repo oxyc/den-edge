@@ -21,7 +21,7 @@ use super::snapshot;
 use super::v3::{ExclusiveEdit, LibraryStore, LockChange, LockExpect, Protocol, StoreError};
 use super::{
     authority, full_generation, library_store_locked, moved, owned, retire_owned_marked, retired, v3_io,
-    valid_hex_id, Library, LibrarySlot, AUTHORITY_MOVED, AUTHORITY_V3, MOVED, NS,
+    valid_hex_id, LibrarySlot, AUTHORITY_MOVED, MOVED, NS,
 };
 use crate::handler::{error, internal, json_reply, method_not_allowed, read_json};
 use crate::AppState;
@@ -496,7 +496,7 @@ impl SlotSet {
         self.ids.iter().position(|candidate| candidate == id).expect("the set names this library")
     }
 
-    async fn lock(&self) -> Vec<tokio::sync::MutexGuard<'_, Option<Library>>> {
+    async fn lock(&self) -> Vec<tokio::sync::MutexGuard<'_, ()>> {
         let mut guards = Vec::with_capacity(self.slots.len());
         for slot in &self.slots {
             guards.push(slot.library.lock().await);
@@ -510,10 +510,9 @@ async fn target_store(
     id: &str,
     token_hash: [u8; 32],
     set: &SlotSet,
-    guards: &mut [tokio::sync::MutexGuard<'_, Option<Library>>],
 ) -> R<Arc<dyn LibraryStore>> {
     let index = set.index(id);
-    match library_store_locked(state, id, token_hash, &set.slots[index], &mut guards[index]).await {
+    match library_store_locked(state, id, token_hash, &set.slots[index]).await {
         Ok(Some(store)) => Ok(store),
         Ok(None) => match retired(state, id).await {
             Ok(true) => Err(Box::new(moved(state, id).await)),
@@ -668,8 +667,8 @@ pub(super) async fn handle(
 
 async fn source(state: &AppState, id: &str, token_hash: [u8; 32]) -> Response {
     let set = SlotSet::new(state, [id]);
-    let mut guards = set.lock().await;
-    let store = tri!(target_store(state, id, token_hash, &set, &mut guards).await);
+    let _guards = set.lock().await;
+    let store = tri!(target_store(state, id, token_hash, &set).await);
     let owned_id = id.to_owned();
     let (source, _) = tri!(blocking("exclusive source", move || observed(&owned_id, store.as_ref())).await);
     json_reply(StatusCode::OK, &json!({ "source": source, "newAttempt": state.profile_reset_enabled }))
@@ -704,8 +703,8 @@ async fn lookup(state: &AppState, id: &str, token_hash: [u8; 32], attempt: &str)
         return not_found();
     }
     let set = SlotSet::new(state, [id]);
-    let mut guards = set.lock().await;
-    let store = tri!(target_store(state, id, token_hash, &set, &mut guards).await);
+    let _guards = set.lock().await;
+    let store = tri!(target_store(state, id, token_hash, &set).await);
     let household = match read_record(&store).await {
         Ok(Some((record, _))) if record.role == Role::Profile => record.household,
         Ok(_) => None,
@@ -821,8 +820,8 @@ async fn post(state: &AppState, id: &str, token_hash: [u8; 32], request: Request
         return bad_request();
     }
     let set = SlotSet::new(state, std::iter::once(id).chain(household_id.as_deref()));
-    let mut guards = set.lock().await;
-    let store = tri!(target_store(state, id, token_hash, &set, &mut guards).await);
+    let _guards = set.lock().await;
+    let store = tri!(target_store(state, id, token_hash, &set).await);
     let target = tri!(peer_or_500(state, id).await);
     let current = tri!(read_record(&store).await);
 
@@ -1245,8 +1244,8 @@ async fn successor_commit(
 ) -> Response {
     let body: CommitBody = tri!(typed(request).await);
     let set = SlotSet::new(state, [id]);
-    let mut guards = set.lock().await;
-    let store = tri!(target_store(state, id, token_hash, &set, &mut guards).await);
+    let _guards = set.lock().await;
+    let store = tri!(target_store(state, id, token_hash, &set).await);
     let current = tri!(read_record(&store).await);
     let mut peers = vec![(tri!(peer_or_500(state, id).await), None)];
     if let Some((record, _)) = &current {
@@ -1308,8 +1307,8 @@ async fn lookup_reply(id: &str, store: &Arc<dyn LibraryStore>, attempt: &str) ->
 
 async fn abort(state: &AppState, id: &str, token_hash: [u8; 32], attempt: &str) -> Response {
     let set = SlotSet::new(state, [id]);
-    let mut guards = set.lock().await;
-    let store = tri!(target_store(state, id, token_hash, &set, &mut guards).await);
+    let _guards = set.lock().await;
+    let store = tri!(target_store(state, id, token_hash, &set).await);
     let peers = vec![(tri!(peer_or_500(state, id).await), None)];
     let target_id = id.to_owned();
     let (world, _) = tri!(blocking("exclusive world", move || build_world(&peers, &target_id, false)).await);
@@ -1395,13 +1394,12 @@ pub(super) async fn retire(
     // A live handle on the library's database would stop its removal once retired.
     drop(first);
     let set = SlotSet::new(state, std::iter::once(id).chain(household_id.as_deref()));
-    let mut guards = set.lock().await;
+    let _guards = set.lock().await;
     let index = set.index(id);
-    let (selected_v3, _) = match owned(state, &set.slots[index], &guards[index], id, token_hash).await {
-        Ok(owner) => owner,
-        Err(response) => return *response,
-    };
-    let store = tri!(target_store(state, id, token_hash, &set, &mut guards).await);
+    if let Err(response) = owned(state, &set.slots[index], id, token_hash).await {
+        return *response;
+    }
+    let store = tri!(target_store(state, id, token_hash, &set).await);
     let Some((record, _)) = tri!(read_record(&store).await) else {
         // A lock of another operation is held by someone else; no lock at all is not held.
         let lock_store = Arc::clone(&store);
@@ -1506,9 +1504,7 @@ pub(super) async fn retire(
     };
     let marker = serde_json::to_vec(&tombstone).expect("a marker always serialises");
     drop(store);
-    let response =
-        retire_owned_marked(state, id, &set.slots[index], &mut guards[index], selected_v3, &marker, recovery)
-            .await;
+    let response = retire_owned_marked(state, id, &set.slots[index], &marker, recovery).await;
     if response.status() == StatusCode::OK && record.role == Role::Household {
         state.metrics.profile_reset_outcome(id, "retired");
     }
@@ -1710,13 +1706,11 @@ async fn delete_successor(state: &AppState, id: &str) -> io::Result<()> {
     drop(found);
     let recovery = state.recovery_lock.lock().await;
     let slot = state.libraries.slot(id, state.now());
-    let mut library = slot.library.lock().await;
-    let selected = authority(state, &slot, id).await?;
-    if selected == AUTHORITY_MOVED {
+    let _library = slot.library.lock().await;
+    if authority(state, &slot, id).await? == AUTHORITY_MOVED {
         return Ok(());
     }
-    let response =
-        retire_owned_marked(state, id, &slot, &mut library, selected == AUTHORITY_V3, b"", recovery).await;
+    let response = retire_owned_marked(state, id, &slot, b"", recovery).await;
     if response.status() == StatusCode::OK {
         Ok(())
     } else {

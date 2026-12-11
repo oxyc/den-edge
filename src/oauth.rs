@@ -3081,17 +3081,15 @@ pub(crate) mod tests {
         assert!(index.clients.iter().any(|c| c.id == kept_client), "still connected: kept");
     }
 
-    /// Every /mcp call checks the member behind it; for a library not loaded, that is its log's header alone, not a
-    /// replay of the whole log into memory.
+    /// Every /mcp call checks the member behind it, against the library's stored credentials alone.
     #[tokio::test]
-    async fn checking_a_member_does_not_load_their_library() {
+    async fn checking_a_member_reads_the_stored_credentials() {
         let h = harness().await;
         h.state.libraries.clear().await;
         let hash: [u8; 32] = Sha256::digest(TOKEN.as_bytes()).into();
         assert!(crate::library::holds_member_hash(&h.state, LIB, &hash).await.unwrap());
         assert!(!crate::library::holds_member_hash(&h.state, LIB, &[0u8; 32]).await.unwrap());
-        assert!(!h.state.libraries.contains_cached(LIB).await, "the library was not loaded to answer");
-        // Loaded, it is answered from memory the same way.
+        // With the slot registered again, it is answered the same way.
         let claim = member();
         connect(&h, &[("x-den-library-member", &claim)]).await;
         assert!(crate::library::holds_member_hash(&h.state, LIB, &hash).await.unwrap());

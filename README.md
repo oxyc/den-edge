@@ -179,9 +179,8 @@ A library is one independently writable transactional database under `lib/`. Its
 canonical encrypted row fragments, credentials, and head commit atomically; replacing watched/progress state removes
 the superseded row in the same transaction, so startup needs no replay. The file reuses freed pages but never shrinks
 on its own, so a write compacts it when more than half is free (at most hourly per library, never under a staged
-rewrite). A library may hold 32 MiB of keys and values. Old append logs migrate lazily on the first request with a
-crash-safe format marker, and are removed 30 days after it. `/lib` requests carry
-`x-den-library-token`; the first write sets it. Values remain ciphertext only the clients can open and merge.
+rewrite). A library may hold 32 MiB of keys and values. A crash-safe format marker is published after its database.
+`/lib` requests carry `x-den-library-token`; the first write sets it. Values remain ciphertext only the clients can open and merge.
 
 Guest grants live under `grants/` (mode 0700): one file per grant and an index, holding only SHA-256 hashes of the
 invite code and each device's secret, plus the escrow — the host's config segment per shared addon, which is a
@@ -209,14 +208,11 @@ The whole store holds at most `STORE_CAP_BYTES`: a write that would pass it is r
 can reach den-edge can't fill the host's disk. The inbox, where anyone may start a queue, holds at most a quarter
 of it, so a filled inbox leaves the rest for libraries, grants and connections. An address may start 5 libraries a
 minute (`429` with `Retry-After` past that). A library holds at most 50,000 rows and a 32 MiB charge
-(`413 library_full`). The charge includes twice the key/value byte lengths plus row/map overhead; an episode row
-is about 1 KiB of it, a tracker event about 3.6 KiB. A v3 library lives in its own file, so its charge bounds what
-it holds, not memory. A legacy (v2) log is replayed into memory, and may charge at most 8 MiB. The
-combined legacy-library cache is capped at 16 MiB and 128 libraries; older copies leave memory and reload from
-their durable logs. V3 admits 16 concurrently leased per-library databases and retains only two idle handles;
-ordinary startup opens none. Log replay is streamed and bounded by the legacy limit. Oversized legacy logs are
-preserved on disk and refused, rather than loaded into the 64 MiB container; their owner can still delete
-them. Changes pages are bounded by bytes as well as the requested row count, so follow `more` until done.
+(`413 library_full`). The charge is the key and value byte lengths of its live rows; an episode row
+is about 1 KiB of it, a tracker event about 3.6 KiB. A library lives in its own file, so its charge bounds what
+it holds, not memory. The server admits 16 concurrently leased per-library databases and retains only two idle
+handles; ordinary startup opens none. Changes pages are bounded by bytes as well as the requested row count, so
+follow `more` until done.
 
 On Linux, repeatedly served exact files from 64–512 KiB may be copied off the async workers into read-only
 anonymous mappings. This avoids per-hit read/copy work without exposing a file-backed mapping to `SIGBUS` if an

@@ -1,7 +1,8 @@
 # Library v3 storage and wire invariants
 
-Status: implemented in the HTTP path with lazy v2 migration. The issue #140 Linux 64 MiB mixed-workload gate passed;
-this status does not claim deployment.
+Status: implemented in the HTTP path. The issue #140 Linux 64 MiB mixed-workload gate passed; this status does not
+claim deployment. The v2 append-log format and its lazy conversion to this store have been removed; a `.log` file left
+in the library directory is never read.
 
 ## Authority and transaction
 
@@ -27,9 +28,9 @@ if its data model is otherwise correct.
 ## Bytes and response ownership
 
 The backend reports, rather than estimates away, fixed database/cache/mapping cost per open library,
-response ownership, temporary migration memory, and copy-on-write slack. Existing limits remain
-hard: 8 MiB per library, 16 MiB aggregate library cache, 32 KiB value (256 KiB at wire minimum 4, below), 50,000 live
-rows, 512 KiB page, and the 64 MiB container target. Reservations precede allocation and roll back on cancellation.
+response ownership, and copy-on-write slack. Limits are hard: 32 MiB of stored keys and values per library, 16 MiB of
+`/changes` responses in flight, 32 KiB value (256 KiB at wire minimum 4, below), 50,000 live rows, 512 KiB page, and
+the 64 MiB container target. Reservations precede allocation and roll back on cancellation.
 
 V3 admits at most 16 simultaneously leased databases. Each is charged 688 KiB: 112 KiB for the measured handle,
 cache, and mapping residency, plus 576 KiB for one worst-case prepared identity page including allocation slack. It
@@ -93,23 +94,18 @@ no row. What a library at minimum 4 changes:
 - Unchanged: 200 writes and a 2 MiB body per batch, the 32 MiB stored-bytes charge (staging charged the same), 50,000
   rows, and v3's `426`, generation and highest-minimum rules, which take minimum 4 with no new mechanism.
 
-## Format selection and compatibility
+## Format selection
 
-V2 and v3 have different filenames and are never reinterpreted in place. A durable per-library format marker selects
-exactly one authority. Absence of the marker means v2. Marker version `3` means only the v3 database may answer or
-accept writes. An unknown marker fails closed; it must not be guessed as v2 or partially decoded.
-
-This is storage negotiation, not a wire protocol fork: v2 and v3 must return the same `entries`, `head`, `more`,
-`generation`, applied rows, and conflict rows. Mixed-format libraries may run in one process because selection and
-locking are per library. Rollback may retain a v2 file only as an explicitly stale artifact; after v3 activation it
-must never receive writes or be selected as current. It is kept for 30 days after the marker's mtime (the switch: the
-marker is written once and never rewritten), then removed after a write under the library's lock; never while the
-marker is absent.
+A durable per-library format marker, published after the database, selects the authority. Marker version `3` means
+the database answers and accepts writes. An unknown marker fails closed; it is never guessed or partially decoded. With
+no marker, a database that a dropped first write left behind is published as it is, and with no database either the
+library is one nobody has written (`404`). Nothing else in the library directory selects or supplies a library: a
+`.log` file there is ignored.
 
 ## Charge and compaction
 
-A v3 library's charge is its stored bytes: `k + v` per live row, against `Limits::stored_bytes` (32 MiB). The v2
-in-memory formula `2(k + v) + fragment + 192` (plus a 512-byte base) overstated a v3 library about threefold; a store
+A library's charge is its stored bytes: `k + v` per live row, against `Limits::stored_bytes` (32 MiB). An older
+in-memory formula, `2(k + v) + fragment + 192` plus a 512-byte base, overstated a library about threefold; a store
 written under it carries no `charge` metadata and is recounted once, in the transaction that opens it. The rewrite
 staging allowance uses the same charge. Clients deciding whether to switch still apply the old formula (den-spec
 library-v3 §9), which is only stricter.
@@ -121,27 +117,11 @@ transaction runs under a read guard). One compaction runs at a time in the proce
 ~260 KB for a 13.7 MB file, ~1.04 MB for a 67 MB one) is reserved as 1.5 MiB in the open-database budget first; with no
 room it waits for a later hour.
 
-## Lazy migration and crash boundaries
-
-Migration runs under only that library's write lock and existing replay/memory admission:
-
-1. Remove an abandoned sibling temporary v3 file while v2 remains authoritative.
-2. Replay v2 using its current torn-tail/glued-write repair rules and validate every existing bound.
-3. Build a fresh sibling temporary v3 database from only the latest rows in sequence order.
-4. Commit and fsync its metadata, indexes, and pages; close it; fsync the completed file.
-5. Atomically publish the v3 filename and fsync the parent directory.
-6. Atomically publish the version marker and fsync the parent directory.
-
-Before step 6, v2 alone is authoritative and any v3 file is ignored. After step 6, v3 alone is authoritative. A crash
-at any boundary therefore selects a complete old or complete new store, never two heads. Cleanup, retirement,
-generation reset, backup, and restore must use the selected format and tolerate every prefix of these steps.
-
 ## Promotion evidence
 
 Implemented: executable equivalence model, per-library redb selection, shared hard disk quota, exact live-row charge,
-lease-bound open admission and idle-handle recovery, lazy v2 migration, mixed-format selection, retirement,
-membership credentials, bounded identity frames, response-lifetime admission, transaction abort tests, and
-migration-prefix recovery tests.
+lease-bound open admission and idle-handle recovery, retirement, membership credentials, bounded identity frames,
+response-lifetime admission, and transaction abort tests.
 
 The final combined target-amd64 gate ran in a container with `memory.max=64 MiB` and swap disabled. Its 60-second
 mixed phase completed 236,495 requests with zero unexpected statuses or client errors, including 14,955 durable

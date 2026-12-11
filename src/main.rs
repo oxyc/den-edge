@@ -151,8 +151,8 @@ pub struct AppState {
     pub play_results: std::sync::Mutex<play_result::Results>,
     /// `GET /play/result/{address}?wait=` requests waiting for a TV's next result.
     pub play_result_holds: hold::Holds,
-    /// Transactional current-row authority. Databases are opened lazily; constructing the manager replays and
-    /// migrates none, so startup work is independent of library history length.
+    /// Transactional current-row authority. Databases are opened lazily; constructing the manager opens none, so
+    /// startup work is independent of library history length.
     pub(crate) library_v3: Arc<library::v3::StoreManager>,
     /// CPU-heavy library gzip jobs. A busy pool falls back to identity so compression cannot occupy every Tokio
     /// worker or queue without bound; Cloudflare can compress public delivery at its edge.
@@ -483,7 +483,7 @@ impl AppState {
             play_result_holds: hold::Holds::new(play_result::MAX_HELD, play_result::MAX_HELD_PER_ADDRESS),
             library_v3,
             library_compression_slots: Arc::new(tokio::sync::Semaphore::new(library::COMPRESSION_JOBS)),
-            library_response_bytes: Arc::new(tokio::sync::Semaphore::new(library_limits.cache_bytes)),
+            library_response_bytes: Arc::new(tokio::sync::Semaphore::new(library_limits.response_bytes)),
             library_limits,
             claims: Mutex::new(link::Throttles::default()),
             recovery_claims: Mutex::new(recovery::Limiter::default()),

@@ -1573,30 +1573,11 @@ impl ProtocolIndex {
         if let Some(index) = open.get(&path).and_then(Weak::upgrade) {
             return Ok(index);
         }
-        let legacy_path = path.with_extension("json");
-        let legacy: HashMap<String, IndexedProtocol> = if path.exists() {
-            HashMap::new()
-        } else {
-            match std::fs::read(&legacy_path) {
-                Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
-                    StoreError::Invalid(format!("invalid library protocol index: {error}"))
-                })?,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
-                Err(error) => return Err(StoreError::io(error)),
-            }
-        };
         let mut builder = Database::builder();
         builder.set_cache_size(DATABASE_CACHE_BYTES);
         let database = builder.create(&path).map_err(StoreError::redb)?;
         let transaction = database.begin_write().map_err(StoreError::redb)?;
-        {
-            let mut protocols = transaction.open_table(PROTOCOLS).map_err(StoreError::redb)?;
-            for (id, protocol) in legacy {
-                let bytes =
-                    serde_json::to_vec(&protocol).map_err(|error| StoreError::Failed(error.to_string()))?;
-                protocols.insert(id.as_str(), bytes.as_slice()).map_err(StoreError::redb)?;
-            }
-        }
+        transaction.open_table(PROTOCOLS).map_err(StoreError::redb)?;
         transaction.commit().map_err(StoreError::redb)?;
         let index = Arc::new(Self { database });
         open.insert(path, Arc::downgrade(&index));
@@ -1889,43 +1870,40 @@ impl StoreManager {
         })
     }
 
-    /// Build a complete v3 authority beside the v2 log, then publish only the database filename. The caller must
-    /// durably publish the format marker afterwards; until that marker exists this file is deliberately ignored.
-    pub(super) fn import_v2(&self, id: &str, library: &super::Library) -> Result<(), StoreError> {
-        let final_path = self.path(id);
-        let temporary = final_path.with_extension("redb.tmp");
-        // An unpublished database left beside the log may already be open here (a read opens it by its file alone).
-        // `remove` closes that handle, or refuses while it is in use, so no write lands in a database replaced below.
+    /// A database of `rows` rows of `value_len` bytes, committed in one transaction without going through a write,
+    /// which test builds would refuse past `MAX_ROWS`. Returns its head. The caller publishes the format marker.
+    #[cfg(test)]
+    pub(crate) fn seed(
+        &self,
+        id: &str,
+        token_hash: [u8; 32],
+        rows: u64,
+        value_len: usize,
+    ) -> Result<u64, StoreError> {
         self.remove(id)?;
+        let store =
+            RedbLibrary::open(&self.path(id), Arc::clone(&self.quota), self.file_cap, token_hash, None)?;
+        let database = store.database();
+        let transaction = database.begin_write().map_err(StoreError::redb)?;
+        let value = "s".repeat(value_len);
         {
-            let store = RedbLibrary::open(
-                &temporary,
-                Arc::clone(&self.quota),
-                self.file_cap,
-                library.token_hash,
-                library.member_hash,
-            )?;
-            let database = store.database();
-            let transaction = database.begin_write().map_err(StoreError::redb)?;
-            {
-                let mut keys = transaction.open_table(KEYS).map_err(StoreError::redb)?;
-                let mut sequence = transaction.open_table(SEQUENCE).map_err(StoreError::redb)?;
-                let mut live_bytes = 0u64;
-                for (key, row) in &library.rows {
-                    let charge = stored_charge(key, &row.v);
-                    keys.insert(key.as_str(), packed(row.seq, charge)?).map_err(StoreError::redb)?;
-                    sequence.insert(row.seq, row.fragment.as_ref()).map_err(StoreError::redb)?;
-                    live_bytes += charge;
-                }
-                let mut metadata = transaction.open_table(META_U64).map_err(StoreError::redb)?;
-                metadata.insert("head", library.head).map_err(StoreError::redb)?;
-                metadata.insert("live-bytes", live_bytes).map_err(StoreError::redb)?;
+            let mut keys = transaction.open_table(KEYS).map_err(StoreError::redb)?;
+            let mut sequence = transaction.open_table(SEQUENCE).map_err(StoreError::redb)?;
+            let mut live_bytes = 0u64;
+            for number in 0..rows {
+                let key = format!("{number:016x}");
+                let head = number + 1;
+                let charge = stored_charge(&key, &value);
+                keys.insert(key.as_str(), packed(head, charge)?).map_err(StoreError::redb)?;
+                sequence.insert(head, row_fragment(head, &key, &value).as_ref()).map_err(StoreError::redb)?;
+                live_bytes += charge;
             }
-            transaction.commit().map_err(StoreError::redb)?;
+            let mut metadata = transaction.open_table(META_U64).map_err(StoreError::redb)?;
+            metadata.insert("head", rows).map_err(StoreError::redb)?;
+            metadata.insert("live-bytes", live_bytes).map_err(StoreError::redb)?;
         }
-        std::fs::File::open(&temporary).and_then(|file| file.sync_all()).map_err(StoreError::io)?;
-        std::fs::rename(&temporary, &final_path).map_err(StoreError::io)?;
-        std::fs::File::open(&self.root).and_then(|dir| dir.sync_all()).map_err(StoreError::io)
+        transaction.commit().map_err(StoreError::redb)?;
+        Ok(rows)
     }
 
     /// Remove unpublished or retired database bytes and any inactive cache entry, refunding the shared disk cap.
@@ -1945,8 +1923,7 @@ impl StoreManager {
             }
             registry.slots.remove(id);
         }
-        self.remove_path(&self.path(id))?;
-        self.remove_path(&self.path(id).with_extension("redb.tmp"))
+        self.remove_path(&self.path(id))
     }
 
     /// Read and then cache credentials without knowing the owner token in advance. This is used by membership
@@ -2051,7 +2028,6 @@ impl StoreManager {
             return Ok(self.lease(id, Arc::clone(store)));
         }
         let path = self.path(id);
-        self.remove_path(&path.with_extension("redb.tmp"))?;
         if let Err(error) = self.reserve_open(id) {
             if inserted {
                 let mut registry = self.registry.lock().unwrap();
@@ -2101,7 +2077,7 @@ impl StoreManager {
     }
 
     /// Open authority that was already published. A format marker without its database is corruption, never an
-    /// instruction to manufacture a new empty head and hide a stale v2 log.
+    /// instruction to manufacture a new empty head.
     pub(super) fn existing_library(
         &self,
         id: &str,
@@ -2182,26 +2158,16 @@ mod tests {
     }
 
     #[test]
-    fn protocol_index_imports_the_legacy_json_only_once() {
+    fn protocol_index_survives_a_reopen_and_is_shared_while_open() {
         let dir = temp_dir();
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("library-v3-index.redb");
-        let legacy_path = dir.join("library-v3-index.json");
-        let original =
-            IndexedProtocol { generation: "before".into(), head: 7, wire_min: 3, migration_generation: 2 };
-        std::fs::write(
-            &legacy_path,
-            serde_json::to_vec(&HashMap::from([("library".to_owned(), original)])).unwrap(),
-        )
-        .unwrap();
 
         let index = ProtocolIndex::open(path.clone()).unwrap();
         let concurrent = ProtocolIndex::open(path.clone()).unwrap();
         assert!(Arc::ptr_eq(&index, &concurrent));
         drop(concurrent);
-        let imported = index.get("library").unwrap().unwrap();
-        assert_eq!(imported.generation, "before");
-        assert_eq!((imported.head, imported.wire_min, imported.migration_generation), (7, 3, 2));
+        assert!(index.get("library").unwrap().is_none());
         index
             .record(
                 "library",
@@ -2210,7 +2176,6 @@ mod tests {
             .unwrap();
         drop(index);
 
-        // The old file can remain beside the transactional index during rollout; it is never re-imported.
         let reopened = ProtocolIndex::open(path).unwrap();
         let current = reopened.get("library").unwrap().unwrap();
         assert_eq!(current.generation, "after");
@@ -2742,10 +2707,10 @@ mod tests {
                 // That layout: bare sequences in the key index, charges in their own table.
                 let mut keys = transaction.open_table(KEYS).unwrap();
                 let mut charges = transaction.open_table(CHARGES).unwrap();
-                let mut live = super::super::LIBRARY_OVERHEAD as u64;
+                let mut live = 512u64;
                 for (sequence, key, value) in [(1, K1, "x".repeat(1000)), (2, K2, "y".repeat(500))] {
                     let fragment = row_fragment(sequence, key, &value);
-                    let charge = super::super::row_bytes(key, &value, fragment.len()) as u64;
+                    let charge = (2 * (key.len() + value.len()) + fragment.len() + 192) as u64;
                     keys.insert(key, sequence).unwrap();
                     charges.insert(key, charge).unwrap();
                     live += charge;
@@ -2777,26 +2742,10 @@ mod tests {
         ));
     }
 
-    /// A store imported with 2,000 rows of 4 KB: ~8 MB of live data, and its head.
+    /// A store seeded with 2,000 rows of 4 KB: ~8 MB of live data, and its head.
     fn grown(manager: &StoreManager, id: &str) -> (Arc<dyn LibraryStore>, u64) {
-        let mut library = super::super::Library {
-            token_hash: TOKEN,
-            member_hash: None,
-            head: 0,
-            rows: HashMap::new(),
-            sequence: std::collections::BTreeMap::new(),
-            lines: 0,
-            bytes: 0,
-        };
-        for number in 0..2000u64 {
-            let key = format!("{number:016x}");
-            let value: Arc<str> = Arc::from("s".repeat(4000));
-            library.head += 1;
-            let fragment = row_fragment(library.head, &key, &value);
-            library.rows.insert(key, super::super::Row { seq: library.head, v: value, fragment });
-        }
-        manager.import_v2(id, &library).unwrap();
-        (manager.library(id, TOKEN).unwrap(), library.head)
+        let head = manager.seed(id, TOKEN, 2000, 4000).unwrap();
+        (manager.library(id, TOKEN).unwrap(), head)
     }
 
     /// Rewrite a grown store down to four small rows, leaving most of its file free pages.

@@ -20,16 +20,16 @@
 //! every later request must match it. A library nobody has written is a 404, which carries `generation` too.
 //! With `NEW_LIBRARIES=members`, that first write must also carry `x-den-library-member: <id>:<token>` of another
 //! library here (`NewLibraries`).
-//! `PUT /lib/{id}/member` registers the separately-derived member proof. Older logs accept the write token as a
-//! member proof only until that registration, so clients can migrate one library at a time.
+//! `PUT /lib/{id}/member` registers the separately-derived member proof. Until that registration the write token
+//! is accepted as a member proof, so clients can migrate one library at a time.
 //!
 //! `generation` is the store's (`Store::generation`): a different one tells a client that remembers how far it
 //! read that this store was restored or started over, so it reads from 0 and writes back what it holds.
 //!
-//! On disk, v3 is one transactional redb database per library. Its key index, sequence index, canonical row
-//! fragments, credentials and head change atomically, and superseded rows disappear in that same commit. A v2
-//! append log is migrated lazily under only its library lock; a durable marker selects exactly one authority, so
-//! startup neither replays nor migrates libraries and every crash prefix selects a complete v2 or complete v3 state.
+//! On disk, a library is one transactional redb database (format 3). Its key index, sequence index, canonical row
+//! fragments, credentials and head change atomically, and superseded rows disappear in that same commit. A durable
+//! format marker is published after the database, so startup neither opens nor migrates libraries. A library id
+//! with no database and no retirement marker is one nobody has written.
 
 use crate::handler::{
     constant_time_eq, error, internal, json_reply, method_not_allowed, query_param, raw_json, read_json,
@@ -42,14 +42,13 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 #[cfg(test)]
 mod recovery_client_server;
@@ -64,11 +63,11 @@ mod v3_model;
 mod visitor_tests;
 
 const NS: &str = "lib";
-const EXT: &str = "log";
 const FORMAT_EXT: &str = "format";
 const FORMAT_V3: &[u8] = b"3\n";
 const AUTHORITY_UNKNOWN: u64 = 0;
-const AUTHORITY_V2: u64 = 1;
+/// No database and no retirement marker: nobody has written this library.
+const AUTHORITY_ABSENT: u64 = 1;
 const AUTHORITY_V3: u64 = 2;
 const AUTHORITY_MOVED: u64 = 3;
 /// A deleted library's marker: its id is retired.
@@ -86,16 +85,11 @@ const SUCCESSOR_HEADER: &str = "x-den-successor";
 const REWRITE_NS: &str = "lib-rewrite";
 const REWRITE_EXT: &str = "json";
 const REWRITE_IDLE_MS: u64 = 5 * 60 * 1000;
-/// How long a library's v2 log is kept after it switched to v3, as a copy to roll back to, before it is removed.
-const V2_LOG_GRACE_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 /// `<id>:<token>` of a library the caller already holds, when it starts another (`NewLibraries::Members`).
 pub(crate) const MEMBER_HEADER: &str = "x-den-library-member";
 /// Libraries an address may start a minute. A household starts one per TV and another when it moves to a new key;
 /// every one is new storage, which anyone may ask for while `NEW_LIBRARIES=open`.
 const NEW_PER_WINDOW: u32 = 5;
-/// A cold legacy replay reserves its full per-library budget. If other active replays temporarily hold the
-/// aggregate cache budget, a client can try again after one second; the cache itself remains strictly bounded.
-const REPLAY_BUSY_RETRY_MS: u64 = 1_000;
 /// Batches one library may send in a burst. Clients send a bulk write as sequential 200-row batches with no pause
 /// (`chunks` in web/src/lib/log.ts): a split copies ~6k rows in ~30, a first upload or restore of a library at its
 /// 50,000-row ceiling in 250. The burst holds that whole ceiling, so no legitimate bulk write is ever refused.
@@ -105,8 +99,7 @@ pub const WRITE_BURST: u32 = 250;
 pub const WRITE_PER_MINUTE: u32 = 120;
 /// Writes per batch: a client pushes a few at a time, and a first upload of a few thousand in batches.
 const MAX_WRITES: usize = 200;
-/// A sealed record is under a kilobyte; this is room for any, not a target. The cap below wire minimum 4, and so
-/// of every v2 log line.
+/// A sealed record is under a kilobyte; this is room for any, not a target. The cap below wire minimum 4.
 const MAX_VALUE: usize = 32 * 1024;
 /// The cap from wire minimum 4 (den-spec `wire/library-v4.md` §13), where a row is a whole title's or season's
 /// document. Staged rewrite rows may reach it at any minimum; the commit applies the minimum it leaves behind.
@@ -133,12 +126,8 @@ enum Read {
 /// Rows a library may hold: a long-time viewer's titles and episodes fit many times over; a stranger using the
 /// relay as free storage hits it (issue #8, #5).
 const MAX_ROWS: usize = if cfg!(test) { 8 } else { 50_000 };
-/// A library nobody has touched for this long leaves memory; its log reloads it on the next request.
+/// A library's slot nobody has touched for this long leaves the registry; the next request selects its authority again.
 const IDLE_MS: u64 = 60 * 60 * 1000;
-const LIBRARY_OVERHEAD: usize = 512;
-const ROW_OVERHEAD: usize = 192;
-// A JSON string may expand each byte to a six-byte escape on disk.
-const MAX_LOG_LINE: usize = 6 * (MAX_VALUE + 128) + 128;
 const MAX_CACHED_LIBRARIES: usize = 128;
 const PAGE_BYTES: usize = 512 * 1024;
 /// Before a selected read touches row payloads, reserve enough for every requested row at the wire-4 cap, the
@@ -159,22 +148,19 @@ pub const MAX_HELD: usize = 16;
 pub(crate) const COMPRESSION_JOBS: usize = 4;
 
 /// Sized for the shipped 64 MiB container, leaving room for requests, serialization and compaction.
-/// The charge includes twice the string lengths plus map/row overhead, rather than claiming to
-/// measure allocator RSS exactly. The disk quota is a separate limit.
 #[derive(Clone, Copy)]
 pub struct Limits {
-    /// What a legacy (v2) log may charge as it is replayed into memory, and what `load` reserves for one.
-    pub library_bytes: usize,
-    pub cache_bytes: usize,
-    /// The same charge for a v3 library, which lives in its redb file rather than in memory: a bound on what one
-    /// library may hold, well inside the per-library file cap, not a memory reservation. 8 MiB here, as for v2, was
-    /// about 1,800 watched episodes: an episode row and its tracker event charge about 1 KiB and 3.6 KiB.
+    /// Bytes of `/changes` responses that may be in flight at once.
+    pub response_bytes: usize,
+    /// What one library may hold, charged as the keys and values it stores: a bound well inside the per-library
+    /// file cap, not a memory reservation (a library lives in its redb file). An episode row and its tracker
+    /// event charge about 1 KiB and 3.6 KiB.
     pub stored_bytes: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { library_bytes: 8 * 1024 * 1024, cache_bytes: 16 * 1024 * 1024, stored_bytes: 32 * 1024 * 1024 }
+        Self { response_bytes: 16 * 1024 * 1024, stored_bytes: 32 * 1024 * 1024 }
     }
 }
 
@@ -201,41 +187,12 @@ fn escaped_len(value: &str) -> usize {
         .sum()
 }
 
-fn row_bytes(k: &str, v: &str, fragment_bytes: usize) -> usize {
-    2 * (k.len() + v.len()) + fragment_bytes + ROW_OVERHEAD
-}
-
 fn full() -> io::Error {
-    io::Error::new(io::ErrorKind::FileTooLarge, "library exceeds its memory budget")
-}
-
-#[derive(Debug)]
-struct ReplayBusy;
-
-impl std::fmt::Display for ReplayBusy {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("library replay cache is temporarily busy")
-    }
-}
-
-impl std::error::Error for ReplayBusy {}
-
-fn replay_busy() -> io::Error {
-    io::Error::new(io::ErrorKind::WouldBlock, ReplayBusy)
-}
-
-fn is_replay_busy(error: &io::Error) -> bool {
-    error.get_ref().is_some_and(|source| source.downcast_ref::<ReplayBusy>().is_some())
+    io::Error::new(io::ErrorKind::FileTooLarge, "library is full")
 }
 
 fn read_error(e: io::Error) -> Response {
-    if is_replay_busy(&e) {
-        crate::handler::retry_after(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &error("library_busy"),
-            REPLAY_BUSY_RETRY_MS,
-        )
-    } else if e.kind() == io::ErrorKind::FileTooLarge {
+    if e.kind() == io::ErrorKind::FileTooLarge {
         json_reply(StatusCode::PAYLOAD_TOO_LARGE, &error("library_full"))
     } else {
         internal("library read", e)
@@ -299,22 +256,8 @@ pub struct VisitorDay {
     said: bool,
 }
 
-struct Library {
-    token_hash: [u8; 32],
-    member_hash: Option<[u8; 32]>,
-    head: u64,
-    rows: HashMap<String, Row>,
-    /// Each live row's current sequence to its key. Changes can start at `since` without scanning and sorting
-    /// every row in the library; superseded sequences are removed when their key is replaced.
-    sequence: BTreeMap<u64, String>,
-    /// Write lines in the log file, superseded ones included.
-    lines: usize,
-    bytes: usize,
-}
-
-/// A short-held registry points at independently locked libraries. Disk replay, append, compaction, snapshot
-/// selection, and deletion for one household therefore never hold the registry or another household's lock.
-/// The registry still owns aggregate cache accounting so the process keeps its hard memory bound.
+/// A short-held registry points at independently locked libraries. Append, compaction, snapshot selection, and
+/// deletion for one household therefore never hold the registry or another household's lock.
 #[derive(Default)]
 pub struct Libraries {
     registry: std::sync::Mutex<Registry>,
@@ -323,12 +266,11 @@ pub struct Libraries {
 #[derive(Default)]
 struct Registry {
     slots: HashMap<String, Arc<LibrarySlot>>,
-    bytes: usize,
-    loaded: usize,
 }
 
 struct LibrarySlot {
-    library: tokio::sync::Mutex<Option<Library>>,
+    /// Held across every operation on the library, so they run one at a time.
+    library: tokio::sync::Mutex<()>,
     last_used: AtomicU64,
     authority: AtomicU64,
 }
@@ -336,7 +278,7 @@ struct LibrarySlot {
 impl LibrarySlot {
     fn new(now: u64) -> Self {
         Self {
-            library: tokio::sync::Mutex::new(None),
+            library: tokio::sync::Mutex::new(()),
             last_used: AtomicU64::new(now),
             authority: AtomicU64::new(AUTHORITY_UNKNOWN),
         }
@@ -346,25 +288,11 @@ impl LibrarySlot {
 impl Libraries {
     fn slot(&self, id: &str, now: u64) -> Arc<LibrarySlot> {
         let mut registry = crate::lock(&self.registry);
-        let removable: Vec<String> = registry
-            .slots
-            .iter()
-            .filter(|(_, slot)| {
-                Arc::strong_count(slot) == 1
-                    && (now.saturating_sub(slot.last_used.load(Ordering::Relaxed)) >= IDLE_MS
-                        || slot.authority.load(Ordering::Acquire) != AUTHORITY_V3
-                            && slot.library.try_lock().is_ok_and(|library| library.is_none()))
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for removable_id in removable {
-            let stale = registry.slots.remove(&removable_id).expect("the removable slot is registered");
-            let mut library = stale.library.try_lock().expect("an inactive slot is unlocked");
-            if let Some(library) = library.take() {
-                registry.bytes = registry.bytes.saturating_sub(library.bytes);
-                registry.loaded -= 1;
-            }
-        }
+        registry.slots.retain(|_, slot| {
+            Arc::strong_count(slot) != 1
+                || (now.saturating_sub(slot.last_used.load(Ordering::Relaxed)) < IDLE_MS
+                    && slot.authority.load(Ordering::Acquire) == AUTHORITY_V3)
+        });
         while !registry.slots.contains_key(id) && registry.slots.len() >= MAX_CACHED_LIBRARIES {
             let candidate = registry
                 .slots
@@ -373,12 +301,7 @@ impl Libraries {
                 .min_by_key(|(_, slot)| slot.last_used.load(Ordering::Relaxed))
                 .map(|(id, _)| id.clone());
             let Some(candidate) = candidate else { break };
-            let stale = registry.slots.remove(&candidate).expect("the inactive slot is registered");
-            let mut library = stale.library.try_lock().expect("an inactive slot is unlocked");
-            if let Some(library) = library.take() {
-                registry.bytes = registry.bytes.saturating_sub(library.bytes);
-                registry.loaded -= 1;
-            }
+            registry.slots.remove(&candidate);
         }
         let slot = Arc::clone(
             registry.slots.entry(id.to_owned()).or_insert_with(|| Arc::new(LibrarySlot::new(now))),
@@ -387,147 +310,10 @@ impl Libraries {
         slot
     }
 
-    /// Reserve the exact charged size for `id`, evicting only inactive libraries. The caller holds this slot's
-    /// lock, so its old charge cannot change concurrently. The returned guard restores the old charge if an async
-    /// write/replay is cancelled or returns early; commit it only after memory matches the durable state.
-    fn reserve<'a>(
-        &'a self,
-        id: &str,
-        slot: &Arc<LibrarySlot>,
-        old: usize,
-        needed: usize,
-        limits: Limits,
-    ) -> io::Result<Reservation<'a>> {
-        self.adjust(id, slot, old, needed, limits)?;
-        Ok(Reservation {
-            libraries: self,
-            id: id.to_owned(),
-            slot: Arc::clone(slot),
-            old,
-            current: needed,
-            limits,
-            committed: false,
-        })
-    }
-
-    fn adjust(
-        &self,
-        id: &str,
-        slot: &Arc<LibrarySlot>,
-        old: usize,
-        needed: usize,
-        limits: Limits,
-    ) -> io::Result<()> {
-        if needed > limits.library_bytes || needed > limits.cache_bytes {
-            return Err(full());
-        }
-        let mut registry = crate::lock(&self.registry);
-        if !registry.slots.get(id).is_some_and(|registered| Arc::ptr_eq(registered, slot)) {
-            return Err(io::Error::other("library slot left its registry"));
-        }
-        registry
-            .bytes
-            .checked_sub(old)
-            .ok_or_else(|| io::Error::other("library cache accounting underflow"))?;
-        let adding = usize::from(old == 0 && needed != 0);
-        while registry.bytes - old + needed > limits.cache_bytes
-            || registry.loaded + adding > MAX_CACHED_LIBRARIES
-        {
-            let candidate = registry
-                .slots
-                .iter()
-                .filter(|(key, candidate)| key.as_str() != id && Arc::strong_count(candidate) == 1)
-                .min_by_key(|(_, candidate)| candidate.last_used.load(Ordering::Relaxed))
-                .map(|(key, _)| key.clone())
-                .ok_or_else(replay_busy)?;
-            let candidate = registry.slots.remove(&candidate).expect("the eviction candidate is registered");
-            let mut library = candidate.library.try_lock().map_err(|_| replay_busy())?;
-            if let Some(library) = library.take() {
-                registry.bytes = registry.bytes.saturating_sub(library.bytes);
-                registry.loaded -= 1;
-            }
-        }
-        registry.bytes = registry.bytes - old + needed;
-        registry.loaded = registry.loaded + adding - usize::from(old != 0 && needed == 0);
-        Ok(())
-    }
-
-    #[cfg(test)]
-    async fn cached_len(&self) -> usize {
-        crate::lock(&self.registry).loaded
-    }
-
-    #[cfg(test)]
-    async fn cached_bytes(&self) -> usize {
-        crate::lock(&self.registry).bytes
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn contains_cached(&self, id: &str) -> bool {
-        let slot = {
-            let registry = crate::lock(&self.registry);
-            registry.slots.get(id).cloned()
-        };
-        let Some(slot) = slot else { return false };
-        let cached = slot.library.lock().await.is_some();
-        cached
-    }
-
     #[cfg(test)]
     pub(crate) async fn clear(&self) {
-        let mut registry = crate::lock(&self.registry);
-        registry.slots.clear();
-        registry.bytes = 0;
-        registry.loaded = 0;
+        crate::lock(&self.registry).slots.clear();
     }
-}
-
-struct Reservation<'a> {
-    libraries: &'a Libraries,
-    id: String,
-    slot: Arc<LibrarySlot>,
-    old: usize,
-    current: usize,
-    limits: Limits,
-    committed: bool,
-}
-
-impl Reservation<'_> {
-    fn resize(&mut self, needed: usize) -> io::Result<()> {
-        self.libraries.adjust(&self.id, &self.slot, self.current, needed, self.limits)?;
-        self.current = needed;
-        Ok(())
-    }
-
-    fn commit(mut self) {
-        self.committed = true;
-    }
-}
-
-impl Drop for Reservation<'_> {
-    fn drop(&mut self) {
-        if !self.committed {
-            self.libraries
-                .adjust(&self.id, &self.slot, self.current, self.old, self.limits)
-                .expect("rolling back a library cache reservation cannot fail");
-        }
-    }
-}
-
-struct Row {
-    seq: u64,
-    /// A changes snapshot clones this pointer under the state lock, not the ciphertext allocation.
-    v: Arc<str>,
-    /// Canonical response object, escaped once when the row is written or loaded. Unique pages copy already
-    /// serialized fragments rather than re-escaping every ciphertext value on every poll.
-    fragment: Arc<[u8]>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Line {
-    s: u64,
-    k: String,
-    v: String,
 }
 
 struct Write {
@@ -562,23 +348,6 @@ struct RequestAuthority {
 }
 
 impl RequestAuthority {
-    /// Legacy logs have public generation 0 until lazy conversion. Check that fact under the slot lock before
-    /// conversion assigns one, so the first wired request keeps working without accepting a concurrent creator.
-    async fn legacy_locked(
-        &self,
-        state: &AppState,
-        id: &str,
-        slot: &LibrarySlot,
-    ) -> Result<bool, Box<Response>> {
-        if self.wire.is_none() || self.generation.as_deref() != Some("0") {
-            return Ok(false);
-        }
-        authority(state, slot, id)
-            .await
-            .map(|selected| selected == AUTHORITY_V2)
-            .map_err(|reason| Box::new(read_error(reason)))
-    }
-
     fn check(&self, state: &AppState, protocol: Option<&v3::Protocol>) -> Result<(), Box<Response>> {
         let minimum = protocol.map_or(2, |protocol| protocol.wire_min);
         if minimum >= 3 && self.wire.unwrap_or(0) < minimum {
@@ -599,14 +368,13 @@ impl RequestAuthority {
         &self,
         state: &AppState,
         store: &Arc<dyn v3::LibraryStore>,
-        converted_legacy: bool,
     ) -> Result<(), Box<Response>> {
         let store = Arc::clone(store);
         let protocol = tokio::task::spawn_blocking(move || store.protocol())
             .await
             .map_err(|reason| Box::new(internal("library authority task", io::Error::other(reason))))?
             .map_err(|reason| Box::new(read_error(v3_io(reason))))?;
-        self.check(state, (!converted_legacy).then_some(&protocol))
+        self.check(state, Some(&protocol))
     }
 }
 
@@ -662,10 +430,9 @@ async fn library_store_locked(
     state: &AppState,
     id: &str,
     token_hash: [u8; 32],
-    slot: &Arc<LibrarySlot>,
-    library: &mut Option<Library>,
+    slot: &LibrarySlot,
 ) -> Result<Option<Arc<dyn v3::LibraryStore>>, Box<Response>> {
-    match v3_store(state, id, token_hash, slot, library, false).await {
+    match v3_store(state, id, token_hash, slot, false).await {
         Ok(store) => Ok(store),
         Err(reason) if reason.kind() == io::ErrorKind::PermissionDenied => {
             Err(Box::new(json_reply(StatusCode::FORBIDDEN, &error("forbidden"))))
@@ -972,12 +739,8 @@ async fn rewrite_open(
     authority: &RequestAuthority,
 ) -> Response {
     let slot = state.libraries.slot(id, state.now());
-    let mut library = slot.library.lock().await;
-    let converted_legacy = match authority.legacy_locked(state, id, &slot).await {
-        Ok(legacy) => legacy,
-        Err(response) => return *response,
-    };
-    let Some(store) = (match library_store_locked(state, id, token_hash, &slot, &mut library).await {
+    let _library = slot.library.lock().await;
+    let Some(store) = (match library_store_locked(state, id, token_hash, &slot).await {
         Ok(store) => store,
         Err(response) => return *response,
     }) else {
@@ -996,7 +759,7 @@ async fn rewrite_open(
         Ok(Err(reason)) => return internal("rewrite open", v3_io(reason)),
         Err(reason) => return internal("rewrite open task", io::Error::other(reason)),
     };
-    if let Err(response) = authority.check(state, (!converted_legacy).then_some(&protocol)) {
+    if let Err(response) = authority.check(state, Some(&protocol)) {
         return *response;
     }
     let stage = RewriteStage {
@@ -1020,12 +783,8 @@ async fn rewrite_rows(
     req: Request,
 ) -> Response {
     let slot = state.libraries.slot(id, state.now());
-    let mut library = slot.library.lock().await;
-    let converted_legacy = match authority.legacy_locked(state, id, &slot).await {
-        Ok(legacy) => legacy,
-        Err(response) => return *response,
-    };
-    let Some(store) = (match library_store_locked(state, id, token_hash, &slot, &mut library).await {
+    let _library = slot.library.lock().await;
+    let Some(store) = (match library_store_locked(state, id, token_hash, &slot).await {
         Ok(store) => store,
         Err(response) => return *response,
     }) else {
@@ -1034,7 +793,7 @@ async fn rewrite_rows(
     if let Err(response) = ensure_exclusive_operation_unlocked(state, id, &store).await {
         return *response;
     }
-    if let Err(response) = authority.check_store(state, &store, converted_legacy).await {
+    if let Err(response) = authority.check_store(state, &store).await {
         return *response;
     }
     let Some(requested) = rewrite_id(action, "/rows") else {
@@ -1123,18 +882,14 @@ async fn rewrite_commit(
         return json_reply(StatusCode::BAD_REQUEST, &error("bad_request"));
     };
     let slot = state.libraries.slot(id, state.now());
-    let mut library = slot.library.lock().await;
-    let converted_legacy = match authority.legacy_locked(state, id, &slot).await {
-        Ok(legacy) => legacy,
-        Err(response) => return *response,
-    };
-    let Some(store) = (match library_store_locked(state, id, token_hash, &slot, &mut library).await {
+    let _library = slot.library.lock().await;
+    let Some(store) = (match library_store_locked(state, id, token_hash, &slot).await {
         Ok(store) => store,
         Err(response) => return *response,
     }) else {
         return json_reply(StatusCode::NOT_FOUND, &error("not_found"));
     };
-    if let Err(response) = authority.check_store(state, &store, converted_legacy).await {
+    if let Err(response) = authority.check_store(state, &store).await {
         // The mutation checks exclusivity in its transaction. Only this early refusal needs another check
         // to preserve the lock's precedence without adding a metadata hop to every successful request.
         if let Err(locked) = ensure_exclusive_operation_unlocked(state, id, &store).await {
@@ -1200,12 +955,8 @@ async fn rewrite_abort(
     action: &str,
 ) -> Response {
     let slot = state.libraries.slot(id, state.now());
-    let mut library = slot.library.lock().await;
-    let converted_legacy = match authority.legacy_locked(state, id, &slot).await {
-        Ok(legacy) => legacy,
-        Err(response) => return *response,
-    };
-    let Some(store) = (match library_store_locked(state, id, token_hash, &slot, &mut library).await {
+    let _library = slot.library.lock().await;
+    let Some(store) = (match library_store_locked(state, id, token_hash, &slot).await {
         Ok(store) => store,
         Err(response) => return *response,
     }) else {
@@ -1214,7 +965,7 @@ async fn rewrite_abort(
     if let Err(response) = ensure_exclusive_operation_unlocked(state, id, &store).await {
         return *response;
     }
-    if let Err(response) = authority.check_store(state, &store, converted_legacy).await {
+    if let Err(response) = authority.check_store(state, &store).await {
         return *response;
     }
     let Some(requested) = action.strip_prefix("rewrite/").filter(|value| !value.contains('/')) else {
@@ -1234,7 +985,7 @@ async fn rewrite_abort(
     json_reply(StatusCode::OK, &json!({ "aborted": true }))
 }
 
-/// Replace the temporary legacy membership proof with the key derived specifically for relay membership.
+/// Replace the write token's standing as a membership proof with the key derived specifically for relay membership.
 async fn register_member(
     state: &Arc<AppState>,
     id: &str,
@@ -1252,11 +1003,7 @@ async fn register_member(
     }
     let member_hash: [u8; 32] = Sha256::digest(member.as_bytes()).into();
     let slot = state.libraries.slot(id, state.now());
-    let mut library = slot.library.lock().await;
-    let converted_legacy = match authority.legacy_locked(state, id, &slot).await {
-        Ok(legacy) => legacy,
-        Err(response) => return *response,
-    };
+    let _library = slot.library.lock().await;
     match load_rewrite(state, id).await {
         Ok(Some(_)) => {
             return crate::handler::retry_after(
@@ -1268,7 +1015,7 @@ async fn register_member(
         Ok(None) => {}
         Err(reason) => return read_error(reason),
     }
-    let store = match v3_store(state, id, token_hash, &slot, &mut library, false).await {
+    let store = match v3_store(state, id, token_hash, &slot, false).await {
         Ok(Some(store)) => store,
         Ok(None) => return json_reply(StatusCode::NOT_FOUND, &error("not_found")),
         Err(reason) if reason.kind() == io::ErrorKind::PermissionDenied => {
@@ -1276,7 +1023,7 @@ async fn register_member(
         }
         Err(reason) => return read_error(reason),
     };
-    if let Err(response) = authority.check_store(state, &store, converted_legacy).await {
+    if let Err(response) = authority.check_store(state, &store).await {
         // The mutation checks exclusivity in its transaction. Only this early refusal needs another check
         // to preserve the lock's precedence without adding a metadata hop to every successful request.
         if let Err(locked) = ensure_exclusive_operation_unlocked(state, id, &store).await {
@@ -1326,7 +1073,7 @@ fn reset_headers(headers: &axum::http::HeaderMap) -> Result<(Option<u64>, Option
     Ok((base, successor.map(str::to_owned)))
 }
 
-/// The library's owner ends it — a rekey moved the library to a new key (issue #8, audit #2). Its log and rows
+/// The library's owner ends it — a rekey moved the library to a new key (issue #8, audit #2). Its database and rows
 /// are gone, and the id is retired: a device still holding the old key gets `410 library_moved` rather than
 /// quietly starting the library over. A key reset names the head it copied through (`base`, refused
 /// with `409 head_changed` once the library moved past it) and a tag of the library it moved to (`successor`, which
@@ -1343,8 +1090,8 @@ async fn forget(
     let slot = state.libraries.slot(id, state.now());
     // The owner first, without `recovery_lock`: a flood of deletes with wrong tokens must not stall recovery.
     {
-        let library = slot.library.lock().await;
-        if let Err(refused) = owned(state, &slot, &library, id, token_hash).await {
+        let _library = slot.library.lock().await;
+        if let Err(refused) = owned(state, &slot, id, token_hash).await {
             return *refused;
         }
     }
@@ -1352,54 +1099,40 @@ async fn forget(
     // membership under it), and held across the recovery cascade and the retirement only, so no recovery entry is
     // written for a library being retired.
     let recovery = state.recovery_lock.lock().await;
-    let mut library = slot.library.lock().await;
-    let (selected_v3, stored_token) = match owned(state, &slot, &library, id, token_hash).await {
-        Ok(owner) => owner,
+    let _library = slot.library.lock().await;
+    let stored_token = match owned(state, &slot, id, token_hash).await {
+        Ok(token) => token,
         Err(refused) => return *refused,
     };
-    if selected_v3 {
-        let manager = Arc::clone(&state.library_v3);
-        let owned_id = id.to_owned();
-        let store = match tokio::task::spawn_blocking(move || {
-            manager.existing_library(&owned_id, stored_token)
-        })
-        .await
-        {
+    let manager = Arc::clone(&state.library_v3);
+    let owned_id = id.to_owned();
+    let store =
+        match tokio::task::spawn_blocking(move || manager.existing_library(&owned_id, stored_token)).await {
             Ok(Ok(store)) => store,
             Ok(Err(reason)) => return internal("library exclusive operation", v3_io(reason)),
             Err(reason) => return internal("library exclusive operation task", io::Error::other(reason)),
         };
-        if let Err(response) = ensure_exclusive_operation_unlocked(state, id, &store).await {
-            return *response;
-        }
-        if let Err(response) = authority.check_store(state, &store, false).await {
-            return *response;
-        }
+    if let Err(response) = ensure_exclusive_operation_unlocked(state, id, &store).await {
+        return *response;
+    }
+    if let Err(response) = authority.check_store(state, &store).await {
+        return *response;
     }
     // A key reset copied the library through `base` (den-spec library-v4 §12): a write since then would be lost with
     // it, so the copy is made again first. Checked under the library's lock, so no write lands between this and the
-    // retirement. A head that can't be read (an unloaded v2 log, never the source of a reset) refuses it.
+    // retirement.
     if let Some(base) = base {
-        let head = if selected_v3 {
-            let manager = Arc::clone(&state.library_v3);
-            let owned_id = id.to_owned();
-            match tokio::task::spawn_blocking(move || {
-                manager.existing_library(&owned_id, stored_token)?.range(base, 1).map(|page| page.head)
-            })
-            .await
-            {
-                Ok(Ok(head)) => Some(head),
-                Ok(Err(reason)) => return internal("library head", v3_io(reason)),
-                Err(reason) => return internal("library head task", io::Error::other(reason)),
-            }
-        } else {
-            library.as_ref().map(|lib| lib.head)
+        let head = match tokio::task::spawn_blocking(move || store.range(base, 1).map(|page| page.head)).await
+        {
+            Ok(Ok(head)) => head,
+            Ok(Err(reason)) => return internal("library head", v3_io(reason)),
+            Err(reason) => return internal("library head task", io::Error::other(reason)),
         };
-        if head != Some(base) {
+        if head != base {
             return json_reply(StatusCode::CONFLICT, &error("head_changed"));
         }
     }
-    retire_owned_locked(state, id, &slot, &mut library, selected_v3, successor, recovery).await
+    retire_owned_locked(state, id, &slot, successor, recovery).await
 }
 
 /// Publish retirement after the caller has authenticated the owner and, where applicable, checked its fence while
@@ -1409,21 +1142,10 @@ async fn retire_owned_locked(
     state: &AppState,
     id: &str,
     slot: &Arc<LibrarySlot>,
-    library: &mut Option<Library>,
-    selected_v3: bool,
     successor: Option<&str>,
     recovery: tokio::sync::MutexGuard<'_, ()>,
 ) -> Response {
-    retire_owned_marked(
-        state,
-        id,
-        slot,
-        library,
-        selected_v3,
-        successor.unwrap_or_default().as_bytes(),
-        recovery,
-    )
-    .await
+    retire_owned_marked(state, id, slot, successor.unwrap_or_default().as_bytes(), recovery).await
 }
 
 /// `retire_owned_locked` with the retirement marker's exact bytes: a bare successor tag, or a key-reset lock's
@@ -1432,8 +1154,6 @@ async fn retire_owned_marked(
     state: &AppState,
     id: &str,
     slot: &Arc<LibrarySlot>,
-    library: &mut Option<Library>,
-    selected_v3: bool,
     marker: &[u8],
     recovery: tokio::sync::MutexGuard<'_, ()>,
 ) -> Response {
@@ -1465,27 +1185,16 @@ async fn retire_owned_marked(
     if let Err(e) = state.store.sync_dir(NS).await {
         eprintln!("library retire publish: {e}");
     }
-    if selected_v3 {
-        let manager = Arc::clone(&state.library_v3);
-        let owned_id = id.to_owned();
-        match tokio::task::spawn_blocking(move || manager.remove(&owned_id)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(reason)) => eprintln!("library database delete: {}", v3_io(reason)),
-            Err(reason) => eprintln!("library database delete task: {reason}"),
-        }
-        if let Err(e) = state.store.delete_file(NS, id, FORMAT_EXT).await {
-            eprintln!("library format delete: {e}");
-        }
+    let manager = Arc::clone(&state.library_v3);
+    let owned_id = id.to_owned();
+    match tokio::task::spawn_blocking(move || manager.remove(&owned_id)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(reason)) => eprintln!("library database delete: {}", v3_io(reason)),
+        Err(reason) => eprintln!("library database delete task: {reason}"),
     }
-    if let Err(e) = state.store.delete_file(NS, id, EXT).await {
-        eprintln!("library delete: {e}");
+    if let Err(e) = state.store.delete_file(NS, id, FORMAT_EXT).await {
+        eprintln!("library format delete: {e}");
     }
-    let charged = library.take().map_or(0, |library| library.bytes);
-    state
-        .libraries
-        .reserve(id, slot, charged, 0, state.library_limits)
-        .expect("a deleted library always releases its cache charge")
-        .commit();
     // So the retirement cannot be undone by a power loss. Both are done; a failure is reported, not answered.
     if let Err(e) = state.store.sync_dir(NS).await {
         eprintln!("library retire: {e}");
@@ -1498,15 +1207,14 @@ async fn retire_owned_marked(
     json_reply(StatusCode::OK, &json!({ "deleted": true }))
 }
 
-/// Whether `token_hash` owns library `id`, read under its lock: whether it is v3 and its stored token, or the refusal
-/// to answer. An oversized legacy log is checked without replaying it; v3 reads only its fixed metadata.
+/// Whether `token_hash` owns library `id`, read under its lock: its stored token, or the refusal to answer. Only the
+/// database's fixed metadata is read.
 async fn owned(
     state: &AppState,
     slot: &LibrarySlot,
-    library: &Option<Library>,
     id: &str,
     token_hash: [u8; 32],
-) -> Result<(bool, [u8; 32]), Box<Response>> {
+) -> Result<[u8; 32], Box<Response>> {
     match load_rewrite(state, id).await {
         Ok(Some(_)) => {
             return Err(Box::new(crate::handler::retry_after(
@@ -1519,44 +1227,28 @@ async fn owned(
         Err(reason) => return Err(Box::new(read_error(reason))),
     }
     let not_found = || Box::new(json_reply(StatusCode::NOT_FOUND, &error("not_found")));
-    let selected_v3 = match authority(state, slot, id).await {
+    match authority(state, slot, id).await {
         // A retried or replayed DELETE learns that it landed, and for which successor.
         Ok(AUTHORITY_MOVED) => return Err(Box::new(moved(state, id).await)),
-        Ok(selected) => selected == AUTHORITY_V3,
+        Ok(AUTHORITY_ABSENT) => return Err(not_found()),
+        Ok(_) => {}
         Err(reason) => return Err(Box::new(read_error(reason))),
-    };
-    let stored_token = if selected_v3 {
-        let manager = Arc::clone(&state.library_v3);
-        let owned_id = id.to_owned();
-        match tokio::task::spawn_blocking(move || manager.credentials(&owned_id)).await {
-            Ok(Ok(Some((token, _)))) => token,
-            Ok(Ok(None)) => return Err(not_found()),
-            Ok(Err(reason)) => return Err(Box::new(internal("library credentials", v3_io(reason)))),
-            Err(reason) => {
-                return Err(Box::new(internal("library credentials task", io::Error::other(reason))))
-            }
-        }
-    } else if let Some(lib) = library.as_ref() {
-        lib.token_hash
-    } else {
-        let file = match state.store.open_file(NS, id, EXT).await {
-            Ok(Some(file)) => file,
-            Ok(None) => return Err(not_found()),
-            Err(e) => return Err(Box::new(read_error(e))),
-        };
-        match read_header(&mut BufReader::new(file)).await {
-            Ok(Some((hash, _))) => hash,
-            Ok(None) => return Err(not_found()),
-            Err(e) => return Err(Box::new(read_error(e))),
-        }
+    }
+    let manager = Arc::clone(&state.library_v3);
+    let owned_id = id.to_owned();
+    let stored_token = match tokio::task::spawn_blocking(move || manager.credentials(&owned_id)).await {
+        Ok(Ok(Some((token, _)))) => token,
+        Ok(Ok(None)) => return Err(not_found()),
+        Ok(Err(reason)) => return Err(Box::new(internal("library credentials", v3_io(reason)))),
+        Err(reason) => return Err(Box::new(internal("library credentials task", io::Error::other(reason)))),
     };
     if !constant_time_eq(&stored_token, &token_hash) {
         return Err(Box::new(json_reply(StatusCode::FORBIDDEN, &error("forbidden"))));
     }
-    Ok((selected_v3, stored_token))
+    Ok(stored_token)
 }
 
-/// Whether `id` belonged to a library its owner deleted. Asked only when no library is loaded under it.
+/// Whether `id` belonged to a library its owner deleted.
 async fn retired(state: &AppState, id: &str) -> io::Result<bool> {
     Ok(state.store.get_file(NS, id, MOVED).await?.is_some())
 }
@@ -1611,8 +1303,8 @@ async fn ensure_exclusive_operation_unlocked(
     }
 }
 
-/// `None` is deliberately v2, `3` is deliberately v3, and every other marker fails closed. A corrupt marker must
-/// never make the old log and new database compete as authorities.
+/// `None` is no marker yet, `3` is the current format, and every other marker fails closed: an unknown format must
+/// never be read as this one.
 async fn format_v3(state: &AppState, id: &str) -> io::Result<bool> {
     match state.store.get_file(NS, id, FORMAT_EXT).await? {
         None => Ok(false),
@@ -1631,20 +1323,17 @@ async fn authority(state: &AppState, slot: &LibrarySlot, id: &str) -> io::Result
     } else if format_v3(state, id).await? || Box::pin(publish_unpublished(state, slot, id)).await? {
         AUTHORITY_V3
     } else {
-        AUTHORITY_V2
+        AUTHORITY_ABSENT
     };
     slot.authority.store(selected, Ordering::Release);
     Ok(selected)
 }
 
-/// Publish a v3 database that has no format marker and no v2 log beside it, and say whether there was one. A first
-/// write made it and was dropped before its marker landed; with no log there is nothing else it could be, and reads
-/// already answer from it, so it is published, never replaced. (Boxed by the caller: every library request awaits
-/// `authority`, and this rare path would otherwise grow all of their futures.)
+/// Publish a database that has no format marker, and say whether there was one. A first write made it and was
+/// dropped before its marker landed, and reads already answer from it, so it is published, never replaced. (Boxed by
+/// the caller: every library request awaits `authority`, and this rare path would otherwise grow all of their
+/// futures.)
 async fn publish_unpublished(state: &AppState, slot: &LibrarySlot, id: &str) -> io::Result<bool> {
-    if state.store.modified_ms(NS, id, EXT).await?.is_some() {
-        return Ok(false);
-    }
     let path = state.library_v3.path(id);
     if !tokio::task::spawn_blocking(move || path.try_exists()).await.map_err(io::Error::other)?? {
         return Ok(false);
@@ -1660,14 +1349,10 @@ async fn publish_v3(state: &AppState, slot: &LibrarySlot, id: &str) -> io::Resul
     Ok(())
 }
 
-/// Upkeep after a committed v3 write, under the library's lock: drop a v2 log past its grace, then compact the
-/// database if it is mostly free pages. Neither changes what the library holds, so a failure is logged and the
-/// write's answer stands.
+/// Upkeep after a committed write, under the library's lock: compact the database if it is mostly free pages. That
+/// does not change what the library holds, so a failure is logged and the write's answer stands.
 async fn maintain_v3(state: &AppState, id: &str, store: Arc<dyn v3::LibraryStore>) {
     let short = &id[..id.len().min(8)];
-    if let Err(reason) = retire_v2_log(state, id).await {
-        eprintln!("library v2 log retirement: library={short} {reason}");
-    }
     // A staged rewrite is about to replace every row; compacting under it would rewrite the file twice.
     match load_rewrite(state, id).await {
         Ok(None) => {}
@@ -1688,80 +1373,36 @@ async fn maintain_v3(state: &AppState, id: &str, store: Arc<dyn v3::LibraryStore
     }
 }
 
-/// Remove a v3 library's old v2 log once `V2_LOG_GRACE_MS` have passed since its switch. The switch time is the
-/// format marker's mtime: `publish_v3` writes the marker once (temporary file, sync, rename) and nothing rewrites it,
-/// and backups and restores keep mtimes; one that did not would only restart the grace. Without a v3 marker the log
-/// is the authority and stays.
-async fn retire_v2_log(state: &AppState, id: &str) -> io::Result<()> {
-    if state.store.modified_ms(NS, id, EXT).await?.is_none() {
-        return Ok(());
-    }
-    let Some(switched) = state.store.modified_ms(NS, id, FORMAT_EXT).await? else { return Ok(()) };
-    if !format_v3(state, id).await? || state.now().saturating_sub(switched) < V2_LOG_GRACE_MS {
-        return Ok(());
-    }
-    state.store.delete_file(NS, id, EXT).await?;
-    state.store.sync_dir(NS).await
-}
-
-/// Select one durable authority while holding this library's existing lock. Migration publishes a complete sibling
-/// database before the marker; every crash prefix therefore selects v2 or v3, never a mixture of their heads.
+/// The library's store while holding this library's existing lock: `None` for a retired library, and for one nobody
+/// has written unless `create`, which makes its database and publishes the format marker.
 async fn v3_store(
     state: &AppState,
     id: &str,
     token_hash: [u8; 32],
-    slot: &Arc<LibrarySlot>,
-    loaded: &mut Option<Library>,
+    slot: &LibrarySlot,
     create: bool,
 ) -> io::Result<Option<Arc<dyn v3::LibraryStore>>> {
     match authority(state, slot, id).await? {
         AUTHORITY_MOVED => return Ok(None),
         AUTHORITY_V3 => {
-            if let Some(old) = loaded.take() {
-                state.libraries.reserve(id, slot, old.bytes, 0, state.library_limits)?.commit();
-            }
             return Arc::clone(&state.library_v3).existing_library(id, token_hash).map(Some).map_err(v3_io);
         }
-        AUTHORITY_V2 => {}
+        AUTHORITY_ABSENT => {}
         _ => unreachable!("authority returns only known states"),
     }
-
-    load(state, slot, loaded, id).await?;
-    let Some(temporary) = loaded.take() else {
-        if !create {
-            return Ok(None);
-        }
-        // A new library's database is made where it stays, never moved over whatever is there: a first write dropped
-        // before its marker landed leaves a database `authority` then publishes, and that later writes keep.
-        let manager = Arc::clone(&state.library_v3);
-        let owned_id = id.to_owned();
-        let store = tokio::task::spawn_blocking(move || manager.library(&owned_id, token_hash))
-            .await
-            .map_err(io::Error::other)?
-            .map_err(v3_io)?;
-        publish_v3(state, slot, id).await?;
-        return Ok(Some(store));
-    };
-    let old_bytes = temporary.bytes;
-    if !constant_time_eq(&temporary.token_hash, &token_hash) {
-        *loaded = Some(temporary);
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "forbidden"));
+    if !create {
+        return Ok(None);
     }
+    // A new library's database is made where it stays, never moved over whatever is there: a first write dropped
+    // before its marker landed leaves a database `authority` then publishes, and that later writes keep.
     let manager = Arc::clone(&state.library_v3);
     let owned_id = id.to_owned();
-    let imported = tokio::task::spawn_blocking(move || manager.import_v2(&owned_id, &temporary))
+    let store = tokio::task::spawn_blocking(move || manager.library(&owned_id, token_hash))
         .await
         .map_err(io::Error::other)?
-        .map_err(v3_io);
-    if let Err(error) = imported {
-        // `temporary` moved into the blocking task. Reloading v2 on the next request is safe and bounded; release
-        // the old cache reservation now so a failed migration cannot strand aggregate memory accounting.
-        state.libraries.reserve(id, slot, old_bytes, 0, state.library_limits)?.commit();
-        return Err(error);
-    }
-    state.libraries.reserve(id, slot, old_bytes, 0, state.library_limits)?.commit();
+        .map_err(v3_io)?;
     publish_v3(state, slot, id).await?;
-    Arc::clone(&state.library_v3).existing_library(id, token_hash).map(Some).map_err(v3_io)
+    Ok(Some(store))
 }
 
 /// One batch against the library's write budget (`WRITE_BURST`, `WRITE_PER_MINUTE`), counted after the token is
@@ -1818,7 +1459,7 @@ async fn batch(
         );
     };
     let slot = state.libraries.slot(id, state.now());
-    let mut library = slot.library.lock().await;
+    let _library = slot.library.lock().await;
     match load_rewrite(state, id).await {
         Ok(Some(_)) => {
             return crate::handler::retry_after(
@@ -1835,12 +1476,7 @@ async fn batch(
         Ok(selected) => selected == AUTHORITY_V3,
         Err(reason) => return read_error(reason),
     };
-    if !selected_v3 {
-        if let Err(error) = load(state, &slot, &mut library, id).await {
-            return read_error(error);
-        }
-    }
-    let new_library = !selected_v3 && library.is_none();
+    let new_library = !selected_v3;
     // Under `visitors` a library whose file exists but whose first commit never landed (a refused first write)
     // is still being started: it has no tier yet, so it is decided now rather than left to fail open as a member's.
     let starting = new_library
@@ -1912,7 +1548,7 @@ async fn batch(
             Err(refused) => return *refused,
         }
     }
-    let store = match v3_store(state, id, token_hash, &slot, &mut library, true).await {
+    let store = match v3_store(state, id, token_hash, &slot, true).await {
         Ok(Some(store)) => store,
         Ok(None) => unreachable!("create=true always returns a store"),
         Err(reason) if reason.kind() == io::ErrorKind::PermissionDenied => {
@@ -1924,8 +1560,8 @@ async fn batch(
         Ok(protocol) => protocol,
         Err(error) => return internal("library protocol", v3_io(error)),
     };
-    // Before v3_store a new/legacy library had generation 0. Bind that successful first admission to the
-    // generation just created by the conversion; an already-selected database must match the original header.
+    // A library nobody had written has no generation until `v3_store` makes it. Bind that first admission to
+    // generation 0, not to the one just created; an already-selected database must match its own.
     if let Err(response) = request_authority.check(state, selected_v3.then_some(&protocol)) {
         if let Err(locked) = ensure_exclusive_operation_unlocked(state, id, &store).await {
             return *locked;
@@ -2277,13 +1913,13 @@ async fn changes(
     let mut hold = hold.and_then(|hold| Some((state.library_holds.hold(id, &[id])?, hold)));
     let store = loop {
         let slot = state.libraries.slot(id, state.now());
-        let mut library = slot.library.lock().await;
+        let library = slot.library.lock().await;
         match authority(state, &slot, id).await {
             Ok(AUTHORITY_MOVED) => return moved(state, id).await,
             Ok(_) => {}
             Err(reason) => return read_error(reason),
         }
-        let store = match v3_store(state, id, token_hash, &slot, &mut library, false).await {
+        let store = match v3_store(state, id, token_hash, &slot, false).await {
             Ok(Some(store)) => store,
             Err(reason) if reason.kind() == io::ErrorKind::PermissionDenied => {
                 return json_reply(StatusCode::FORBIDDEN, &error("forbidden"));
@@ -2495,8 +2131,8 @@ fn gzip_bytes(body: &[u8]) -> Option<Vec<u8>> {
 /// room to browse, where an anonymous visitor gets a visitor's allowance. It proves possession of a token
 /// den-edge only ever stored the hash of, so it can't be forged from anything readable here.
 ///
-/// Asked on every relayed request, so a library not in memory is answered from its log's header
-/// (`holds_member_hash`), not replayed whole under every library's lock.
+/// Asked on every relayed request, so it is answered from the database's credentials alone (`holds_member_hash`),
+/// not by reading the library.
 pub async fn is_member(state: &AppState, member: Option<&str>) -> bool {
     let Some((id, token)) = member.and_then(|m| m.split_once(':')) else {
         return false;
@@ -2513,45 +2149,36 @@ pub async fn is_member(state: &AppState, member: Option<&str>) -> bool {
 
 /// Whether library `id` still takes the member token whose SHA-256 is `hash`: what an assistant connected by a member
 /// holds in its stead (`oauth.rs`), so a library key reset — a new member token — also ends those connections.
-/// A log that cannot be read is an error, not a "no": the caller must not end a connection over it.
+/// A library whose credentials cannot be read is an error, not a "no": the caller must not end a connection over it.
 pub async fn holds_member_hash(state: &AppState, id: &str, hash: &[u8; 32]) -> io::Result<bool> {
     if !valid_hex_id(id) {
         return Ok(false);
     }
-    // Loaded: answered from memory.
+    // The database's credentials say whose it is, without reading the library. An MCP call asks this every time.
     let slot = state.libraries.slot(id, state.now());
-    let library = slot.library.lock().await;
-    if let Some(library) = library.as_ref() {
-        return Ok(constant_time_eq(library.member_hash.as_ref().unwrap_or(&library.token_hash), hash));
-    }
-    // Not loaded: its log's first line says whose it is, without replaying the log into memory (and holding every
-    // library's lock while it does) for a question the header alone answers. An MCP call asks this every time.
-    Ok(header_of(state, &slot, id).await?.is_some_and(|(token_hash, member_hash)| {
+    let _library = slot.library.lock().await;
+    Ok(credentials_of(state, &slot, id).await?.is_some_and(|(token_hash, member_hash)| {
         constant_time_eq(member_hash.as_ref().unwrap_or(&token_hash), hash)
     }))
 }
 
-/// A library's token and member hashes, from its log's header alone; `None` for a library there is no log of.
-async fn header_of(
+/// A library's token and member hashes; `None` for a library nobody has written or one that was retired.
+async fn credentials_of(
     state: &AppState,
     slot: &LibrarySlot,
     id: &str,
 ) -> io::Result<Option<([u8; 32], Option<[u8; 32]>)>> {
     match authority(state, slot, id).await? {
-        AUTHORITY_MOVED => return Ok(None),
-        AUTHORITY_V3 => {
-            let manager = Arc::clone(&state.library_v3);
-            let owned_id = id.to_owned();
-            return tokio::task::spawn_blocking(move || manager.credentials(&owned_id))
-                .await
-                .map_err(io::Error::other)?
-                .map_err(v3_io);
-        }
-        AUTHORITY_V2 => {}
+        AUTHORITY_MOVED | AUTHORITY_ABSENT => return Ok(None),
+        AUTHORITY_V3 => {}
         _ => unreachable!("authority returns only known states"),
     }
-    let Some(file) = state.store.open_file(NS, id, EXT).await? else { return Ok(None) };
-    read_header(&mut BufReader::new(file)).await
+    let manager = Arc::clone(&state.library_v3);
+    let owned_id = id.to_owned();
+    tokio::task::spawn_blocking(move || manager.credentials(&owned_id))
+        .await
+        .map_err(io::Error::other)?
+        .map_err(v3_io)
 }
 
 /// Whether `member` (`<id>:<token>`) names another library on this store and its token. Naming the library being
@@ -2565,7 +2192,7 @@ async fn holds_another(state: &AppState, id: &str, member: Option<&str>) -> io::
     }
     let hash: [u8; 32] = Sha256::digest(token.as_bytes()).into();
     let slot = state.libraries.slot(other, state.now());
-    Ok(header_of(state, &slot, other).await?.is_some_and(|(token_hash, member_hash)| {
+    Ok(credentials_of(state, &slot, other).await?.is_some_and(|(token_hash, member_hash)| {
         constant_time_eq(member_hash.as_ref().unwrap_or(&token_hash), &hash)
     }))
 }
@@ -2624,19 +2251,15 @@ where
     }
     let hash: [u8; 32] = Sha256::digest(token.as_bytes()).into();
     let slot = state.libraries.slot(id, state.now());
-    let library = slot.library.lock().await;
-    let current = if let Some(library) = library.as_ref() {
-        constant_time_eq(library.member_hash.as_ref().unwrap_or(&library.token_hash), &hash)
-    } else {
-        match header_of(state, &slot, id).await {
-            Ok(Some((token_hash, member_hash))) => {
-                constant_time_eq(member_hash.as_ref().unwrap_or(&token_hash), &hash)
-            }
-            Ok(None) => false,
-            Err(reason) => {
-                eprintln!("library member commit check: {reason}");
-                false
-            }
+    let _library = slot.library.lock().await;
+    let current = match credentials_of(state, &slot, id).await {
+        Ok(Some((token_hash, member_hash))) => {
+            constant_time_eq(member_hash.as_ref().unwrap_or(&token_hash), &hash)
+        }
+        Ok(None) => false,
+        Err(reason) => {
+            eprintln!("library member commit check: {reason}");
+            false
         }
     };
     if !current {
@@ -2773,191 +2396,6 @@ async fn member_wire_minimum(state: &AppState, id: &str, member: Option<&str>) -
     Ok(Some(protocol_for(state, other).await?.map_or(2, |protocol| protocol.wire_min.min(4))))
 }
 
-/// Read one bounded log line. Even a corrupt/no-newline log cannot allocate its whole file.
-async fn log_read(reader: &mut BufReader<tokio::fs::File>) -> io::Result<Vec<u8>> {
-    let mut line = Vec::new();
-    (&mut *reader).take((MAX_LOG_LINE + 1) as u64).read_until(b'\n', &mut line).await?;
-    if line.len() > MAX_LOG_LINE {
-        return Err(full());
-    }
-    Ok(line)
-}
-
-/// A log's token and member hashes, from its first line. `None` when that line was never finished — an empty
-/// log, or a header without its newline: the first write failed or was cut short, and nobody was told it landed.
-async fn read_header(
-    reader: &mut BufReader<tokio::fs::File>,
-) -> io::Result<Option<([u8; 32], Option<[u8; 32]>)>> {
-    let first = log_read(reader).await?;
-    if !first.ends_with(b"\n") {
-        return Ok(None);
-    }
-    log_header(&first).map(Some)
-}
-
-fn log_header(line: &[u8]) -> io::Result<([u8; 32], Option<[u8; 32]>)> {
-    let header: Value = serde_json::from_slice(line).map_err(io::Error::other)?;
-    let token = header
-        .get("token")
-        .and_then(Value::as_str)
-        .and_then(from_hex32)
-        .ok_or_else(|| io::Error::other("unreadable library log header"))?;
-    let member = match header.get("member") {
-        None => None,
-        Some(value) => Some(
-            value
-                .as_str()
-                .and_then(from_hex32)
-                .ok_or_else(|| io::Error::other("unreadable library member hash"))?,
-        ),
-    };
-    Ok((token, member))
-}
-
-/// Replay incrementally under the same byte limit as writes. Historical versions are discarded
-/// as they are replaced, and other cached libraries leave room before replay begins.
-async fn load(
-    state: &AppState,
-    slot: &Arc<LibrarySlot>,
-    loaded: &mut Option<Library>,
-    id: &str,
-) -> io::Result<()> {
-    if loaded.is_some() {
-        return Ok(());
-    }
-    let Some(file) = state.store.open_file(NS, id, EXT).await? else { return Ok(()) };
-    // Charge the worst-case library before replay starts. Distinct cold libraries may replay concurrently, but
-    // their temporary row maps still fit the same aggregate cap; the reservation shrinks to the exact charge.
-    let reserved = state.library_limits.library_bytes;
-    let mut reservation = match state.libraries.reserve(id, slot, 0, reserved, state.library_limits) {
-        Ok(reservation) => reservation,
-        Err(reason) if is_replay_busy(&reason) => {
-            state.metrics.record_library_replay_busy();
-            eprintln!(
-                "library replay busy: library={} retry_after_ms={REPLAY_BUSY_RETRY_MS}",
-                &id[..id.len().min(8)]
-            );
-            return Err(reason);
-        }
-        Err(reason) => return Err(reason),
-    };
-    let replayed = replay(state, id, file).await;
-    match replayed {
-        Ok(Some(library)) => {
-            reservation.resize(library.bytes)?;
-            *loaded = Some(library);
-            reservation.commit();
-            Ok(())
-        }
-        Ok(None) => {
-            reservation.resize(0)?;
-            reservation.commit();
-            Ok(())
-        }
-        Err(error) => Err(error),
-    }
-}
-
-async fn replay(state: &AppState, id: &str, file: tokio::fs::File) -> io::Result<Option<Library>> {
-    let mut reader = BufReader::new(file);
-    let Some((token_hash, member_hash)) = read_header(&mut reader).await? else {
-        // Left by a first write that never finished; the library was never started.
-        state.store.delete_file(NS, id, EXT).await?;
-        return Ok(None);
-    };
-    let mut lib = Library {
-        token_hash,
-        member_hash,
-        head: 0,
-        rows: HashMap::new(),
-        sequence: BTreeMap::new(),
-        lines: 0,
-        bytes: LIBRARY_OVERHEAD,
-    };
-    let mut repair = false;
-    loop {
-        let bytes = log_read(&mut reader).await?;
-        if bytes.is_empty() {
-            break;
-        }
-        let line = match serde_json::from_slice::<Line>(&bytes) {
-            Ok(line) => line,
-            Err(_) if !bytes.ends_with(b"\n") => {
-                repair = true;
-                break;
-            }
-            Err(e) => match glued(&bytes) {
-                Some(line) => {
-                    repair = true;
-                    line
-                }
-                None => return Err(io::Error::other(e)),
-            },
-        };
-        if !valid_hex_id(&line.k) || line.v.len() > MAX_VALUE {
-            return Err(full());
-        }
-        let fragment = row_fragment(line.s, &line.k, &line.v);
-        let previous = lib.rows.get(&line.k).map_or(0, |r| row_bytes(&line.k, &r.v, r.fragment.len()));
-        let needed = lib.bytes - previous + row_bytes(&line.k, &line.v, fragment.len());
-        if needed > state.library_limits.library_bytes
-            || (!lib.rows.contains_key(&line.k) && lib.rows.len() >= MAX_ROWS)
-        {
-            return Err(full());
-        }
-        lib.bytes = needed;
-        lib.head = lib.head.max(line.s);
-        if let Some(previous) =
-            lib.rows.insert(line.k.clone(), Row { seq: line.s, v: Arc::from(line.v), fragment })
-        {
-            lib.sequence.remove(&previous.seq);
-        }
-        lib.sequence.insert(line.s, line.k);
-        lib.lines += 1;
-        repair |= !bytes.ends_with(b"\n");
-    }
-    if repair {
-        compact(state, id, &mut lib).await?;
-    }
-    Ok(Some(lib))
-}
-
-/// The write in a line that begins with the fragment of an append that failed part-way, before appends were cut
-/// back on failure: the whole line glued on after it. A line starts `{"s":`, which a value, escaped, cannot hold.
-fn glued(bytes: &[u8]) -> Option<Line> {
-    const START: &[u8] = br#"{"s":"#;
-    let at = bytes.windows(START.len()).rposition(|w| w == START).filter(|&at| at > 0)?;
-    serde_json::from_slice(&bytes[at..]).ok()
-}
-
-/// Rewrite the log as its header and the live rows, in sequence order.
-async fn compact(state: &AppState, id: &str, lib: &mut Library) -> io::Result<()> {
-    let mut rows: Vec<(&String, &Row)> = lib.rows.iter().collect();
-    rows.sort_by_key(|(_, r)| r.seq);
-    let mut out = header_line(&lib.token_hash, lib.member_hash.as_ref());
-    for (k, r) in rows {
-        out.push_str(&log_line(r.seq, k, &r.v));
-    }
-    state.store.replace_file(NS, id, EXT, out.as_bytes()).await?;
-    lib.lines = lib.rows.len();
-    // The rename is on disk only once the directory is synced: until then a power loss could bring back the log
-    // this one replaced.
-    state.store.sync_dir(NS).await
-}
-
-fn header_line(token_hash: &[u8; 32], member_hash: Option<&[u8; 32]>) -> String {
-    let mut header = json!({ "token": crate::hex(token_hash) });
-    if let Some(member_hash) = member_hash {
-        header["member"] = json!(crate::hex(member_hash));
-    }
-    format!("{}\n", header)
-}
-
-fn log_line(seq: u64, k: &str, v: &str) -> String {
-    let line = Line { s: seq, k: k.to_owned(), v: v.to_owned() };
-    format!("{}\n", serde_json::to_string(&line).expect("a log line always serialises"))
-}
-
 /// The batch's writes, or `None` if any is malformed or a key repeats. Read straight into the writes, borrowing from
 /// the body: no JSON tree is built for a 2 MiB batch, and each value is copied once, into its write.
 fn parse_writes(body: &[u8]) -> Option<Vec<Write>> {
@@ -2993,24 +2431,12 @@ pub(crate) fn valid_hex_id(s: &str) -> bool {
     (16..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn from_hex32(s: &str) -> Option<[u8; 32]> {
-    if s.len() != 64 {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, byte) in out.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()?;
-    }
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::handler::tests::{body_json, Harness};
     use axum::http::StatusCode;
     use serde_json::{json, Value};
     use sha2::Digest;
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     const LIB: &str = "0123456789abcdef0123456789abcdef";
@@ -3313,64 +2739,6 @@ mod tests {
         );
         drop(held);
         assert_eq!(same.await.0, StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn an_abandoned_cache_reservation_restores_the_exact_charge() {
-        let h = Harness::new();
-        let before = h.state.libraries.cached_bytes().await;
-        let slot = h.state.libraries.slot(LIB, h.state.now());
-        let held = slot.library.lock().await;
-        {
-            let _cancelled = h.state.libraries.reserve(LIB, &slot, 0, 128, h.state.library_limits).unwrap();
-            assert_eq!(h.state.libraries.cached_bytes().await, before + 128);
-        }
-        assert_eq!(h.state.libraries.cached_bytes().await, before);
-        drop(held);
-
-        let cold = h.state.libraries.slot(LIB2, h.state.now());
-        {
-            let _cancelled = h
-                .state
-                .libraries
-                .reserve(LIB2, &cold, 0, h.state.library_limits.library_bytes, h.state.library_limits)
-                .unwrap();
-            assert_eq!(h.state.libraries.cached_len().await, 1);
-        }
-        assert_eq!(h.state.libraries.cached_bytes().await, before);
-        assert_eq!(h.state.libraries.cached_len().await, 0);
-    }
-
-    #[tokio::test]
-    async fn aggregate_replay_pressure_is_retryable_without_raising_the_cache_cap() {
-        let root = Harness::new();
-        write_legacy(&root, &[(1, K1, "kept")]);
-        let h = bounded(&root, 1_024, 2_048);
-        let first = h.state.libraries.slot("1111111111111111", h.state.now());
-        let second = h.state.libraries.slot("2222222222222222", h.state.now());
-        let first_reservation =
-            h.state.libraries.reserve("1111111111111111", &first, 0, 1_024, h.state.library_limits).unwrap();
-        let _second_reservation =
-            h.state.libraries.reserve("2222222222222222", &second, 0, 1_024, h.state.library_limits).unwrap();
-
-        let refused =
-            h.send("GET", &format!("/lib/{LIB}/changes"), None, &[("x-den-library-token", TOKEN)]).await;
-        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(refused.headers()[axum::http::header::RETRY_AFTER], "1");
-        assert_eq!(refused.headers()[axum::http::header::CACHE_CONTROL], "no-store");
-        assert_eq!(body_json(refused).await, json!({"error":"library_busy"}));
-        assert!(
-            h.state.metrics.render().contains("den_edge_library_replay_busy_total 1"),
-            "the transient refusal is observable"
-        );
-        assert_eq!(h.state.libraries.cached_bytes().await, 2_048, "the cache cap was not exceeded");
-
-        drop(first_reservation);
-        assert_eq!(
-            changes(&h, TOKEN, "").await.0,
-            StatusCode::OK,
-            "the same request succeeds after pressure clears"
-        );
     }
 
     /// The store's generation survives a restart; a store that comes back without it — restored from a backup,
@@ -4176,10 +3544,6 @@ mod tests {
         let restarted = Harness::in_dir(h.dir.clone());
         assert!(super::is_member(&restarted.state, Some(&claim)).await);
         assert!(!super::is_member(&restarted.state, Some(&format!("{LIB}:{TOKEN}"))).await);
-        assert!(
-            restarted.state.libraries.cached_len().await == 0,
-            "a member check reads the header, and loads no library"
-        );
         let replaced = restarted
             .send(
                 "PUT",
@@ -4251,30 +3615,8 @@ mod tests {
         assert_eq!(all["head"], 41);
     }
 
-    #[tokio::test]
-    async fn every_unpublished_migration_prefix_keeps_v2_authoritative() {
-        let fixture = Harness::new();
-        write_legacy(&fixture, &[(1, K1, "old")]);
-        let temporary = fixture.state.library_v3.path(LIB).with_extension("redb.tmp");
-        std::fs::write(&temporary, b"abandoned-before-publish").unwrap();
-        let first = Harness::in_dir(fixture.dir.clone());
-        assert_eq!(changes(&first, TOKEN, "").await.1["entries"][0]["v"], "old");
-        assert!(!temporary.exists(), "the abandoned temporary database was removed");
-
-        // Database rename completed but the marker did not: the stale v2 log must win and deterministically
-        // rebuild the database, never dual-read its head.
-        first.state.store.delete_file(super::NS, LIB, super::FORMAT_EXT).await.unwrap();
-        drop(first);
-        let second = Harness::in_dir(fixture.dir.clone());
-        assert_eq!(changes(&second, TOKEN, "").await.1["entries"][0]["v"], "old");
-        assert_eq!(
-            second.state.store.get_file(super::NS, LIB, super::FORMAT_EXT).await.unwrap(),
-            Some(super::FORMAT_V3.to_vec())
-        );
-    }
-
     /// What a first write leaves when its request is dropped (the client navigated away) after the database was made
-    /// but before the format marker was written: a database answering reads, with no marker and no v2 log.
+    /// but before the format marker was written: a database answering reads, with no marker.
     fn unpublished_database(h: &Harness, rows: &[(&str, &str)]) -> super::v3::Protocol {
         let token_hash: [u8; 32] = sha2::Sha256::digest(TOKEN.as_bytes()).into();
         let store = h.state.library_v3.library(LIB, token_hash).unwrap();
@@ -4321,9 +3663,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_published_or_unknown_marker_never_falls_back_to_the_v2_log() {
+    async fn an_unknown_marker_or_a_marker_without_its_database_is_an_error() {
         let h = Harness::new();
-        write_legacy(&h, &[(1, K1, "old")]);
         h.state.store.replace_file(super::NS, LIB, super::FORMAT_EXT, b"99\n").await.unwrap();
         h.state.store.sync_dir(super::NS).await.unwrap();
         assert_eq!(changes(&h, TOKEN, "").await.0, StatusCode::INTERNAL_SERVER_ERROR);
@@ -4332,10 +3673,6 @@ mod tests {
         h.state.store.sync_dir(super::NS).await.unwrap();
         assert!(!h.state.library_v3.path(LIB).exists());
         assert_eq!(changes(&h, TOKEN, "").await.0, StatusCode::INTERNAL_SERVER_ERROR);
-
-        h.state.store.delete_file(super::NS, LIB, super::FORMAT_EXT).await.unwrap();
-        let restarted = Harness::in_dir(h.dir.clone());
-        assert_eq!(changes(&restarted, TOKEN, "").await.1["entries"][0]["v"], "old");
     }
 
     #[tokio::test]
@@ -4353,60 +3690,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_v2_log_is_kept_for_thirty_days_after_the_switch_and_then_removed() {
-        let h = Harness::new();
-        write_legacy(&h, &[(1, K1, "old")]);
-        h.advance(super::V2_LOG_GRACE_MS + 1);
-        super::retire_v2_log(&h.state, LIB).await.unwrap();
-        assert!(log_path(&h).exists(), "without a v3 marker the log is the library");
-
-        // A write migrates the library and publishes the marker beside the old log.
-        assert_eq!(batch(&h, TOKEN, json!([{ "k": K1, "base": 1, "v": "two" }])).await.0, StatusCode::OK);
-        assert!(log_path(&h).exists());
-        let marker =
-            h.dir.join("lib").join(format!("{}.format", crate::hex(&sha2::Sha256::digest(LIB.as_bytes()))));
-        let switched = std::time::UNIX_EPOCH + std::time::Duration::from_millis(h.state.now());
-        std::fs::File::options().write(true).open(marker).unwrap().set_modified(switched).unwrap();
-
-        h.advance(super::V2_LOG_GRACE_MS - 1);
-        assert_eq!(batch(&h, TOKEN, json!([{ "k": K1, "base": 2, "v": "three" }])).await.0, StatusCode::OK);
-        assert!(log_path(&h).exists(), "kept for the whole grace period");
-        h.advance(1);
-        assert_eq!(batch(&h, TOKEN, json!([{ "k": K1, "base": 3, "v": "four" }])).await.0, StatusCode::OK);
-        assert!(!log_path(&h).exists(), "removed once it has passed");
-
-        let restarted = Harness::in_dir(h.dir.clone());
-        assert_eq!(
-            changes(&restarted, TOKEN, "").await.1["entries"],
-            json!([{ "k": K1, "seq": 4, "v": "four" }])
-        );
-    }
-
-    #[tokio::test]
     async fn compaction_waits_out_a_staged_rewrite_and_follows_the_next_write() {
         let h = Harness::new();
         let token_hash: [u8; 32] = sha2::Sha256::digest(TOKEN.as_bytes()).into();
-        let mut library = super::Library {
-            token_hash,
-            member_hash: None,
-            head: 0,
-            rows: HashMap::new(),
-            sequence: std::collections::BTreeMap::new(),
-            lines: 0,
-            bytes: 0,
-        };
-        for number in 0..2000u64 {
-            let key = format!("{number:016x}");
-            let value: Arc<str> = Arc::from("s".repeat(4000));
-            library.head += 1;
-            let fragment = super::row_fragment(library.head, &key, &value);
-            library.rows.insert(key, super::Row { seq: library.head, v: value, fragment });
-        }
-        h.state.library_v3.import_v2(LIB, &library).unwrap();
+        let head = h.state.library_v3.seed(LIB, token_hash, 2000, 4000).unwrap();
         h.state.store.replace_file(super::NS, LIB, super::FORMAT_EXT, super::FORMAT_V3).await.unwrap();
         let store = h.state.library_v3.existing_library(LIB, token_hash).unwrap();
         let kept = [super::v3::RewriteRow { key: K1.to_owned(), value: "kept".to_owned() }];
-        store.rewrite(library.head, &kept, 2, h.state.library_limits.stored_bytes).unwrap();
+        store.rewrite(head, &kept, 2, h.state.library_limits.stored_bytes).unwrap();
         let path = h.state.library_v3.path(LIB);
         let sparse = std::fs::metadata(&path).unwrap().len();
 
@@ -4420,7 +3711,7 @@ mod tests {
             .send("DELETE", &format!("/lib/{LIB}/rewrite/{rewrite}"), None, &[("x-den-library-token", TOKEN)])
             .await;
         assert_eq!(aborted.status(), StatusCode::OK);
-        let head = library.head + 1;
+        let head = head + 1;
         assert_eq!(
             batch(&h, TOKEN, json!([{ "k": K1, "base": head, "v": "after" }])).await.0,
             StatusCode::OK
@@ -4508,7 +3799,7 @@ mod tests {
         );
     }
 
-    /// A library idle for an hour leaves memory, and comes back from its log when asked for.
+    /// A library idle for an hour leaves the registry, and answers again from its database when asked for.
     #[tokio::test]
     async fn an_idle_library_leaves_memory_and_comes_back() {
         let h = Harness::new();
@@ -4517,12 +3808,11 @@ mod tests {
         let other = "fedcba9876543210fedcba9876543210";
         let body = json!({ "writes": [{ "k": K2, "base": 0, "v": "x" }] }).to_string();
         h.send("POST", &format!("/lib/{other}/batch"), Some(body), &[("x-den-library-token", "other")]).await;
-        assert_eq!(h.state.libraries.cached_len().await, 0, "v3 retains no replayed row map");
         assert_eq!(changes(&h, TOKEN, "").await.1["entries"][0]["v"], "kept");
     }
 
     #[tokio::test]
-    async fn an_active_v3_slot_keeps_its_cached_authority_without_a_legacy_row_map() {
+    async fn an_active_v3_slot_keeps_its_cached_authority() {
         let h = Harness::new();
         batch(&h, TOKEN, json!([{ "k": K1, "base": 0, "v": "kept" }])).await;
         let first = h.state.libraries.slot(LIB, h.state.now());
@@ -4532,7 +3822,6 @@ mod tests {
         drop(second);
         let third = h.state.libraries.slot(LIB, h.state.now());
         assert_eq!(third.authority.load(super::Ordering::Acquire), super::AUTHORITY_V3);
-        assert_eq!(h.state.libraries.cached_len().await, 0, "v3 retains no replayed rows");
     }
 
     #[tokio::test]
@@ -4545,70 +3834,20 @@ mod tests {
         assert_eq!(h.state.libraries.registry.lock().unwrap().slots.len(), super::MAX_CACHED_LIBRARIES);
     }
 
-    /// A crash mid-append leaves the last line cut short. It is dropped, and the next write is not fused
-    /// onto it.
-    #[tokio::test]
-    async fn a_torn_last_line_is_dropped_and_the_log_stays_readable() {
-        let h = Harness::new();
-        write_legacy(&h, &[(1, K1, "whole")]);
-        let log = log_path(&h);
-        let mut text = std::fs::read_to_string(&log).unwrap();
-        text.push_str(r#"{"s":2,"k":"bbbbbbbbbbbbbbbb","v":"torn"#);
-        std::fs::write(&log, text).unwrap();
-
-        let restarted = Harness::in_dir(h.dir.clone());
-        assert_eq!(changes(&restarted, TOKEN, "").await.1["head"], 1);
-        batch(&restarted, TOKEN, json!([{ "k": K2, "base": 0, "v": "after" }])).await;
-        let again = Harness::in_dir(h.dir.clone());
-        let (_, all) = changes(&again, TOKEN, "").await;
-        assert_eq!(
-            all["entries"],
-            json!([{ "k": K1, "seq": 1, "v": "whole" }, { "k": K2, "seq": 2, "v": "after" }])
-        );
-    }
-
     fn log_path(h: &Harness) -> std::path::PathBuf {
         h.dir.join("lib").join(format!("{}.log", crate::hex(&sha2::Sha256::digest(LIB.as_bytes()))))
     }
 
-    fn write_legacy(h: &Harness, rows: &[(u64, &str, &str)]) {
-        let token_hash: [u8; 32] = sha2::Sha256::digest(TOKEN.as_bytes()).into();
-        let mut log = super::header_line(&token_hash, None);
-        for (sequence, key, value) in rows {
-            log.push_str(&super::log_line(*sequence, key, value));
-        }
-        std::fs::write(log_path(h), log).unwrap();
-    }
-
-    /// An append that failed part-way left its first bytes behind, and the next write was glued onto them: a
-    /// line ending in a newline that is no JSON. The glued write is kept; the fragment, which nobody was told
-    /// landed, is not.
+    /// A `.log` file left in the library directory by a release that stored libraries as append logs is never
+    /// read: its id is a library nobody has written, whatever the file holds, and a first write starts a database
+    /// beside it.
     #[tokio::test]
-    async fn a_fragment_a_failed_append_left_mid_log_is_dropped_on_load() {
-        let h = Harness::new();
-        write_legacy(&h, &[(1, K1, "whole")]);
-        let mut text = std::fs::read_to_string(log_path(&h)).unwrap();
-        text.push_str(r#"{"s":2,"k":"bbbbbbbbbbbbbbbb","v":"fail"#);
-        text.push_str(&super::log_line(2, K2, "glued"));
-        text.push_str(&super::log_line(3, K1, "after"));
-        std::fs::write(log_path(&h), text).unwrap();
-
-        let restarted = Harness::in_dir(h.dir.clone());
-        let (status, all) = changes(&restarted, TOKEN, "").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            all["entries"],
-            json!([{ "k": K2, "seq": 2, "v": "glued" }, { "k": K1, "seq": 3, "v": "after" }])
-        );
-        let again = Harness::in_dir(h.dir.clone());
-        assert_eq!(changes(&again, TOKEN, "").await.1["head"], 3, "the log was rewritten whole");
-    }
-
-    /// A first write that never finished leaves an empty log or a torn header. Nobody was told it landed, so the
-    /// library does not exist: it can be started again, and nothing answers 500.
-    #[tokio::test]
-    async fn an_empty_or_torn_header_is_a_library_that_was_never_started() {
-        for leftover in ["", r#"{"token":"01"#] {
+    async fn a_leftover_append_log_is_ignored() {
+        for leftover in [
+            "",
+            r#"{"token":"01"#,
+            "{\"token\":\"01\"}\n{\"s\":1,\"k\":\"aaaaaaaaaaaaaaaa\",\"v\":\"old\"}\n",
+        ] {
             let h = Harness::new();
             std::fs::write(log_path(&h), leftover).unwrap();
             assert_eq!(changes(&h, TOKEN, "").await.0, StatusCode::NOT_FOUND, "{leftover:?}");
@@ -4624,16 +3863,16 @@ mod tests {
         }
     }
 
-    fn bounded(h: &Harness, library_bytes: usize, cache_bytes: usize) -> Harness {
+    fn bounded(h: &Harness, stored_bytes: usize) -> Harness {
         Harness::in_dir_with(h.dir.clone(), |state| {
-            state.library_limits = super::Limits { library_bytes, cache_bytes, stored_bytes: library_bytes };
+            state.library_limits = super::Limits { stored_bytes, ..Default::default() };
         })
     }
 
     #[tokio::test]
     async fn byte_limit_refuses_growth_atomically_but_allows_shrinking_and_reload() {
         let root = Harness::new();
-        let h = bounded(&root, 1900, 3800);
+        let h = bounded(&root, 1900);
         let two = json!([{ "k": K1, "base": 0, "v": "x".repeat(800) },
             { "k": K2, "base": 0, "v": "y".repeat(800) }]);
         assert_eq!(batch(&h, TOKEN, two).await.0, StatusCode::OK);
@@ -4646,25 +3885,21 @@ mod tests {
             batch(&h, TOKEN, json!([{ "k": third, "base": 0, "v": "z".repeat(800) }])).await.0,
             StatusCode::OK
         );
-        let reopened = bounded(&root, 1900, 3800);
+        let reopened = bounded(&root, 1900);
         assert_eq!(changes(&reopened, TOKEN, "").await.1["head"], 4);
     }
 
-    /// A v3 library lives in its file: what it may hold is `stored_bytes` of keys and values, not the legacy
-    /// in-memory `library_bytes` or its `2(k + v) + fragment + 192` charge, which overstated a library ~3×.
+    /// A library lives in its file: what it may hold is `stored_bytes` of keys and values.
     #[tokio::test]
-    async fn a_v3_library_is_full_at_stored_bytes_of_its_keys_and_values() {
+    async fn a_library_is_full_at_stored_bytes_of_its_keys_and_values() {
         let root = Harness::new();
-        let h = Harness::in_dir_with(root.dir.clone(), |state| {
-            state.library_limits =
-                super::Limits { library_bytes: 1900, cache_bytes: 3800, stored_bytes: 5000 };
-        });
+        let h = bounded(&root, 5000);
         let writes = |v: char| {
             json!([{ "k": K1, "base": 0, "v": v.to_string().repeat(100) },
                 { "k": K2, "base": 0, "v": v.to_string().repeat(100) },
                 { "k": "cccccccccccccccc", "base": 0, "v": v.to_string().repeat(100) }])
         };
-        // Three rows of 116 stored bytes each; the legacy charge, ~560 each plus 512, was already past 1,900.
+        // Three rows of 116 stored bytes each.
         assert_eq!(batch(&h, TOKEN, writes('x')).await.0, StatusCode::OK);
         let fourth = |length: usize| json!([{ "k": "dddddddddddddddd", "base": 0, "v": "w".repeat(length) }]);
         let room = 5000 - 3 * 116 - 16;
@@ -4673,53 +3908,6 @@ mod tests {
             (StatusCode::PAYLOAD_TOO_LARGE, json!({"error":"library_full"}))
         );
         assert_eq!(batch(&h, TOKEN, fourth(room)).await.0, StatusCode::OK, "exactly at the cap");
-    }
-
-    #[tokio::test]
-    async fn cached_libraries_are_evicted_by_bytes_and_reload_with_their_auth_intact() {
-        let root = Harness::new();
-        let h = bounded(&root, 1200, 2000);
-        for n in 0..4 {
-            let id = format!("{n:016x}");
-            let body = json!({ "writes": [{ "k": K1, "base": 0, "v": "x".repeat(100) }] });
-            assert_eq!(
-                h.send(
-                    "POST",
-                    &format!("/lib/{id}/batch"),
-                    Some(body.to_string()),
-                    &[("x-den-library-token", TOKEN)]
-                )
-                .await
-                .status(),
-                StatusCode::OK
-            );
-            assert!(h.state.libraries.cached_bytes().await <= 2000);
-        }
-        assert!(h.state.libraries.cached_len().await < 4);
-        let path = "/lib/0000000000000000/changes";
-        assert_eq!(
-            h.send("GET", path, None, &[("x-den-library-token", "wrong")]).await.status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            body_json(h.send("GET", path, None, &[("x-den-library-token", TOKEN)]).await).await["entries"][0]
-                ["v"],
-            "x".repeat(100)
-        );
-    }
-
-    #[tokio::test]
-    async fn oversized_legacy_logs_are_not_loaded_or_modified_and_the_owner_can_delete_them() {
-        let root = Harness::new();
-        let large = "x".repeat(1024);
-        write_legacy(&root, &[(1, K1, &large)]);
-        let original = root.state.store.get_file(super::NS, LIB, super::EXT).await.unwrap();
-        let h = bounded(&root, 1024, 2048);
-        assert_eq!(changes(&h, TOKEN, "").await.0, StatusCode::PAYLOAD_TOO_LARGE);
-        assert_eq!(h.state.libraries.cached_len().await, 0);
-        assert_eq!(h.state.store.get_file(super::NS, LIB, super::EXT).await.unwrap(), original);
-        assert_eq!(delete(&h, "wrong").await, StatusCode::FORBIDDEN);
-        assert_eq!(delete(&h, TOKEN).await, StatusCode::OK);
     }
 
     #[tokio::test]
