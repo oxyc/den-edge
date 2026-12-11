@@ -286,13 +286,19 @@ async function setup(
             title: 'Episode.1080p.WEB.mkv',
             url: 'http://scout.internal/p/ready',
             behaviorHints: { filename: 'Episode.1080p.WEB.mkv' },
-            attributes: { cached: true, resolution: '1080p', audio: 'AAC', sizeBytes: 1024 ** 3 },
+            attributes: { resolution: '1080p', audio: 'AAC', sizeBytes: 1024 ** 3 },
+            denSource: { sourceOptionId: 'src_ready', readiness: 'ready', actions: ['play'] },
           },
           {
             title: 'Episode.4K.mkv',
             url: 'http://scout.internal/p/download',
             behaviorHints: { filename: 'Episode.4K.mkv' },
-            attributes: { cached: false, resolution: '2160p', seeders: 10 },
+            attributes: { resolution: '2160p' },
+            denSource: {
+              sourceOptionId: 'src_download',
+              readiness: 'unavailable',
+              actions: ['prepare'],
+            },
           },
         ],
       },
@@ -837,7 +843,8 @@ test('retained Detail drops a source answer that completes while another identit
               title: call === 0 ? 'Stale.mkv' : 'Fresh.mkv',
               url: 'http://scout.internal/p/ready',
               behaviorHints: { filename: call === 0 ? 'Stale.mkv' : 'Fresh.mkv' },
-              attributes: { cached: true, resolution: '1080p' },
+              attributes: { resolution: '1080p' },
+              denSource: { sourceOptionId: 'src_ready', readiness: 'ready', actions: ['play'] },
             },
           ],
           den:
@@ -916,9 +923,21 @@ test('an empty early title list discloses late work without claiming authoritati
   }
 });
 
-/** One release of each readiness, with Hearth's neutral `denSource` and without it (a legacy Scout answer). */
-const neutral = (readiness, actions = []) => ({
-  denSource: { sourceOptionId: `src_${readiness}`, contentRef: 'content_x', readiness, actions },
+/** source-presentation-v1 for a release that plays now. */
+const readyNow = { sourceOptionId: 'src_ready', readiness: 'ready', actions: ['play'] };
+
+/**
+ * One release of each readiness with Hearth's neutral `denSource`, and releases without it (a legacy answer): those
+ * are unknown whatever provider attributes they carry, since readiness comes from `denSource` alone.
+ */
+const neutral = (readiness, actions = [], media) => ({
+  denSource: {
+    sourceOptionId: `src_${readiness}`,
+    contentRef: 'content_x',
+    readiness,
+    actions,
+    ...(media ? { media } : {}),
+  },
 });
 const release = (filename, attributes, extra = {}) => ({
   title: filename,
@@ -930,35 +949,31 @@ const release = (filename, attributes, extra = {}) => ({
 const readinessReleases = [
   release(
     'Ready.1080p.mkv',
-    { cached: true, resolution: '1080p', sizeBytes: 2 * 1024 ** 3 },
-    neutral('ready', ['play']),
+    { resolution: '1080p' },
+    neutral('ready', ['play'], { sizeBytes: 2 * 1024 ** 3 }),
   ),
-  release('Preparing.Known.mkv', { cached: false, seeders: 3 }, neutral('preparing')),
-  release('Preparing.Unknown.mkv', {}, neutral('preparing')),
-  release(
-    'Unavailable.NoSeeders.mkv',
-    { cached: false, seeders: 0 },
-    neutral('unavailable', ['prepare']),
-  ),
+  release('Preparing.Known.mkv', {}, neutral('preparing')),
+  release('Preparing.Sized.mkv', { sizeBytes: 3 * 1024 ** 3 }, neutral('preparing')),
+  release('Unavailable.mkv', {}, neutral('unavailable', ['prepare'])),
   release('Unknown.mkv', { resolution: '2160p', hdr: true }, neutral('unknown')),
-  release('Legacy.Ready.mkv', { cached: true, audio: 'AAC', audioLanguages: ['en'], probed: true }),
-  release('Legacy.Download.mkv', {
-    cached: false,
-    seeders: 12,
-    sizeBytes: 1024 ** 3,
-    packSizeBytes: 20 * 1024 ** 3,
+  release('Legacy.Cached.mkv', {
+    cached: true,
+    audio: 'AAC',
+    audioLanguages: ['en'],
+    probed: true,
   }),
-  release('Legacy.Unknown.Pack.mkv', { packSizeBytes: 30 * 1024 ** 3 }),
+  release('Legacy.Uncached.mkv', { cached: false, seeders: 12, sizeBytes: 1024 ** 3 }),
+  release('Legacy.Pack.mkv', { packSizeBytes: 30 * 1024 ** 3 }),
 ];
 const readinessRows = [
   { text: '1080p 2.0 GB Ready.1080p.mkv Ready to play Play', ready: true },
-  { text: 'Preparing.Known.mkv Download needed', ready: false },
-  { text: 'Preparing.Unknown.mkv Availability unknown', ready: false },
-  { text: 'Unavailable.NoSeeders.mkv No seeders', ready: false },
+  { text: 'Preparing.Known.mkv Preparing', ready: false },
+  { text: '3.0 GB Preparing.Sized.mkv Preparing', ready: false },
+  { text: 'Unavailable.mkv Download needed', ready: false },
   { text: '4K HDR Unknown.mkv Availability unknown', ready: false },
-  { text: 'AAC Legacy.Ready.mkv Audio: en Ready to play Play', ready: true },
-  { text: '1.0 GB· from a 20.0 GB pack Legacy.Download.mkv Download needed', ready: false },
-  { text: '30.0 GB pack Legacy.Unknown.Pack.mkv Availability unknown', ready: false },
+  { text: 'AAC Legacy.Cached.mkv Audio: en Availability unknown', ready: false },
+  { text: '1.0 GB Legacy.Uncached.mkv Availability unknown', ready: false },
+  { text: 'Legacy.Pack.mkv Availability unknown', ready: false },
 ];
 for (const [name, order] of [
   ['a ready first release', [0, 1, 2, 3, 4, 5, 6, 7]],
@@ -1016,8 +1031,10 @@ test('Check for sources again asks scout afresh, past the cached list, and says 
     const asked = [];
     await page.route('**/scout/config/stream/**', (r) => {
       const url = new URL(r.request().url());
-      asked.push(url.search);
       const fresh = url.searchParams.get('fresh') === '1';
+      // Every ask is in source-presentation-v1 terms; what differs is whether it is fresh.
+      expect(url.searchParams.get('denSourcePresentationClient')).toBe('1');
+      asked.push(fresh ? 'fresh' : 'plain');
       return r.fulfill({
         headers: { 'cache-control': 'private, max-age=300' },
         json: {
@@ -1027,7 +1044,8 @@ test('Check for sources again asks scout afresh, past the cached list, and says 
                   title: 'Episode.1080p.WEB.mkv',
                   url: 'http://scout.internal/p/ready',
                   behaviorHints: { filename: 'Episode.1080p.WEB.mkv' },
-                  attributes: { cached: true, resolution: '1080p' },
+                  attributes: { resolution: '1080p' },
+                  denSource: readyNow,
                 },
               ]
             : [],
@@ -1047,9 +1065,9 @@ test('Check for sources again asks scout afresh, past the cached list, and says 
     await expect(page.getByRole('status').filter({ hasText: 'Found' })).toHaveText(
       'Found 1 source.',
     );
-    expect(asked).toContain('?fresh=1');
+    expect(asked).toContain('fresh');
     // The browser's copy of the plain address is replaced too, so a later ordinary look sees the new list.
-    await expect.poll(() => asked.filter((q) => q === '').length).toBeGreaterThan(0);
+    await expect.poll(() => asked.filter((q) => q === 'plain').length).toBeGreaterThan(0);
   } finally {
     await browser.close();
   }
@@ -1078,7 +1096,8 @@ test('an episode recheck cannot publish after its retained Detail loses and rega
                   title: 'Episode.1080p.WEB.mkv',
                   url: 'http://scout.internal/p/ready',
                   behaviorHints: { filename: 'Episode.1080p.WEB.mkv' },
-                  attributes: { cached: true, resolution: '1080p' },
+                  attributes: { resolution: '1080p' },
+                  denSource: readyNow,
                 },
               ]
             : [],
@@ -1136,7 +1155,8 @@ test('a held title lookup becomes truthful, reaches its deadline, and retries in
         title: name,
         url: 'http://scout.internal/p/ready',
         behaviorHints: { filename: name },
-        attributes: { cached: true, resolution: '1080p' },
+        attributes: { resolution: '1080p' },
+        denSource: readyNow,
       },
     ];
     await page.route('**/scout/config/stream/movie/**', async (route) => {
@@ -1203,7 +1223,8 @@ test('a source failure retries once when connectivity returns and does not storm
               title: 'Online.Again.1080p.mkv',
               url: 'http://scout.internal/p/ready',
               behaviorHints: { filename: 'Online.Again.1080p.mkv' },
-              attributes: { cached: true, resolution: '1080p' },
+              attributes: { resolution: '1080p' },
+              denSource: readyNow,
             },
           ],
           den: { answerKind: 'live', coverage: { sources: [] } },
@@ -1251,7 +1272,8 @@ test('a failed source recheck retains the admitted list and its recovery in plac
               title: 'Admitted.Movie.1080p.mkv',
               url: 'http://scout.internal/p/ready',
               behaviorHints: { filename: 'Admitted.Movie.1080p.mkv' },
-              attributes: { cached: true, resolution: '1080p' },
+              attributes: { resolution: '1080p' },
+              denSource: readyNow,
             },
           ],
           den: { answerKind: 'live', coverage: { sources: [] } },
@@ -1292,7 +1314,8 @@ test('a title refresh keeps its prior list when limited, exposes Retry, then adm
         title: name,
         url: 'http://scout.internal/p/ready',
         behaviorHints: { filename: name },
-        attributes: { cached: true, resolution: '1080p' },
+        attributes: { resolution: '1080p' },
+        denSource: readyNow,
       },
     ];
     await page.route('**/scout/config/stream/movie/**', (route) => {

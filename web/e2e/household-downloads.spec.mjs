@@ -139,7 +139,12 @@ async function routeHousehold(page, edge, hearthJobs) {
               title: release(n),
               url: n === 1 ? HEARTH.ticket : `${HEARTH.ticket}-${n}`,
               behaviorHints: { filename: release(n) },
-              attributes: { resolution: '1080p', cached: false, seeders: 12, sizeBytes: 2e9 },
+              attributes: { resolution: '1080p', sizeBytes: 2e9 },
+              denSource: {
+                sourceOptionId: `src_${n}`,
+                readiness: 'unavailable',
+                actions: ['prepare'],
+              },
             },
           ],
         },

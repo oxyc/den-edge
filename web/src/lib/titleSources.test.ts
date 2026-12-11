@@ -7,7 +7,6 @@ import {
   parseAnswer,
   parseSources,
   prepareSource,
-  rankable,
   scoutTicket,
   fetchSources,
 } from './titleSources';
@@ -68,20 +67,51 @@ it('asks and cancels only tickets on Scout’s or Hearth’s own ticket routes',
     'DELETE /den/p/T1?op=reannounce',
   ]);
 });
-it('preserves unknown readiness and only trusts supplied display metadata', () => {
+it('takes readiness and actions from denSource alone; a stream without it is unknown and grants nothing', () => {
+  const neutral = {
+    ...raw,
+    title: 'Neutral.mkv',
+    behaviorHints: {},
+    url: 'http://lan:8080/p/neutral',
+    denSource: {
+      sourceOptionId: 'src_1',
+      readiness: 'unavailable',
+      actions: ['prepare', 'prepare', 'rent'],
+      media: { sizeBytes: 4_000, languages: ['sv'] },
+    },
+  };
   const sources = parseSources(
-    { streams: [raw, raw, { ...raw, title: 'Other', behaviorHints: {}, attributes: {} }] },
+    {
+      streams: [
+        raw,
+        raw,
+        { ...raw, title: 'Other', behaviorHints: {}, attributes: {} },
+        neutral,
+        { ...neutral, title: 'Odd.mkv', denSource: { readiness: 'cached', actions: 'play' } },
+      ],
+    },
     addon,
     routes,
   )!;
-  expect(sources).toHaveLength(2);
+  expect(sources).toHaveLength(4);
+  // `cached: false` in Scout's attributes is not readiness.
   expect(sources[0]).toMatchObject({
-    cached: false,
+    readiness: 'unknown',
+    actions: [],
+    size: 1000,
     badges: ['4K', 'HDR'],
     bingeGroup: 'season-pack-hash',
   });
-  expect(sources[1]!.cached).toBeUndefined();
-  expect(sources[1]!.probed).toBe(false);
+  expect(sources[0]).not.toHaveProperty('cached');
+  expect(sources[1]).toMatchObject({ readiness: 'unknown', actions: [], probed: false });
+  // `media` wins over Scout's own attribute for the size and the languages.
+  expect(sources[2]).toMatchObject({
+    readiness: 'unavailable',
+    actions: ['prepare'],
+    size: 4_000,
+    languages: ['sv'],
+  });
+  expect(sources[3]).toMatchObject({ readiness: 'unknown', actions: [] });
 });
 it('keeps Hearth-localized source presentation and opaque playback bindings', async () => {
   const hearth = { install: 'http://lan:8090/den/config', base: '/den/config' };
@@ -185,85 +215,19 @@ it('rejects rip, unknown, oversized, and malformed structured source badges with
     sourceValues.map((_, index) => ({ filename: `Film-${index}.WEB-DL.mkv`, badges: [] })),
   );
 });
-it('carries the season pack a probed episode came from as context, never in place of its own size', () => {
-  const episode = {
-    title: 'Show.S01E03.1080p.WEB-DL.mkv',
-    url: 'http://lan:8080/p/ticket-ep',
-    behaviorHints: { filename: 'Show.S01E03.1080p.WEB-DL.mkv' },
-    attributes: {
-      resolution: '1080p',
-      cached: true,
-      sizeBytes: 1_136_580_921,
-      packSizeBytes: 68_000_000_000,
-    },
-  };
-  const [source] = parseSources({ streams: [episode] }, addon, routes)!;
-  expect(source!.size).toBe(1_136_580_921);
-  expect(source!.packSize).toBe(68_000_000_000);
-  // A plain movie, with no pack behind it, gets none — not a zero, not the same number twice.
-  const [movie] = parseSources({ streams: [raw] }, addon, routes)!;
-  expect(movie!.packSize).toBeUndefined();
-});
-it('a never-opened pack sends sizeBytes:null — size must become undefined, never 0 or NaN', () => {
-  const unopened = {
-    title: 'Show.S01.COMPLETE.1080p.WEB-DL.mkv',
-    url: 'http://lan:8080/p/ticket-pack',
-    behaviorHints: { filename: 'Show.S01.COMPLETE.1080p.WEB-DL.mkv' },
-    attributes: {
-      resolution: '1080p',
-      cached: true,
-      sizeBytes: null,
-      packSizeBytes: 68_000_000_000,
-    },
-  };
-  const [source] = parseSources({ streams: [unopened] }, addon, routes)!;
-  expect(source!.size).toBeUndefined();
-  expect(source!.packSize).toBe(68_000_000_000);
-});
 const withAttributes = (attributes: Record<string, unknown>) =>
   parseSources(
-    { streams: [{ ...raw, attributes: { resolution: '1080p', cached: true, ...attributes } }] },
+    { streams: [{ ...raw, attributes: { resolution: '1080p', ...attributes } }] },
     addon,
     routes,
   )![0]!;
-const notCounts = ['12', true, 1.5, 0.5, -1, 0, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, 1e300];
-it('admits only positive safe-integer sizes, each dropped alone with its siblings kept', () => {
-  for (const bad of [...notCounts, null, {}, []]) {
-    const source = withAttributes({ sizeBytes: bad, packSizeBytes: bad, seeders: 4, hdr: true });
+it('admits only positive safe-integer sizes, never 0 or NaN', () => {
+  for (const bad of ['12', true, 1.5, 0.5, -1, 0, NaN, Infinity, 2 ** 53, 1e300, null, {}, []]) {
+    const source = withAttributes({ sizeBytes: bad, hdr: true });
     expect(source.size, String(bad)).toBeUndefined();
-    expect(source.packSize, String(bad)).toBeUndefined();
-    expect(source.attributes).not.toHaveProperty('sizeBytes');
-    expect(source.attributes).not.toHaveProperty('packSizeBytes');
-    expect(source).toMatchObject({ seeders: 4, cached: true, badges: ['1080p', 'HDR'] });
+    expect(source).toMatchObject({ badges: ['1080p', 'HDR'] });
   }
-  const max = Number.MAX_SAFE_INTEGER;
-  expect(withAttributes({ sizeBytes: 1, packSizeBytes: max })).toMatchObject({
-    size: 1,
-    packSize: max,
-  });
-  // One bad size never takes the other with it.
-  expect(withAttributes({ sizeBytes: 1.5, packSizeBytes: 68_000_000_000 })).toMatchObject({
-    size: undefined,
-    packSize: 68_000_000_000,
-  });
-  expect(withAttributes({ sizeBytes: 1_000, packSizeBytes: max + 1 })).toMatchObject({
-    size: 1_000,
-    packSize: undefined,
-  });
-});
-it('admits only integer seeder counts 0...1,000,000, as native Den does, and ranks only that', () => {
-  for (const bad of [...notCounts.filter((v) => v !== 0), 1_000_001, null, {}, []]) {
-    const source = withAttributes({ seeders: bad, sizeBytes: 2_000 });
-    expect(source.seeders, String(bad)).toBeUndefined();
-    expect(source.attributes).not.toHaveProperty('seeders');
-    expect(rankable([source])[0]).not.toHaveProperty('seeders');
-    expect(source).toMatchObject({ size: 2_000, cached: true });
-  }
-  for (const good of [0, 1, 12, 1_000_000]) {
-    const source = withAttributes({ seeders: good });
-    expect(source.seeders).toBe(good);
-    expect(rankable([source])[0]).toMatchObject({ seeders: good });
-  }
+  expect(withAttributes({ sizeBytes: Number.MAX_SAFE_INTEGER }).size).toBe(Number.MAX_SAFE_INTEGER);
 });
 it('scopes series sources to the exact requested episode', async () => {
   let path = '';
@@ -307,6 +271,20 @@ it('a fresh ask goes past every cache, then reloads the plain address the browse
   asked.length = 0;
   await fetchSourceList(addon, 'tt1', routes, 3, 7, undefined, network);
   expect(asked).toEqual([['/scout/config/stream/series/tt1%3A3%3A7.json', undefined]]);
+  // With source presentation, Scout is asked for it too, and the warm reloads the address a plain ask uses.
+  asked.length = 0;
+  const presented = (fresh: boolean) =>
+    fetchSourceList(addon, 'tt1', routes, 3, 7, undefined, network, fresh, false, false, 'sv');
+  await presented(true);
+  finishWarm();
+  await presented(false);
+  const plain =
+    '/scout/config/stream/series/tt1%3A3%3A7.json?denInterfaceLocale=sv&denSourcePresentationClient=1';
+  expect(asked).toEqual([
+    [plain.replace('?', '?fresh=1&'), 'no-store'],
+    [plain, 'reload'],
+    [plain, undefined],
+  ]);
 });
 it('keeps refresh admission separate from coverage and skips the plain warm when limited', async () => {
   const asked: string[] = [];

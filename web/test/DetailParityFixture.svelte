@@ -47,6 +47,9 @@
                 fetch,
                 fresh,
                 early,
+                false,
+                // As `SourceLookupRuntime` asks: in source-presentation-v1 terms, for readiness and actions.
+                navigator.language || 'en',
               )),
               imdb: 'resolved' as const,
             }

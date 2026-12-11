@@ -115,22 +115,23 @@ function authority(
     sourcesForTitle: async () => ({
       sources: [
         {
-          identity: 'release-one',
           filename: 'Release One',
           label: 'Release One',
           url: '/scout/p/secret-one',
           size: 7_000,
-          cached: true,
+          readiness: 'ready',
+          actions: ['play'],
           badges: [],
           languages: [],
           probed: false,
           attributes: {},
         },
         {
-          identity: 'release-two',
           filename: 'Release Two',
           label: 'Release Two',
           url: '/scout/p/secret-two',
+          readiness: 'unknown',
+          actions: [],
           badges: [],
           languages: [],
           probed: false,
@@ -2867,8 +2868,9 @@ describe('LibraryLogAuthority', () => {
     expect(alternatives.kind).toBe('download.sources');
     if (alternatives.kind !== 'download.sources') throw new Error('wrong query result');
     expect(alternatives.sources?.[0]).toMatchObject({
-      identity: 'release-one',
       filename: 'Release One',
+      readiness: 'ready',
+      actions: ['play'],
       badges: [],
       languages: [],
       probed: false,
@@ -2885,14 +2887,12 @@ describe('LibraryLogAuthority', () => {
       createDevice: () => '0123456789abcdef',
     });
     const malformed = {
-      identity: 'malformed-release',
       filename: 'f'.repeat(5_000),
       label: 'l'.repeat(5_000),
       url: '/scout/p/malformed',
       size: Number.POSITIVE_INFINITY,
-      cached: 'yes',
-      seeders: 1.5,
-      packSize: Number.MAX_SAFE_INTEGER + 1,
+      readiness: 'cached',
+      actions: ['play', 'download', 'play'],
       badges: [...Array.from({ length: 40 }, () => 'b'.repeat(300)), '', 4],
       languages: [...Array.from({ length: 70 }, () => 'language'.repeat(20)), '', null],
       probed: 'yes',
@@ -2933,13 +2933,11 @@ describe('LibraryLogAuthority', () => {
     if (alternatives.kind !== 'download.sources') throw new Error('wrong query result');
     expect(alternatives.sources).toHaveLength(LIBRARY_SERVICE_WIRE_LIMITS.downloadSources);
     expect(alternatives.sources?.[0]).toMatchObject({
-      identity: 'malformed-release',
+      readiness: 'unknown',
+      actions: ['play'],
       probed: false,
     });
-    expect(alternatives.sources?.[0]).not.toHaveProperty('cached');
     expect(alternatives.sources?.[0]).not.toHaveProperty('sizeBytes');
-    expect(alternatives.sources?.[0]).not.toHaveProperty('seeders');
-    expect(alternatives.sources?.[0]).not.toHaveProperty('packSizeBytes');
     expect(alternatives.sources?.[0]?.label).toHaveLength(4_096);
     expect(alternatives.sources?.[0]?.filename).toHaveLength(4_096);
     expect(alternatives.sources?.[0]?.badges).toHaveLength(32);

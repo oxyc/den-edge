@@ -228,7 +228,11 @@ async function followedLibrary(
       new RegExp(`^/den/hearthcfg/stream/series/${IMDB}:2:(\\d+)\\.json$`),
     );
     if (stream && Number(stream[1]) === searched) {
-      searches.push(url.search);
+      // Every list is asked in source-presentation-v1 terms; what these specs tell apart is whether it is fresh.
+      const asked = new URLSearchParams(url.search);
+      asked.delete('denInterfaceLocale');
+      asked.delete('denSourcePresentationClient');
+      searches.push(asked.size ? `?${asked}` : '');
       const fresh = url.searchParams.get('fresh') === '1';
       const planned = fresh
         ? (sourceAnswers[Math.min(freshAnswer++, sourceAnswers.length - 1)] ?? 'found')
@@ -251,7 +255,12 @@ async function followedLibrary(
                     title: 'Show.S02E01.1080p.WEB.mkv',
                     url: `${E2E_ORIGIN}/den/p/ticket`,
                     behaviorHints: { filename: 'Show.S02E01.1080p.WEB.mkv' },
-                    attributes: { cached: true, resolution: '1080p' },
+                    attributes: { resolution: '1080p' },
+                    denSource: {
+                      sourceOptionId: 'src_ready',
+                      readiness: 'ready',
+                      actions: ['play'],
+                    },
                   },
                 ]
               : [],

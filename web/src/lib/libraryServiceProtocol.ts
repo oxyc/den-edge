@@ -202,19 +202,16 @@ export interface DownloadTitleDescriptor {
   airDate?: number;
 }
 
-/** One source release. Its URL is a play-ticket capability, not a durable-row or transport concern. */
-export interface DownloadReleaseDescriptor {
-  identity: string;
+/**
+ * A ranked source safe to render, in den-spec source-presentation-v1 terms. Playback tickets and provider attributes
+ * remain inside the service. `filename` is unique within one list.
+ */
+export interface DownloadSourceOption {
   label: string;
-  sizeBytes?: number;
-  cached?: boolean;
-}
-
-/** A ranked source safe to render. Playback tickets and provider attributes remain inside the service. */
-export interface DownloadSourceOption extends DownloadReleaseDescriptor {
   filename: string;
-  seeders?: number;
-  packSizeBytes?: number;
+  sizeBytes?: number;
+  readiness: 'ready' | 'preparing' | 'unavailable' | 'unknown';
+  actions: ('play' | 'prepare')[];
   badges: string[];
   languages: string[];
   probed: boolean;
@@ -241,7 +238,7 @@ export interface DownloadSourceOutcome {
     | 'confirmed_empty'
     | 'failed_retryable'
     | 'no_imdb';
-  category: 'debrid' | 'source_discovery' | null;
+  category: 'source_discovery' | null;
   list: 'new' | 'retained' | 'none';
   caveat: {
     staleSince: number | null;

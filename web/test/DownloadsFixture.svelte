@@ -20,13 +20,12 @@
     filename,
     url,
     label,
-    cached: false,
-    seeders: 10,
+    readiness: 'unavailable' as const,
+    actions: ['prepare' as const],
     badges: ['1080p'],
     languages: [],
     probed: true,
-    identity: filename.toLowerCase(),
-    attributes: { resolution: '1080p', cached: false, seeders: 10 },
+    attributes: {},
   });
 
   const jobs = new HearthJobsStore();
