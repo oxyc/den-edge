@@ -22,8 +22,8 @@ Add `?tv-diagnostics=1` for a safe capability report (no library keys).
 Its **Run device checks** action performs disposable IndexedDB write/read, Web Crypto,
 and bundled Worker/Crypto/WASM probes. It is reachable by remote even if app startup fails.
 
-Set `DEN_EDGE` to your running Den Edge origin. The existing defaults are the
-homelab's LAN addresses; override `DEN_ATLAS`, `DEN_REEL`, and `DEN_REMUX` if those
+Set `DEN_EDGE` to your running Den Edge origin. The other services default to the
+stack named by `DEN_PUBLIC_STACK`; override `DEN_ATLAS`, `DEN_REEL`, and `DEN_REMUX` if those
 services live elsewhere. The preview proxies API calls so pairing and Worker requests
 stay same-origin. It does not start or deploy any backend.
 

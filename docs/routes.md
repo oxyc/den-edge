@@ -4,6 +4,9 @@ Every route den-edge answers, grouped by what it is for. The README's [Routes](.
 the long-form detail (limits, error bodies) for the device routes; this page is the index: method, who may call it,
 which host names answer it, and the den-spec contract it implements.
 
+`cargo test --test routes_doc` checks this page against the router: a route label `src/handler.rs` can return that
+no row here covers fails it.
+
 Spec links point at [den-spec](https://github.com/oxyc/den-spec) `wire/`. A route with no link has no separate
 contract: den-edge's code and tests are its definition.
 

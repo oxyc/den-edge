@@ -1,7 +1,7 @@
 // Where the dev and preview servers proxy API requests.
 //
 // An e2e run (`DEN_E2E=1`, set by the Playwright configs for their web servers) must never reach a real den-edge,
-// atlas, reel or remux. The homelab address these default to IS production: a request a spec does not route
+// atlas, reel or remux. The stack these default to IS production: a request a spec does not route
 // — WebKit's `sendBeacon` skips Playwright's routing — lands on the live service, and a fixture's playback outcome
 // (`tv-fixture.mkv`) was recorded there. So under e2e the default is a dead local port, and an override
 // must be loopback; anything else throws when the config loads.

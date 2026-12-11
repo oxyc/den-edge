@@ -253,7 +253,7 @@ pub struct AppState {
     /// Households whose aborted key reset still has declared successor libraries to delete
     /// (`library::reset_lock`): filled from the sweep hints at startup and when a reset ends, drained by the sweep.
     pub reset_sweeps: Mutex<HashSet<String>>,
-    /// Path prefix → addon LAN origin (env `ADDON_RELAY`: `/scout=http://192.168.1.10:8080,…`): what the web app
+    /// Path prefix → addon LAN origin (env `ADDON_RELAY`: `/scout=http://192.0.2.10:8080,…`): what the web app
     /// asks on its own origin and den-edge fetches from the addon (`relay.rs`).
     pub relays: Vec<(String, String)>,
     pub relay_client: relay::RelayClient,

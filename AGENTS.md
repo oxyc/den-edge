@@ -42,7 +42,7 @@ the other, and no browser left as the lowest common denominator.
 ## Find the cause before writing the fix
 
 **A plausible explanation is not a diagnosis.** Every fix here lands on a box the user then has to test by hand, on
-his own hardware, often after clearing a cache. A guess that ships spends his time, not yours — and if it is wrong
+their own hardware, often after clearing a cache. A guess that ships spends their time, not yours — and if it is wrong
 it leaves behind code built on a false premise. So, in order:
 
 1. **Measure on the live page.** Chrome and Safari consoles are available, and the user will run a snippet on
@@ -87,9 +87,9 @@ what it is assumed to mean. If the cause is inferred rather than observed, say s
 - Main CI skips its test jobs when a run in this repo already passed them on byte-identical source (the tree without
   `VERSION`, `scripts/ci-verdict.sh`), e.g. the PR run of an un-moved merge or a version commit's predecessor. It
   still builds, probes and scans the candidate for its own SHA.
-- Production picks up a published release within about a day on its own. Deploying sooner or rolling back needs
-  homelab shell access; without it, say the release is published and awaiting the daily deploy, not that it is live.
-  The full path is in the README's "From merge to running".
+- A published release is not a deployed one. Deploying or rolling back needs access to the deployment, which repo
+  access does not give: say the release is published, not that it is live. The path is in the README's "From merge
+  to running".
 - Release only when asked: a tag ships to every household's browser.
 
 ## Shared checkout
@@ -106,8 +106,8 @@ everything the committed code imports is committed too.
 
 ## What deserves fixing
 
-Den is a household app: one owner, a few family members, one Apple TV, a homelab box. There is no
-adversary inside the household, and diagnostics go to our own already-redacted log collector. Judge
+Den is a household app: one owner, a few family members, their devices, and a box that runs the services. There is
+no adversary inside the household, and diagnostics go to the household's own already-redacted log collector. Judge
 every finding against that, not against a bank.
 
 **Worth fixing (and filing, if you can't fix it now):**
@@ -116,7 +116,7 @@ every finding against that, not against a bank.
 - Data people care about is lost or wrong: watch progress, seen marks, watchlist, library.
 - A security hole reachable from the public internet (den-edge public names, public media listener).
 - Slowness a person can feel, with a measurement or a trace showing it.
-- A failing or flaky gate (`make verify`, Playwright, the dataset daily run).
+- A failing or flaky gate (CI, Playwright).
 
 **Not worth an issue, a PR or a comment** — don't file these, don't fix them in passing:
 - Hypothetical failures of local storage: Keychain/SQLite/UserDefaults/filesystem refusing a write,

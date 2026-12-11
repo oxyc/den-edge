@@ -80,5 +80,4 @@ fi
     echo "       logs: gh run view --repo $slug --log-failed" >&2
     exit 1
 }
-echo "v$version is signed and published. Deploy with:"
-echo "  ssh root@box.example 'incus exec den -- env TUF_ROOT=/var/lib/den/sigstore den-update den-edge'"
+echo "v$version is signed and published. Roll it out with your deployment's own update step."
