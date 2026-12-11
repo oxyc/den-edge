@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "sourceManifest": "../den-core/SOURCE.json",
-  "sourceDigest": "c2761a70341bdc5f83f8258ffc03a1e7d391332286273f6996bca4ff975f00a9",
+  "sourceDigest": "f7a13429363e1ac16b216354dcd73f73c578f249203abccbc5314598c3e7ea04",
   "rust": "1.95.0",
   "binaryen": 133,
   "rustflags": "-Zunstable-options -Cpanic=immediate-abort -C target-feature=-reference-types,-multivalue",
@@ -24,7 +24,7 @@
   },
   "artifacts": {
     "THIRD-PARTY-LICENSES.md": "c815bb819e9e0d7a0e80578ce9ebe38c56f885cc57fec1caf9cf9745a45ae533",
-    "generated/den_core.js": "f9845f2c526e8fa34c5da68984cdc449d222d29cc22a4b32190eef2b4779a23d",
+    "generated/den_core.js": "48dfc46dba4b135caa2e97e5116868349522307cca843106a69678c6ca03b8de",
     "index.d.ts": "751d8b0b6bcb87ef3896968ce9c07998de92b6ad4e8a8050089a4716f7348db4",
     "index.js": "8624ce2d9e03a9bb4fe588ce91f35fd6c0fe7d2d3bb3a42da5bd7ce0133a0ad5"
   }
