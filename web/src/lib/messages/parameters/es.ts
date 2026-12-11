@@ -40,6 +40,9 @@ export const parameters = {
   'settings.collapseAllIn': 'Contraer todo en {value}',
   'profile.allowedCount.one': '{count} permitido',
   'profile.allowedCount.other': '{count} permitidos',
+  'plugins.resourceFor': '{what} para {types}',
+  'plugins.catalogCount.one': '{count} catálogo',
+  'plugins.catalogCount.other': '{count} catálogos',
   'sources.late.one':
     '{count} fuente aún estaba respondiendo cuando llegó esta lista anticipada, por lo que puede estar incompleta.',
   'sources.late.other':

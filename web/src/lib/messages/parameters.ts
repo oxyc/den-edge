@@ -39,6 +39,9 @@ export const PARAMETER_FALLBACKS = {
   'settings.collapseAllIn': 'Collapse all in {value}',
   'profile.allowedCount.one': '{count} allowed',
   'profile.allowedCount.other': '{count} allowed',
+  'plugins.resourceFor': '{what} for {types}',
+  'plugins.catalogCount.one': '{count} catalog',
+  'plugins.catalogCount.other': '{count} catalogs',
   'sources.late.one':
     'Sources still answering when this early list arrived: {count}. It may be short.',
   'sources.late.other':
