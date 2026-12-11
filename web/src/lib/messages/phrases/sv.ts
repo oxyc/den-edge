@@ -1059,6 +1059,13 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Streaming availability information is provided by Streaming Availability API by Movie of the Night.':
     'Information om tillgänglighet för streaming tillhandahålls av Streaming Availability API av Movie of the Night.',
   Streams: 'Strömmar',
+  Details: 'Detaljer',
+  movies: 'filmer',
+  series: 'serier',
+  channels: 'kanaler',
+  'Running in Den Hearth': 'Körs i Den Hearth',
+  'Den Web reaches plugins only through Den Hearth, and no Hearth is paired, so here they do nothing.':
+    'Den Web når plugins bara via Den Hearth, och ingen Hearth är parkopplad, så här gör de ingenting.',
   Source: 'Källa',
   'Start over': 'Börja om',
   Stream: 'Ström',

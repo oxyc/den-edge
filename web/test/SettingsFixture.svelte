@@ -743,6 +743,17 @@
           : model}
       preferences={activePreferences}
       {content}
+      scout={fixtureQuery.has('hearth-plugins')
+        ? { install: 'http://den.invalid/den/cfg', base: '/den/cfg', read: '/den/cfg/read' }
+        : null}
+      activityContext={fixtureQuery.has('hearth-plugins')
+        ? {
+            interfaceLocale: 'en',
+            profileId: 'owner',
+            contentPolicy: { maximumAge: null, unknownRatings: 'allow', revision: 'r1' },
+            kidApprovals: [],
+          }
+        : null}
       local={joinPresentationFixture}
       oninterfacelanguage={playbackAuthorityFixture
         ? (language) => {

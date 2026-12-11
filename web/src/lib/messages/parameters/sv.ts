@@ -40,6 +40,9 @@ export const parameters = {
   'settings.collapseAllIn': 'Fäll ihop alla i {value}',
   'profile.allowedCount.one': '{count} tillåten',
   'profile.allowedCount.other': '{count} tillåtna',
+  'plugins.resourceFor': '{what} för {types}',
+  'plugins.catalogCount.one': '{count} katalog',
+  'plugins.catalogCount.other': '{count} kataloger',
   'sources.late.one':
     '{count} källa svarade fortfarande när den här tidiga listan kom, så den kan vara ofullständig.',
   'sources.late.other':
