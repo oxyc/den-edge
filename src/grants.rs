@@ -78,8 +78,18 @@ impl AuthorityGate {
 const CONFIGURE_COOKIE: &str = "den_guest_configure";
 const MEMBER_CONFIGURE_COOKIE: &str = "den_member_configure";
 const CONFIGURE_COOKIE_MAX_AGE: u64 = 15 * 60;
-/// The addons a grant may hand out: the ones the relay table names and the web app browses with.
+/// The kinds of addon a grant knows how to lend, each with its own install shape and guest routes, in the order
+/// `escrow` hashes them. Which of them a deployment lends is its relay table's call (`lendable`).
 pub const ADDONS: [&str; 5] = ["den", "scout", "atlas", "reel", "subtitles"];
+
+/// The kinds this deployment lends: those `ADDON_RELAY` relays a guest's requests for (`/<kind>`). A guest path for any
+/// other kind has nowhere to go, so a grant never names one.
+fn lendable(relays: &[(String, String)]) -> Vec<&'static str> {
+    ADDONS
+        .into_iter()
+        .filter(|kind| relays.iter().any(|(prefix, _)| prefix.strip_prefix('/') == Some(*kind)))
+        .collect()
+}
 
 const NS: &str = "grants";
 const INDEX: &str = "index";
@@ -678,8 +688,16 @@ async fn host(state: &AppState, req: Request, id: &str, gid: Option<&str>, code:
     }
 }
 
-/// Apply a create or update body to `r`. `None` is any invalid field, or a result that is not a whole grant.
-fn apply(r: &mut Record, body: &Map<String, Value>, now: u64, creating: bool) -> Option<()> {
+/// Apply a create or update body to `r`. `None` is any invalid field, or a result that is not a whole grant. An addon
+/// of a known kind this deployment doesn't lend (`lendable`) is left out, with its install, rather than refusing the
+/// rest: the host's page offers what the routes table names, which may be more than the relay table serves.
+fn apply(
+    r: &mut Record,
+    body: &Map<String, Value>,
+    now: u64,
+    creating: bool,
+    lendable: &[&str],
+) -> Option<()> {
     if let Some(v) = body.get("name") {
         let name = v.as_str()?.trim();
         if !valid_name(name) {
@@ -691,7 +709,7 @@ fn apply(r: &mut Record, body: &Map<String, Value>, now: u64, creating: bool) ->
         let mut list: Vec<String> = Vec::new();
         for addon in v.as_array()? {
             let addon = addon.as_str().filter(|a| ADDONS.contains(a))?;
-            if !list.iter().any(|a| a == addon) {
+            if lendable.contains(&addon) && !list.iter().any(|a| a == addon) {
                 list.push(addon.to_owned());
             }
         }
@@ -706,7 +724,9 @@ fn apply(r: &mut Record, body: &Map<String, Value>, now: u64, creating: bool) ->
             if !(if addon == "den" { valid_den_segment(segment) } else { valid_segment(segment) }) {
                 return None;
             }
-            r.installs.insert(addon.clone(), segment.to_owned());
+            if lendable.contains(&addon.as_str()) {
+                r.installs.insert(addon.clone(), segment.to_owned());
+            }
         }
     }
     if let Some(v) = body.get("codeExpiresAt") {
@@ -788,7 +808,8 @@ async fn create(state: &AppState, host: &str, claim: String, req: Request) -> Re
         library: None,
         usage: Usage::default(),
     };
-    if body.as_object().and_then(|map| apply(&mut record, map, now, true)).is_none() {
+    let lend = lendable(&state.relays);
+    if body.as_object().and_then(|map| apply(&mut record, map, now, true, &lend)).is_none() {
         return bad_request();
     }
     crate::library::with_current_household_member(state, host, &claim, || async move {
@@ -874,7 +895,8 @@ async fn update(state: &AppState, host: &str, gid: &str, claim: String, req: Req
             Ok(r) => r,
             Err(resp) => return *resp,
         };
-        if body.as_object().and_then(|map| apply(&mut record, map, now, false)).is_none() {
+        let lend = lendable(&state.relays);
+        if body.as_object().and_then(|map| apply(&mut record, map, now, false, &lend)).is_none() {
             return bad_request();
         }
         // An extension can bring an expired grant back to life. Its next expiry is a different kill obligation.
@@ -2090,8 +2112,12 @@ mod tests {
         h
     }
 
+    /// A relay table naming every kind a grant lends, as a full deployment's does. Nothing listens there.
+    const EVERY_RELAY: &str = "/scout=http://127.0.0.1:9, /atlas=http://127.0.0.1:9, /reel=http://127.0.0.1:9, \
+                               /subtitles=http://127.0.0.1:9, /remux=http://127.0.0.1:9, /den=http://127.0.0.1:9";
+
     async fn harness() -> Harness {
-        members_only(Harness::new()).await
+        members_only(Harness::in_dir_with(temp_dir(), |s| s.relays = crate::parse_relays(EVERY_RELAY))).await
     }
 
     async fn host_call(h: &Harness, method: &str, suffix: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -3455,6 +3481,35 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_grant_lends_the_kinds_the_relay_table_names() {
+        const HEARTH: &str = "aGVhcnRoLWNvbmZpZy1zZWdtZW50";
+        let every = json!({
+            "addons": ["den", "scout", "atlas", "reel", "subtitles"],
+            "installs": { "den": HEARTH, "scout": SCOUT, "atlas": ATLAS, "reel": REEL, "subtitles": SUBS },
+        });
+
+        // A table naming every kind, as a full deployment's does: all five lent, as before the table decided.
+        let h = harness().await;
+        let (_, made) = host_call(&h, "POST", "", Some(invite(every.clone()))).await;
+        assert_eq!(made["grant"]["addons"], json!(["den", "scout", "atlas", "reel", "subtitles"]));
+
+        // A deployment with no reel: the grant lends the rest, and keeps no reel install for a path with nowhere to go.
+        let h = members_only(Harness::in_dir_with(temp_dir(), |s| {
+            s.relays = crate::parse_relays(&EVERY_RELAY.replace("/reel=http://127.0.0.1:9,", ""));
+        }))
+        .await;
+        let (status, made) = host_call(&h, "POST", "", Some(invite(every))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(made["grant"]["addons"], json!(["den", "scout", "atlas", "subtitles"]));
+        let gid = made["gid"].as_str().unwrap();
+        assert!(!load(&h.state, gid).await.unwrap().unwrap().installs.contains_key("reel"));
+
+        // A kind no grant knows is still refused, relay or not.
+        let (status, _) = host_call(&h, "POST", "", Some(invite(json!({ "addons": ["remux"] })))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
@@ -4923,7 +4978,7 @@ mod tests {
     async fn a_failed_kill_is_tried_again_and_an_unset_secret_is_quiet() {
         // Nothing listens: the kill fails and stays owed.
         let h = Harness::in_dir_with(temp_dir(), |s| {
-            s.relays = crate::parse_relays("/remux=http://127.0.0.1:9");
+            s.relays = crate::parse_relays(EVERY_RELAY);
             s.remux_edge_secret = Some("s".into());
         });
         let h = members_only(h).await;
@@ -4968,7 +5023,9 @@ mod tests {
         let gid = {
             let relay = base.clone();
             let h = members_only(Harness::in_dir_with(dir.clone(), move |s| {
-                s.relays = crate::parse_relays(&format!("/remux={relay}"));
+                s.relays = crate::parse_relays(&format!(
+                    "/remux={relay}, /scout=http://127.0.0.1:9, /atlas=http://127.0.0.1:9"
+                ));
                 s.remux_edge_secret = Some("edge-secret".into());
             }))
             .await;
@@ -5246,7 +5303,10 @@ mod tests {
     async fn usage_survives_a_restart_because_it_lives_in_the_grant_record() {
         let dir = temp_dir();
         let gid = {
-            let mut h = members_only(Harness::in_dir(dir.clone())).await;
+            let mut h = members_only(Harness::in_dir_with(dir.clone(), |s| {
+                s.relays = crate::parse_relays(EVERY_RELAY)
+            }))
+            .await;
             edge_secret(&mut h);
             let (gid, _) = redeemed(&h, json!({})).await;
             record_start(&h.state, &gid).await;
