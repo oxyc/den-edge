@@ -132,6 +132,8 @@ export interface Mark {
   playing?: boolean;
   /** The stamp device id of the device that wrote it. */
   updatedBy?: string;
+  /** Which viewing of the episode the mark sits in (its progress's `viewing`); above 0 it was watched and started again. */
+  viewing?: number;
   title: string;
   posterPath?: string;
   voteAverage: number;
@@ -435,6 +437,7 @@ function markFromEpisode(
     ...(decided.seconds !== undefined ? { seconds: decided.seconds } : {}),
     ...(row.progress.playing !== undefined ? { playing: row.progress.playing } : {}),
     ...(row.progress.at[2] ? { updatedBy: row.progress.at[2] } : {}),
+    ...(row.progress.viewing ? { viewing: row.progress.viewing } : {}),
     title: display?.title ?? '',
     posterPath: display?.posterPath,
     voteAverage: display?.voteAverage ?? 0,
@@ -1067,6 +1070,7 @@ function continuePlan(
               episode: mark.episode,
               fraction: mark.fraction,
               at: mark.updatedAt,
+              viewing: mark.viewing ?? 0,
             }
           : null,
         finished: finishedAt(finished.get(key)),

@@ -231,6 +231,10 @@ export class LibraryColumns {
       'marks.playing',
       marks.map(({ playing }) => boolean(playing)),
     );
+    answer.numbers(
+      'marks.viewing',
+      marks.map(({ viewing }) => viewing ?? 0),
+    );
     answer.strings(
       'marks.by',
       marks.map(({ updatedBy }) => updatedBy ?? ''),
