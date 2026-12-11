@@ -21,9 +21,9 @@ quota shared by independent library writers. Existing `.redb` files seed that ac
 first open removes its partial file and refunds exactly its observed bytes. Database filenames are SHA-256 of library
 IDs; credentials are stored in the database and checked again on cached opens.
 
-Tests additionally cover v2 model equivalence, exact live-payload charges, CAS-filtered row admission, every lazy
-migration publication prefix, unknown/missing format authority, mixed-format retirement and membership, generation
-reset, bounded HTTP chunks, prepared-page invalidation, response cancellation, and active/idle handle recovery.
+Tests additionally cover equivalence with an append-history model, exact live-payload charges, CAS-filtered row
+admission, unknown/missing format authority, retirement and membership, generation reset, bounded HTTP chunks,
+prepared-page invalidation, response cancellation, and active/idle handle recovery.
 
 The dedicated 64 MiB/no-swap Linux gate creates and writes 64 unique databases while allowing 16 open at once. The
 measured run used 8,941,568 bytes at assertion time and peaked at 8,945,664 bytes, with `max=0`, `oom=0`, and

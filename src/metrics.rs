@@ -28,8 +28,6 @@ pub struct Metrics {
     library_writes: Mutex<(u64, u64)>,
     /// Library batches answered `429 rate_limited` by the per-library write budget: a client looping on one library.
     library_write_throttled: AtomicU64,
-    /// Cold legacy replays answered `503 library_busy` because active replays held the bounded aggregate cache.
-    library_replay_busy: AtomicU64,
     /// Compound reset records currently requiring continuation, keyed internally by household only so metrics expose
     /// bounded phase counts and never identifiers; terminal outcomes are monotonic counters.
     profile_resets: Mutex<ProfileResetMetrics>,
@@ -603,10 +601,6 @@ impl Metrics {
         self.library_write_throttled.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub fn record_library_replay_busy(&self) {
-        self.library_replay_busy.fetch_add(1, Ordering::Relaxed);
-    }
-
     pub fn profile_reset_phase(&self, household: &str, phase: Option<&'static str>) {
         let mut resets = lock(&self.profile_resets);
         if let Some(phase) = phase {
@@ -891,12 +885,6 @@ impl Metrics {
              den_edge_library_write_throttled_total {}\n",
             self.library_write_throttled.load(Ordering::Relaxed)
         ));
-        out.push_str(&format!(
-            "# HELP den_edge_library_replay_busy_total Cold legacy replays refused by bounded aggregate cache pressure.\n\
-             # TYPE den_edge_library_replay_busy_total counter\n\
-             den_edge_library_replay_busy_total {}\n",
-            self.library_replay_busy.load(Ordering::Relaxed)
-        ));
         let resets = lock(&self.profile_resets);
         out.push_str(
             "# HELP den_edge_profile_reset_live Durable compound reset households requiring continuation, by bounded phase.\n\
@@ -1048,7 +1036,6 @@ mod tests {
             r#"den_edge_tmdb_prepared_total{result="record_migrated"} 0"#,
             r#"den_edge_title_metadata_observation_admission_total{result="busy"} 0"#,
             r#"den_edge_title_metadata_observation_completion_total{result="stored"} 0"#,
-            "den_edge_library_replay_busy_total 0",
         ] {
             assert!(rendered.contains(row), "missing {row}");
         }

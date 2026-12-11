@@ -379,31 +379,6 @@ async fn delayed_first_write_cannot_join_a_library_created_by_another_request() 
 }
 
 #[tokio::test]
-async fn first_wired_mutations_can_convert_a_legacy_generation_zero_log() {
-    for action in ["batch", "member", "rewrite"] {
-        let h = Harness::new();
-        let token_hash = Sha256::digest(TOKEN.as_bytes()).into();
-        let log = header_line(&token_hash, None) + &log_line(1, K1, "legacy");
-        h.state.store.replace_file(NS, LIB, EXT, log.as_bytes()).await.unwrap();
-        let response = h
-            .send(
-                if action == "member" { "PUT" } else { "POST" },
-                &format!("/lib/{LIB}/{action}"),
-                Some(json!({"writes":[{"k":K2,"base":0,"v":"current"}]}).to_string()),
-                &[
-                    (TOKEN_HEADER, TOKEN),
-                    (MEMBER_HEADER, &format!("{LIB}:member")),
-                    (WIRE_HEADER, "3"),
-                    (GENERATION_HEADER, "0"),
-                ],
-            )
-            .await;
-        assert_eq!(response.status(), StatusCode::OK, "the first wired {action} still converts legacy state");
-        assert_ne!(generation(&response), "0");
-    }
-}
-
-#[tokio::test]
 async fn batch_transaction_rechecks_authority_even_without_the_http_slot_lock() {
     for wire in [3, 4] {
         let h = Harness::new();
