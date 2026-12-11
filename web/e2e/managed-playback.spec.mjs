@@ -511,3 +511,112 @@ test('a neutral media failure renews in place and never posts a legacy delivery 
     false,
   );
 });
+
+// AirPlay to a TV that is not an Apple TV: the page cannot tell a neutral TorBox delivery from a Remux one, so it asks
+// Hearth once, as an AirPlay receiver (playback-sessions-v1 `player`), and Hearth decides. Safari is the AirPlay
+// browser, so these run in WebKit; the route is WebKit's own wireless-target property and event, stubbed.
+async function airPlayPage(browser, answer) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  await context.addCookies([{ name: 'den-session', value: 'secret', url: ORIGIN }]);
+  const page = await context.newPage();
+  const seen = await mockNeutralPlayer(page, answer);
+  await page.route(`${CAST}/**`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: castPage(false) }),
+  );
+  await page.goto(`${ORIGIN}/test/player.html?playback=managed`);
+  const video = page.locator('.player video');
+  await expect
+    .poll(() => video.evaluate((element) => element.currentTime), { timeout: 30_000 })
+    .toBeGreaterThan(1);
+  return { page, seen, video };
+}
+
+async function startAirPlay(video) {
+  await video.evaluate((element) => {
+    element.dataset.airplayElement = 'original';
+    Object.defineProperty(element, 'webkitCurrentPlaybackTargetIsWireless', {
+      configurable: true,
+      get: () => true,
+    });
+    element.dispatchEvent(new Event('webkitcurrentplaybacktargetiswirelesschanged'));
+  });
+}
+
+const replaces = (seen) => seen.operations.filter(({ path }) => path.endsWith('/replace'));
+
+test('AirPlay asks a neutral session once as a receiver and plays the answer in the page video', async () => {
+  test.skip(!existsSync(webkit.executablePath()), 'WebKit is not installed here');
+  const browser = await webkit.launch();
+  try {
+    const { page, seen, video } = await airPlayPage(browser, async (operation) =>
+      operation.path.endsWith('/replace')
+        ? {
+            ...neutralSession({ deliveryUrl: `${CDN}/receiver/master.m3u8` }),
+            // A public-listener answer through the relay names its cast page; AirPlay holds the page's own video.
+            castOrigin: CAST,
+          }
+        : neutralSession(),
+    );
+    const airPlayAt = await video.evaluate((element) => element.currentTime);
+    await startAirPlay(video);
+    await expect.poll(() => replaces(seen).length).toBe(1);
+    expect(replaces(seen)[0]).toMatchObject({
+      path: '/den/config/playback/sessions/session-home/replace',
+      body: { player: 'airplay', selection: { mode: 'automatic' } },
+    });
+    await expect
+      .poll(() => video.evaluate((element) => element.currentSrc), { timeout: 30_000 })
+      .toContain('/opaque/receiver/master.m3u8');
+    // The same element, still on the AirPlay route, from where it was: no cast page took the picture.
+    await expect(page.locator('.player video[data-airplay-element="original"]')).toHaveCount(1);
+    expect(page.frames().some((frame) => frame.url().startsWith(CAST))).toBe(false);
+    await expect
+      .poll(() => video.evaluate((element) => element.currentTime), { timeout: 30_000 })
+      .toBeGreaterThan(airPlayAt + 1);
+    // Past the 12 s stall bound while the receiver advances: nothing is asked again and nothing fails.
+    await page.waitForTimeout(13_000);
+    expect(replaces(seen)).toHaveLength(1);
+    expect(seen.operations.filter(({ path }) => path.endsWith('/sessions'))).toHaveLength(1);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('an AirPlay receiver that never advances the kept neutral delivery shows the source failure', async () => {
+  test.skip(!existsSync(webkit.executablePath()), 'WebKit is not installed here');
+  const browser = await webkit.launch();
+  try {
+    const { page, seen, video } = await airPlayPage(browser, async () => neutralSession());
+    const playlists = () =>
+      seen.media.filter((request) => new URL(request.url()).pathname === '/opaque/master.m3u8')
+        .length;
+    const loaded = playlists();
+    // The TV took the route and sits still: the clock the page sees never moves.
+    await video.evaluate((element) => {
+      const still = element.currentTime;
+      Object.defineProperty(element, 'currentTime', {
+        configurable: true,
+        get: () => still,
+        set: () => {},
+      });
+    });
+    await startAirPlay(video);
+    await expect.poll(() => replaces(seen).length).toBe(1);
+    expect(replaces(seen)[0].body).toMatchObject({ player: 'airplay' });
+    // The 12 s bound starts once the ask is answered, after the start's own lookups.
+    await expect(page.getByRole('alert')).toContainText('This release stopped responding', {
+      timeout: 30_000,
+    });
+    // Hearth kept the delivery: it was never loaded again, and the stall was not asked about a second time.
+    expect(playlists()).toBe(loaded);
+    expect(replaces(seen)).toHaveLength(1);
+    expect(seen.operations.filter(({ path }) => path.endsWith('/sessions'))).toHaveLength(1);
+  } finally {
+    await browser.close();
+  }
+});

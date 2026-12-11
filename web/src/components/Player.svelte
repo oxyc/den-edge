@@ -536,6 +536,12 @@
   let airPlayFallbackSession: Session | undefined;
   /** A TorBox session selected with receiver constraints after the original direct rendition stalled on AirPlay. */
   let airPlayReceiverSafeSession: Session | undefined;
+  /**
+   * Neutral sessions asked for as an AirPlay receiver during this AirPlay route (playback-sessions-v1 `player`), by
+   * Hearth's session id: started with it, or asked once as the route began (`airPlayNeutralReceiver`). Cleared when
+   * the route ends.
+   */
+  const airPlayReceiverSessions = new SvelteSet<string>();
   const AIRPLAY_DIRECT_PROGRESS_MS = 12_000;
   const AIRPLAY_DIRECT_PROGRESS_SECS = 0.5;
   /** How long a lost wireless target must stay lost before playback is treated as back on this device. */
@@ -1839,7 +1845,9 @@
           ...(audio.length ? { audio } : {}),
           subtitleLanguages: compatibleSubtitles ? subtitleLanguages : [],
           ...(title.originalLanguage ? { originalLanguage: title.originalLanguage } : {}),
-          player: request.player,
+          // While AirPlay carries this page's video, the TV fetches and decodes what this answers: Hearth is told,
+          // so it prepares only a delivery an AirPlay receiver plays (playback-sessions-v1 `player`).
+          player: webTransport && airPlayActive && !castMode ? 'airplay' : request.player,
           ...(request.noHint ? { noHint: true } : {}),
           ...(request.wideListener ? { wideListener: true } : {}),
           ...(request.ipv4Hint ? { ipv4Hint: request.ipv4Hint } : {}),
@@ -2068,6 +2076,25 @@
         result.castOrigin)
     )
       result = { ...result, castOrigin: directCastOrigin };
+    const airPlayReceiver = neutralWant?.player === 'airplay' && result.neutral;
+    if (airPlayReceiver) {
+      airPlayReceiverSessions.add(airPlayReceiver.sessionId);
+      // The AirPlay route belongs to this page's own video: handed to the cast page's frame, its picture would leave
+      // the route, so a relay's cast page is not used while AirPlay plays.
+      if (result.castOrigin && !castOffered) {
+        const { castOrigin: _castOrigin, ...here } = result;
+        result = here;
+      }
+      // Hearth kept the delivery already playing: the TV plays on from it, untouched.
+      if (
+        replacing?.neutral?.sessionId === airPlayReceiver.sessionId &&
+        replacing.playlist === result.playlist &&
+        !replacing.castOrigin
+      ) {
+        Object.assign(replacing.neutral, airPlayReceiver);
+        return true;
+      }
+    }
     const replacingWasPlaying = replacing ? !!video && !video.paused : false;
     // After the first play `playing()` retires the one-shot autoplay flag. A new episode can reuse this component
     // and element without being a `replacing` session, so it too needs an explicit start. A true replacement follows
@@ -3693,6 +3720,7 @@
           clearAirPlayProgressWatch();
           airPlayFallbackSession = undefined;
           airPlayReceiverSafeSession = undefined;
+          airPlayReceiverSessions.clear();
           endAirPlaySession();
           revealWebControls();
           playHereAgain(element);
@@ -3710,6 +3738,7 @@
       syncAirPlaySubtitles();
       watchAirPlayDirectProgress();
       void airPlayHevcAtOnce();
+      void airPlayNeutralReceiver();
     };
     element.addEventListener('webkitplaybacktargetavailabilitychanged', availability);
     element.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', targetChanged);
@@ -3867,6 +3896,45 @@
     watchAirPlayDirectProgress();
   }
 
+  /**
+   * AirPlay just began on a neutral session playing in this page's own video. Which delivery that is (a TorBox stream
+   * or Den Remux, HEVC or not) is Hearth's to know, not this page's, and a TorBox HEVC stream in MPEG-TS never plays
+   * on an AirPlay 2 TV. So the session is asked for once more, as an AirPlay receiver, from where it is: an answer with
+   * the same delivery plays on untouched, another replaces it in the same video. The stall watch then judges what
+   * plays, and a TV that still never advances ends in the source failure rather than another ask.
+   */
+  async function airPlayNeutralReceiver() {
+    const current = session;
+    const sessionId = current?.neutral?.sessionId;
+    if (
+      !webTransport ||
+      castMode ||
+      framePlays ||
+      !current ||
+      !sessionId ||
+      airPlayReceiverSessions.has(sessionId)
+    )
+      return;
+    airPlayReceiverSessions.add(sessionId);
+    clearAirPlayProgressWatch();
+    report();
+    carryPosition();
+    await begin(
+      chosenRelease ? { filename: chosenRelease } : undefined,
+      { player: 'airplay' },
+      current,
+      'ordinary',
+      null,
+      true,
+    ).catch((error: unknown) =>
+      console.warn('AirPlay receiver request got no answer; the session plays on.', error),
+    );
+    // The same session plays on (kept, or refused a replacement): the position carried for the ask is not a start.
+    if (session !== current) return;
+    startAt = null;
+    watchAirPlayDirectProgress();
+  }
+
   async function recoverAirPlayDirect(current: Session): Promise<boolean> {
     if (session !== current || !current.external || airPlayFallbackSession === current)
       return false;
@@ -3930,10 +3998,14 @@
     clearAirPlayProgressWatch();
     const current = session;
     const element = video;
+    // A neutral session Hearth prepared for the receiver is watched the same way; it is never asked for again
+    // (`recoverAirPlayDirect` moves only a TorBox session), so a still TV ends in the source failure.
+    const receiverAsked =
+      current?.neutral !== undefined && airPlayReceiverSessions.has(current.neutral.sessionId);
     if (
       !webTransport ||
       !airPlayActive ||
-      !current?.external ||
+      !(current?.external || receiverAsked) ||
       !element ||
       element.paused ||
       element.ended ||

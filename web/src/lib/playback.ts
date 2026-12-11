@@ -33,7 +33,12 @@ export interface PlaybackWant {
   audio?: string[];
   subtitleLanguages?: string[];
   originalLanguage?: string;
-  /** Transport intent used only by Edge's receiver/listener boundary; Hearth ignores it. */
+  /**
+   * `airplay` or `cast`: a remote receiver fetches and decodes the delivery (playback-sessions-v1 receiver intent).
+   * Hearth then prepares only what that receiver plays and keeps the intent for the session, through renew, retry,
+   * track changes and a replace that omits it. `native` and `hls.js` name this page's own player for Edge's
+   * listener boundary; Hearth ignores them.
+   */
   player?: 'native' | 'hls.js' | 'cast' | 'airplay';
   ipv4Hint?: string;
   noHint?: boolean;
