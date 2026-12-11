@@ -55,13 +55,14 @@ export function homeFromColumns(columns: LibraryColumns, now: number): HomeLibra
       r.s('records.by'),
       r.n('records.added_at'),
     ];
-    const [season, episode, fraction, at, markSeconds, markPlaying, markBy] = [
+    const [season, episode, fraction, at, markSeconds, markPlaying, markViewing, markBy] = [
       r.n('marks.season'),
       r.n('marks.episode'),
       r.n('marks.fraction'),
       r.n('marks.at'),
       r.n('marks.seconds'),
       r.n('marks.playing'),
+      r.n('marks.viewing'),
       r.s('marks.by'),
     ];
     const [flagSeason, flagEpisode, dismissedAt] = [
@@ -92,6 +93,7 @@ export function homeFromColumns(columns: LibraryColumns, now: number): HomeLibra
         updatedAt: at[i]!,
         ...(some(markSeconds[i]!) !== undefined ? { seconds: markSeconds[i]! } : {}),
         ...(flag(markPlaying[i]!) !== undefined ? { playing: flag(markPlaying[i]!) } : {}),
+        ...(markViewing[i]! > 0 ? { viewing: markViewing[i]! } : {}),
         ...(markBy[i] ? { updatedBy: markBy[i] } : {}),
         title: '',
         posterPath: undefined,

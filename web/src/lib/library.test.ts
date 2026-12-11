@@ -372,6 +372,32 @@ describe('folding episode rows in', () => {
     ]);
   });
 
+  it('resumes a watched episode started again, though a timeless watched flag sits ahead of it', () => {
+    // Season 1 was watched with no dates (a tracker import): a flag per episode, the furthest on the last one.
+    const imported = Array.from({ length: 8 }, (_, index) => epRow(1, index + 1, 1, 0));
+    // S1E1 is then started again: a part-watched mark in its second viewing.
+    const again = epRow(1, 1, 0.4, 1700000000000);
+    const folded = applyLog(emptyLibrary(), [
+      ...imported,
+      { ...again, progress: { ...again.progress, viewing: 1 } },
+    ]);
+    const shapes = new Map([
+      [
+        'tv:7',
+        {
+          counts: new Map([
+            [1, 8],
+            [2, 8],
+          ]),
+        },
+      ],
+    ]);
+    expect(folded.marks).toMatchObject([{ season: 1, episode: 1, fraction: 0.4 }]);
+    expect(continueWatching({ ...withTitle(folded), shapes })).toMatchObject([
+      { episode: { season: 1, episode: 1 } },
+    ]);
+  });
+
   it('takes a stamped row, and an un-watch clears what was held', () => {
     const watched = applyLog(emptyLibrary(), [epRow(1, 2, 1, 1700000000000)]);
     expect(watched.marks).toMatchObject([{ fraction: 1, updatedAt: 1700000000000 }]);

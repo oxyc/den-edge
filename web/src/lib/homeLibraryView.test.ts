@@ -280,6 +280,64 @@ it('reads the exact full-fold Home view from the held v4 documents', () => {
   expect(direct.continueLibrary.dismissed).toEqual(new Map([['tv:40', now - 5000]]));
 });
 
+it('resumes a watched episode started again from the held v4 documents, as the full fold does', () => {
+  const now = 1_800_000_000_000;
+  const stamp = (value: number): [number, number, string] => [value, 0, 'aaaaaaaaaaaaaaaa'];
+  // Season 1 was watched with no dates (a tracker import): a flag per episode, the furthest on the last one.
+  const episodes: Record<string, unknown> = {};
+  for (let episode = 1; episode <= 8; episode++)
+    episodes[episode] = { progress: null, imported: true, plays: {}, cleared: null };
+  // S1E1 is then started again: a part-watched mark in its second viewing.
+  episodes[1] = {
+    progress: { value: 0.4, at: stamp(now - 1000), viewing: 1 },
+    imported: true,
+    plays: { 0: now - 1000 },
+    cleared: null,
+  };
+  const stored: Row[] = [
+    {
+      format: 4,
+      kind: 'season',
+      title: { type: 'tv', id: 7 },
+      season: 1,
+      seasonReset: null,
+      episodes,
+    } satisfies DocumentRow,
+  ];
+  const shapes = new Map([
+    [
+      'tv:7',
+      {
+        counts: new Map([
+          [1, 8],
+          [2, 8],
+        ]),
+      },
+    ],
+  ]);
+  const resumed = (library: Library) =>
+    continueItems(new ContinueProjector(), { ...library, shapes }, undefined).map(
+      ({ title, episode }) => [title.type, title.id, episode?.season, episode?.episode],
+    );
+
+  const index = new LibraryColumns();
+  try {
+    index.upsert(JSON.stringify(stored));
+    const direct = homeFromColumns(index, now);
+    const projected = stored.flatMap((row) =>
+      isDocument(row) ? projectDocument(row, now) : [row],
+    );
+    const folded = selectHomeLibraryView(applyLog(emptyLibrary(), projected), projected);
+
+    expect(direct.continueLibrary.marks.map(({ viewing }) => viewing)).toEqual([1]);
+    expect(direct).toEqual(folded);
+    expect(resumed(direct.continueLibrary)).toEqual([['tv', 7, 1, 1]]);
+    expect(resumed(folded.continueLibrary)).toEqual([['tv', 7, 1, 1]]);
+  } finally {
+    index.free();
+  }
+});
+
 it('asks for the layouts of the series watched most recently first', () => {
   const mark = (id: number, updatedAt: number) => ({
     type: 'tv',
