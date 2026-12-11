@@ -97,7 +97,7 @@ services can be selected with `DEN_ATLAS`, `DEN_REEL` and `DEN_REMUX`, and the p
 | Reel/Remux | Centralized when the grant allows it | — | Local container |
 | Chromecast | Centralized sender and playback from Chrome | — | — (media on `localhost`) |
 
-Den's sync relay, on the homelab. It relays pairings between an Apple TV and another device, carries a paired
+Den's sync relay, run by the household that owns the library. It relays pairings between an Apple TV and another device, carries a paired
 device's sealed messages to the TV, keeps the library's current encrypted state and the TV's encrypted backup, and
 holds the plugin list and settings older links shared. It also serves the Den web app.
 
@@ -401,9 +401,9 @@ promotion gates. When adopting this pipeline, cut one ordinary release first: ta
 and the shared Bake graph existed cannot be rebuilt by the new patch job, which fails with that instruction
 instead of silently building a mismatched artifact.
 
-The homelab runs den-edge as the `den-edge` Quadlet unit on host port 8094, with state at
-`/var/lib/den/edge-data`; `den-update` deploys signed images and preserves its digest pin, live probe, and
-rollback path (the den repo's `deploy/`).
+To run the released image yourself, see [docs/self-hosting.md](docs/self-hosting.md): it lists the image, its
+port and the state directory to keep. Verify a pulled image against this repo's `docker-publish.yml` signature
+before you run it, and pin it by digest.
 
 ### From merge to running
 
@@ -414,13 +414,12 @@ rollback path (the den repo's `deploy/`).
    and creating `v*` tags both need write access to this repo.
 3. **Publish.** The tag runs `docker-publish.yml`, which signs the candidate's digest with keyless cosign and
    moves `:latest`. The release is published once that run succeeds.
-4. **Deploy.** The homelab's daily `den-update` run picks up the new `:latest` on its own. It accepts only an
-   image signed by this repo's `docker-publish.yml` on `main` or a `vX.Y.Z` tag, probes it in a throwaway
-   container, then pins the digest and restarts den-edge, rolling back if the probe fails. A published release is
-   live within about a day with no further step.
+4. **Deploy.** Deployment is the operator's own: a deployment should accept only an image signed by this repo's
+   `docker-publish.yml` on `main` or a `vX.Y.Z` tag, probe it in a throwaway container, then pin the digest and
+   restart den-edge, rolling back if the probe fails. The maintainer's deployment does this on a daily schedule.
 
-Deploying immediately, rolling back, reading production logs and changing its environment all need shell access to
-the homelab, which is not part of repo access. Without it, a release waits for the daily run.
+Deploying, rolling back, reading production logs and changing a deployment's environment need access to that
+deployment, which is not part of repo access.
 
 Release access is production access: den-edge serves the Den web app, so a tagged release runs in every
 household's browser, and the probe catches a broken image, not a hostile one. Grant tag or `main` push rights
