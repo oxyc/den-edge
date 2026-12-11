@@ -576,5 +576,8 @@ if (process.argv.includes('--capture')) {
   // measured 161,125 on main at 8baee5ca (+533 over 58ea38ce, before the three). The initial
   // bundle is unchanged (124,274 against 124,279). Allow the next 128-byte boundary plus one step for CI gzip
   // variance.
-  if (coreTotalDelta > 161280) throw new Error('Browser total JS/CSS budget exceeded');
+  // A neutral session asked for again as an AirPlay receiver when AirPlay starts (playback-sessions-v1 `player`),
+  // kept in the page's own video and under the AirPlay stall watch, measured 161,288 (161,125 at the last raise). The initial
+  // bundle is unchanged. Allow the next 128-byte boundary.
+  if (coreTotalDelta > 161408) throw new Error('Browser total JS/CSS budget exceeded');
 }
