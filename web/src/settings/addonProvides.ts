@@ -1,5 +1,6 @@
 // What a third-party addon gives Den, in a line for Settings › Plugins: from its manifest's resources, their types and
-// its catalogs, as Den Hearth projects them (den-spec read-resources-v1 §2). Only what Hearth can invoke counts.
+// its catalogs, as Den Hearth projects them (den-spec read-resources-v1 §2). Only what Hearth can invoke counts; an
+// addon with nothing of that is empty.
 
 import { i18n } from '../lib/i18n.svelte';
 import type { ReadAddon } from '../lib/addonContent';
@@ -15,7 +16,7 @@ const TYPES: Record<string, () => string> = {
   movie: () => i18n.phrase('movies'),
   series: () => i18n.phrase('series'),
   channel: () => i18n.phrase('channels'),
-  tv: () => i18n.phrase('TV'),
+  tv: () => 'TV',
 };
 
 export function addonProvides(addon: ReadAddon): string {
@@ -44,5 +45,5 @@ export function addonProvides(addon: ReadAddon): string {
         { count: catalogs },
       ),
     );
-  return parts.length ? parts.join(' · ') : i18n.phrase('Nothing Den can use yet');
+  return parts.join(' · ');
 }

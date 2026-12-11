@@ -56,13 +56,13 @@ describe('addonProvides', () => {
     ).toBe('Details for anime');
   });
 
-  it('leaves out what Hearth only recognises and says when nothing is left', () => {
+  it('leaves out what Hearth only declares, and is empty when nothing is left', () => {
     expect(
       addonProvides(
         addon({
           resources: [{ name: 'stream', types: ['movie'], idPrefixes: [], support: 'declared' }],
         }),
       ),
-    ).toBe('Nothing Den can use yet');
+    ).toBe('');
   });
 });

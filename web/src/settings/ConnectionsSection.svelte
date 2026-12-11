@@ -1337,8 +1337,11 @@
         <h3>Running in Den Hearth</h3>
         <ul class="list">
           {#each hearthAddons as addon (addon.authority)}
+            {@const provides = addonProvides(addon)}
             <li class="line">
-              <span class="label">{addon.name}<small>{addonProvides(addon)}</small></span>
+              <span class="label">
+                {addon.name}{#if provides}<small>{provides}</small>{/if}
+              </span>
             </li>
           {/each}
         </ul>

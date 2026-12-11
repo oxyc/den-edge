@@ -1063,8 +1063,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   movies: 'filmer',
   series: 'serier',
   channels: 'kanaler',
-  TV: 'TV',
-  'Nothing Den can use yet': 'Inget som Den kan använda än',
   'Running in Den Hearth': 'Körs i Den Hearth',
   'Den Web reaches plugins only through Den Hearth, and no Hearth is paired, so here they do nothing.':
     'Den Web når plugins bara via Den Hearth, och ingen Hearth är parkopplad, så här gör de ingenting.',
