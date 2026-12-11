@@ -16,7 +16,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   '· allowed': '· permitido',
   '· connected': '· conectado',
   '· E': '· mi',
-  '· from a': '· de un',
   '· last used': '· último usado',
   '· unlimited': '· ilimitado',
   '’s access?': '¿Tiene acceso?',
@@ -698,7 +697,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Aún no hay complementos. Agregue una URL de manifiesto a continuación.',
   'No rating': 'Sin calificación',
   'No results with': 'No hay resultados con',
-  'No seeders': 'Sin sembradoras',
   'No services listed for': 'No hay servicios listados para',
   'No sources found for this': 'No se encontraron fuentes para esto.',
   None: 'Ninguno',
@@ -775,7 +773,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Owner PIN': 'PIN de propietario',
   'Owner profile settings will appear here after the household split is activated.':
     'La configuración del perfil del propietario aparecerá aquí después de que se active la división del hogar.',
-  pack: 'paquete',
   Paranoia: 'Paranoia',
   'Paste a code or a link': 'Pega un código o un enlace',
   'Paste the address above and add it.': 'Pegue la dirección de arriba y agréguela.',
@@ -825,6 +822,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Powered by DoesTheDogDie.com': 'Desarrollado por DoesTheDogDie.com',
   Pregnancy: 'Embarazo',
   Prejudice: 'Prejuicio',
+  Preparing: 'Preparando',
   'Preview PIN:': 'PIN de vista previa:',
   'Prime Video viewing history': 'Historial de visualización de Prime Video',
   Privacy: 'Privacidad',
@@ -1395,8 +1393,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'La búsqueda de fuentes no respondió a tiempo. Inténtalo de nuevo.',
   'The latest check failed, so these are your previous source results.':
     'La última comprobación falló, así que estos son tus resultados anteriores.',
-  'The availability check is degraded, so some source details may be incomplete.':
-    'La comprobación de disponibilidad está degradada, por lo que algunos datos pueden estar incompletos.',
   'Assistant library permissions': 'Permisos de biblioteca de asistentes',
   Unavailable: 'No disponible',
   'Assistant library permissions couldn’t be read. Try again.':

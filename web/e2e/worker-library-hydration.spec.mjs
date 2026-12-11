@@ -153,7 +153,7 @@ async function routes(page, metadata) {
     });
     return route.fulfill({ json: { id: 'com.den.scout' } });
   });
-  await page.route('**/scout/fixture-install/stream/movie/tt1200.json', (route) =>
+  await page.route('**/scout/fixture-install/stream/movie/tt1200.json**', (route) =>
     route.fulfill({
       json: {
         streams: [
@@ -161,13 +161,18 @@ async function routes(page, metadata) {
             title: 'Queued.Movie.1080p.WEB.mkv',
             url: `${E2E_ORIGIN}/scout/fixture-install/play/queued`,
             behaviorHints: { filename: 'Queued.Movie.1080p.WEB.mkv' },
-            attributes: { resolution: '1080p', cached: false, seeders: 5 },
+            attributes: { resolution: '1080p' },
+            denSource: {
+              sourceOptionId: 'src_queued',
+              readiness: 'unavailable',
+              actions: ['prepare'],
+            },
           },
         ],
       },
     }),
   );
-  await page.route('**/scout/fixture-install/stream/series/tt5194410%3A1%3A1.json', (route) => {
+  await page.route('**/scout/fixture-install/stream/series/tt5194410%3A1%3A1.json**', (route) => {
     metadata.sourceMembers ??= [];
     metadata.sourceMembers.push(route.request().headers()['x-den-library-member']);
     return route.fulfill({
@@ -177,7 +182,8 @@ async function routes(page, metadata) {
             title: 'Show.S01E01.1080p.WEB.mkv',
             url: `${E2E_ORIGIN}/scout/fixture-install/play/show-s01e01`,
             behaviorHints: { filename: 'Show.S01E01.1080p.WEB.mkv' },
-            attributes: { resolution: '1080p', cached: true, seeders: 5 },
+            attributes: { resolution: '1080p' },
+            denSource: { sourceOptionId: 'src_ready', readiness: 'ready', actions: ['play'] },
           },
         ],
       },
@@ -353,7 +359,7 @@ async function routeSvtSubstance(page, reelRequests, tmdbRequests) {
       },
     });
   });
-  await page.route('**/scout/fixture-install/stream/movie/tt17526714.json', (route) =>
+  await page.route('**/scout/fixture-install/stream/movie/tt17526714.json**', (route) =>
     route.fulfill({ json: { streams: [] } }),
   );
   await page.route(

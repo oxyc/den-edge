@@ -237,24 +237,27 @@ const providerStrings = (value: unknown, count: number, length: number): string[
 const providerSource = (value: unknown): DownloadSourceOption | null => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const source = value as Record<string, unknown>;
-  const identity =
-    typeof source.identity === 'string' && source.identity.length <= 4_096
-      ? providerText(source.identity, 4_096)
-      : undefined;
   const filename = providerText(source.filename, 4_096);
-  if (!identity || !filename) return null;
+  if (!filename) return null;
   const label = providerText(source.label, 4_096) ?? filename;
   const sizeBytes = providerInteger(source.size, true);
-  const seeders = providerInteger(source.seeders);
-  const packSizeBytes = providerInteger(source.packSize, true);
+  const readiness =
+    source.readiness === 'ready' ||
+    source.readiness === 'preparing' ||
+    source.readiness === 'unavailable'
+      ? source.readiness
+      : 'unknown';
+  const actions = Array.isArray(source.actions)
+    ? (['play', 'prepare'] as const).filter((action) =>
+        (source.actions as unknown[]).includes(action),
+      )
+    : [];
   return {
-    identity,
     label,
     filename,
     ...(sizeBytes !== undefined ? { sizeBytes } : {}),
-    ...(typeof source.cached === 'boolean' ? { cached: source.cached } : {}),
-    ...(seeders !== undefined ? { seeders } : {}),
-    ...(packSizeBytes !== undefined ? { packSizeBytes } : {}),
+    readiness,
+    actions,
     badges: providerStrings(source.badges, 32, 256),
     languages: providerStrings(source.languages, 64, 64),
     probed: source.probed === true,

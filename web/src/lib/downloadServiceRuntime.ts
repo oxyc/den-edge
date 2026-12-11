@@ -252,6 +252,10 @@ export class SourceLookupRuntime implements SourceLookupPort {
       this.fetchImpl,
       fresh,
       early,
+      false,
+      // Readiness and actions only come with source-presentation-v1, which needs a locale; the list shows no display
+      // text from it, so the browser's own language is enough.
+      globalThis.navigator?.language || 'en',
     );
     return found.sources === null
       ? { ...found, imdb: 'resolved', failure: 'unreachable' }

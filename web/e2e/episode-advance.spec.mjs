@@ -198,7 +198,7 @@ async function open(browserType, { cast, answer = torboxAnswer, libraryQuery = [
         title: `${item}.mkv`,
         url: `${ORIGIN}/den/fixture/play/${item}`,
         behaviorHints: { filename: `${item}.mkv`, bingeGroup: 'fixture' },
-        attributes: { cached: true, label: `${item} 1080p`, resolution: '1080p', sizeBytes: 1 },
+        attributes: { label: `${item} 1080p`, resolution: '1080p', sizeBytes: 1 },
         denSource: {
           sourceOptionId: `source_${item}`,
           contentRef: `content_${item}`,

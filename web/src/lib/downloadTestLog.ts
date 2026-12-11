@@ -2,7 +2,6 @@
 // `write` merges as the real log does on a conflict; `writeAt` is exact and refuses a stale base, as den-edge does.
 
 import type { BrowserClock } from './clock';
-import { releaseIdentity } from './titleSources';
 import type { LibraryLog } from './log';
 import type { TitleSource } from './titleSources';
 import { syncPolicy } from './syncCore';
@@ -64,25 +63,23 @@ export function testLog(rows: SettingsRow[] = []): TestLog {
   return { log: open(), rows: held, land: put, writes, window: open };
 }
 
-/** A release as `parseSources` reads one, with scout's `attributes` as given. */
+/** A release as `parseSources` reads one. */
 export function source(
   filename: string,
-  attributes: Record<string, unknown> = {},
+  facts: Partial<Pick<TitleSource, 'readiness' | 'actions' | 'size'>> = {},
   ticket = filename,
 ): TitleSource {
-  const url = `/scout/p/${ticket}`;
   return {
     filename,
-    url,
+    url: `/scout/p/${ticket}`,
     label: filename,
-    cached: attributes.cached as boolean | undefined,
-    seeders: attributes.seeders as number | undefined,
-    size: attributes.sizeBytes as number | undefined,
+    size: facts.size,
     badges: [],
     languages: [],
     probed: false,
-    identity: releaseIdentity(url, filename),
-    attributes,
+    readiness: facts.readiness ?? 'unknown',
+    actions: facts.actions ?? [],
+    attributes: {},
   };
 }
 

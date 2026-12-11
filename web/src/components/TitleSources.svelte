@@ -417,11 +417,6 @@
     {#if outcome?.list === 'retained' && waitPhase !== 'deadline'}<p class="note" role="status">
         {i18n.phrase('The latest check failed, so these are your previous source results.')}
       </p>{/if}
-    {#if outcome?.category === 'debrid'}<p class="note">
-        {i18n.phrase(
-          'The availability check is degraded, so some source details may be incomplete.',
-        )}
-      </p>{/if}
     {#if !outcome?.caveat && !answer?.outageBuiltAt && answer?.late}<p class="note" role="status">
         {i18n.format(
           answer.late === 1 ? 'sources.late.one' : 'sources.late.other',
@@ -480,20 +475,15 @@
           Your sources didn’t answer, so this is the list from {ageOf(answer.outageBuiltAt)} ago.
         </p>{/if}
       <ul>
-        {#each sources as source (source.identity)}
-          {@const ready = source.cached === true}
+        {#each sources as source (source.filename)}
+          {@const ready = source.readiness === 'ready'}
           <li>
             <div class="source-copy">
               <p class="chips">
                 {#each source.badges as badge, i (i)}<span class="chip">{badge}</span>{/each}
                 {#if size(source.sizeBytes)}<span class="chip quiet">
-                    {size(source.sizeBytes)}{#if source.packSizeBytes}<span class="pack">
-                        · from a {size(source.packSizeBytes)} pack
-                      </span>{/if}
-                  </span>{:else if source.packSizeBytes}<!-- The episode's own size is unknown (scout never names a
-                    pack's whole total as if it were a single file's) — show what the number actually is
-                    rather than nothing at all. -->
-                  <span class="chip quiet">{size(source.packSizeBytes)} pack</span>{/if}
+                    {size(source.sizeBytes)}
+                  </span>{/if}
               </p>
               <strong>{source.filename}</strong>
               {#if source.probed && source.languages.length}<p class="languages">
@@ -502,15 +492,15 @@
               <p class="status" class:ready>
                 <span class="dot" aria-hidden="true"></span>{ready
                   ? 'Ready to play'
-                  : source.cached === false
-                    ? source.seeders === 0
-                      ? 'No seeders'
-                      : 'Download needed'
-                    : 'Availability unknown'}
+                  : source.readiness === 'unavailable'
+                    ? 'Download needed'
+                    : source.readiness === 'preparing'
+                      ? 'Preparing'
+                      : 'Availability unknown'}
               </p>
             </div>
             <div class="source-actions">
-              {#if ready && onplay}<Button
+              {#if ready && source.actions.includes('play') && onplay}<Button
                   variant="secondary"
                   icon="play"
                   label="Play"
@@ -559,7 +549,7 @@
       ></progress>{/if}
   </div>
 {/if}
-{#if title && jobs?.canMutate && best && best.cached === false && best.seeders !== 0}
+{#if title && jobs?.canMutate && best?.actions.includes('prepare')}
   <div class="source-controls">
     <Button
       variant="secondary"
@@ -578,7 +568,9 @@
     />
   </div>
 {/if}
-{#if best?.cached === false && !current}<p class="readiness">
+{#if (best?.readiness === 'unavailable' || best?.readiness === 'preparing') && !current}<p
+    class="readiness"
+  >
     This {season === undefined ? 'movie' : 'episode'} needs a download before it’s ready to play here.
   </p>{/if}
 {#if summary}<p class="readiness" data-title-downloads>{summary}</p>{/if}
@@ -746,12 +738,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Context, not the headline: the size chip already says what this release plays. Dropped first on a
-     narrow layout, where the chip row is the tightest on space. */
-  .pack {
-    opacity: 0.8;
-  }
-
   strong {
     overflow-wrap: anywhere;
     font-size: 14px;
@@ -809,11 +795,6 @@
 
     .source-actions {
       flex-flow: row wrap;
-    }
-
-    /* Narrow: the size chip alone, not the pack it came from. */
-    .pack {
-      display: none;
     }
   }
 

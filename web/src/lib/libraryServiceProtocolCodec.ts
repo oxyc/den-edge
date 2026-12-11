@@ -2040,17 +2040,13 @@ function queryResult(value: unknown): value is LibraryQueryResult {
   if (value.kind === 'download.sources') {
     const source = (candidate: unknown): candidate is Record<string, unknown> =>
       record(candidate) &&
-      exact(
-        candidate,
-        ',identity,label,filename,sizeBytes,cached,seeders,packSizeBytes,badges,languages,probed,',
-      ) &&
-      boundedText(candidate.identity, 4_096) &&
+      exact(candidate, ',label,filename,sizeBytes,readiness,actions,badges,languages,probed,') &&
       boundedText(candidate.label, 4_096) &&
       boundedText(candidate.filename, 4_096) &&
       optional(candidate.sizeBytes, (item): item is number => integer(item) && item > 0) &&
-      optional(candidate.cached, bool) &&
-      optional(candidate.seeders, (item): item is number => integer(item) && item >= 0) &&
-      optional(candidate.packSizeBytes, (item): item is number => integer(item) && item > 0) &&
+      ['ready', 'preparing', 'unavailable', 'unknown'].includes(candidate.readiness as string) &&
+      list(candidate.actions, (item): item is string => item === 'play' || item === 'prepare', 2) &&
+      unique(candidate.actions as string[]) &&
       list(candidate.badges, (item): item is string => boundedText(item, 256), 32) &&
       list(candidate.languages, (item): item is string => boundedText(item, 64), 64) &&
       bool(candidate.probed);
@@ -2089,9 +2085,7 @@ function queryResult(value: unknown): value is LibraryQueryResult {
           'failed_retryable',
           'no_imdb',
         ].includes(candidate.result as string) &&
-        (candidate.category === null ||
-          candidate.category === 'debrid' ||
-          candidate.category === 'source_discovery') &&
+        (candidate.category === null || candidate.category === 'source_discovery') &&
         (candidate.list === 'new' || candidate.list === 'retained' || candidate.list === 'none') &&
         (candidate.caveat === null || caveat(candidate.caveat)) &&
         bool(candidate.mayMarkUnavailable) &&

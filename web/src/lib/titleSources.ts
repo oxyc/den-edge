@@ -4,19 +4,10 @@ import { within, type Routes } from './routes';
 import { retryAfterMs } from './retryAfter';
 import { EARLY_ANSWER_HEADER, parseAnswer, type SourceAnswer } from './sourceAnswer';
 
-/** What makes a release this release across resolves: info-hash path segment, filename, or URL. */
-export function releaseIdentity(url: string, filename?: string): string {
-  let segments: string[] = [];
-  try {
-    segments = new URL(url, 'https://den.invalid').pathname.split('/');
-  } catch {
-    // Not a URL: only the file name or the text itself can name it.
-  }
-  const hash = segments.find((s) => s.length === 40 && /^[0-9a-f]+$/i.test(s));
-  if (hash) return hash.toLowerCase();
-  if (filename) return filename.toLowerCase();
-  return url;
-}
+/** den-spec source-presentation-v1 `readiness`; absent is `unknown`. */
+export type SourceReadiness = 'ready' | 'preparing' | 'unavailable' | 'unknown';
+/** den-spec source-presentation-v1 `actions`: the user-initiated actions the producer grants. */
+export type SourceAction = 'play' | 'prepare';
 
 export interface TitleSource {
   filename: string;
@@ -24,41 +15,30 @@ export interface TitleSource {
   bingeGroup?: string;
   url: string;
   label: string;
-  cached?: boolean;
-  seeders?: number;
-  /** The file this source actually plays — an episode's own size, never a season pack's (scout corrects
-   *  it once it has probed the resolved file). */
+  /** The file this source actually plays — an episode's own size, never a season pack's. `media.sizeBytes` when
+   *  the producer states it. */
   size?: number;
-  /** The season pack this episode came from, present only when scout knows it differs meaningfully from
-   *  `size` — context for the size shown, never a number to rank or filter on. */
-  packSize?: number;
   badges: string[];
   languages: string[];
   probed: boolean;
-  /** What makes it this release across resolves (`releaseIdentity`), as the TV names it. */
-  identity: string;
-  /** scout's `attributes` as sent: what den-core's `rank_releases` ranks it by. */
-  attributes: Record<string, unknown>;
+  /** source-presentation-v1 readiness; `unknown` for a stream without `denSource`. */
+  readiness: SourceReadiness;
+  /** source-presentation-v1 actions; none for a stream without `denSource`. */
+  actions: SourceAction[];
+  /** Scout's video codec as sent, for the player's AirPlay receiver check only; `media.videoCodec` replaces it once
+   *  the player reads that. */
+  attributes: { codec?: unknown };
   /** Hearth's opaque source/session binding; absent from legacy Scout answers. */
   denSource?: {
     sourceOptionId: string;
     contentRef: string;
-    readiness: 'ready' | 'preparing' | 'unavailable' | 'unknown';
-    actions: ('play' | 'prepare')[];
+    readiness: SourceReadiness;
+    actions: SourceAction[];
   };
   /** Localized display text from Hearth. It is never parsed for provider or capability semantics. */
   name?: string;
   description?: string;
 }
-
-/** The releases as `rank_releases` takes them: scout's attributes, with each one's identity and file name (a
- *  download's pick sinks an AVI or XviD file by its name, which scout reads no codec from). */
-export const rankable = (sources: TitleSource[]) =>
-  sources.map((source) => ({
-    ...source.attributes,
-    identity: source.identity,
-    filename: source.filename,
-  }));
 
 /** Whether `addon` is the combined Den addon, asked under `/den` rather than Scout's `/scout`. */
 const isDen = (addon: Addon) => addon.base === DEN.path || addon.base.startsWith(`${DEN.path}/`);
@@ -99,12 +79,10 @@ export function scoutTicket(url: string, addon: Addon, routes: Routes): string |
   return '/scout' + suffix;
 }
 
-/** Native Den's seeder-count domain (`AddonWire`): integers 0...1,000,000. Sizes are positive safe integers. */
-const MAX_SEEDERS = 1_000_000;
-const bounded = (value: unknown, min: number, max: number): number | undefined =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
-    ? value
-    : undefined;
+/** A file size: a positive safe integer. */
+const sizeOf = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined;
+const READINESS = new Set<unknown>(['ready', 'preparing', 'unavailable', 'unknown']);
 
 export function parseSources(body: unknown, addon: Addon, routes: Routes): TitleSource[] | null {
   const streams = (body as { streams?: unknown } | null)?.streams;
@@ -116,41 +94,29 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
     const filename = s.behaviorHints?.filename ?? s.title;
     if (!url || typeof filename !== 'string' || !filename || seen.has(filename)) return [];
     seen.add(filename);
-    const a = { ...(s.attributes && typeof s.attributes === 'object' ? s.attributes : {}) };
-    // Each count is checked on its own: a bad one is dropped from the attributes den-core ranks too, never the source.
-    const seeders = bounded(a.seeders, 0, MAX_SEEDERS);
-    const size = bounded(a.sizeBytes, 1, Number.MAX_SAFE_INTEGER);
-    const packSize = bounded(a.packSizeBytes, 1, Number.MAX_SAFE_INTEGER);
-    for (const [key, value] of [
-      ['seeders', seeders],
-      ['sizeBytes', size],
-      ['packSizeBytes', packSize],
-    ] as const)
-      if (value === undefined) delete a[key];
-      else a[key] = value;
+    // Display facts only (badges, size, languages); no attribute is kept on the source.
+    const a = s.attributes && typeof s.attributes === 'object' ? s.attributes : {};
     const texts = (value: unknown) =>
       Array.isArray(value) ? value.filter((s): s is string => typeof s === 'string') : [];
     const neutral = s.denSource && typeof s.denSource === 'object' ? s.denSource : undefined;
-    const readiness = neutral?.readiness ?? 'unknown';
+    const media = neutral?.media && typeof neutral.media === 'object' ? neutral.media : {};
+    // A stream without `denSource`, or with a readiness this client doesn't know, is unknown and grants nothing.
+    const readiness: SourceReadiness = READINESS.has(neutral?.readiness)
+      ? neutral.readiness
+      : 'unknown';
+    const actions: SourceAction[] = Array.isArray(neutral?.actions)
+      ? (['play', 'prepare'] as const).filter((action) => neutral.actions.includes(action))
+      : [];
     const sourceOptionId = neutral?.sourceOptionId;
     const contentRef = neutral?.contentRef;
-    const actions = Array.isArray(neutral?.actions)
-      ? neutral.actions.filter(
-          (action: unknown): action is 'play' | 'prepare' =>
-            action === 'play' || action === 'prepare',
-        )
-      : [];
     const denSource =
       typeof sourceOptionId === 'string' &&
       sourceOptionId.length > 0 &&
       typeof contentRef === 'string' &&
-      contentRef.length > 0 &&
-      (readiness === 'ready' ||
-        readiness === 'preparing' ||
-        readiness === 'unavailable' ||
-        readiness === 'unknown')
+      contentRef.length > 0
         ? { sourceOptionId, contentRef, readiness, actions }
         : undefined;
+    const mediaLanguages = texts(media.languages);
     return [
       {
         filename,
@@ -160,10 +126,7 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
             : undefined,
         url,
         label: typeof a.label === 'string' && a.label ? a.label : filename,
-        cached: typeof a.cached === 'boolean' ? a.cached : undefined,
-        seeders,
-        size,
-        packSize,
+        size: sizeOf(media.sizeBytes) ?? sizeOf(a.sizeBytes),
         badges: [
           a.resolution === '2160p' ? '4K' : a.resolution,
           a.dolbyVision ? 'Dolby Vision' : '',
@@ -173,10 +136,11 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
           a.hardcodedSubs ? 'Hardcoded subtitles' : '',
           a.threeD ? '3D' : '',
         ].filter((s): s is string => typeof s === 'string' && s.length > 0),
-        languages: texts(a.audioLanguages),
+        languages: mediaLanguages.length ? mediaLanguages : texts(a.audioLanguages),
         probed: a.probed === true,
-        identity: releaseIdentity(s.url, s.behaviorHints?.filename),
-        attributes: a,
+        readiness,
+        actions,
+        attributes: a.codec === undefined ? {} : { codec: a.codec },
         denSource,
         name: typeof s.name === 'string' && s.name ? s.name : undefined,
         description: typeof s.description === 'string' && s.description ? s.description : undefined,
@@ -216,28 +180,6 @@ export interface SourceListResult {
   retryAfterMs?: number;
 }
 
-/** den-core `source_outcome`; Edge carries this verdict without reinterpreting its rules. */
-export interface SourceOutcome {
-  result:
-    | 'live'
-    | 'partial'
-    | 'stale_held'
-    | 'degraded'
-    | 'confirmed_empty'
-    | 'failed_retryable'
-    | 'no_imdb';
-  category: 'debrid' | 'source_discovery' | null;
-  list: 'new' | 'retained' | 'none';
-  caveat: {
-    stale_since: number | null;
-    missing: number;
-    late: number;
-    failed_addons: number;
-  } | null;
-  may_mark_unavailable: boolean;
-  retryable: boolean;
-}
-
 /**
  * Scout's list for a title and what it says about it; `sources` is null when scout could not be reached.
  *
@@ -269,14 +211,21 @@ export async function fetchSourceList(
     const init: RequestInit = fresh ? { signal, cache: 'no-store' } : { signal };
     if (early) init.headers = { [EARLY_ANSWER_HEADER]: '1' };
     const query = new URLSearchParams();
-    if (fresh) query.set('fresh', '1');
     if (allowCinema) query.set('allowCinema', '1');
-    if (isDen(addon) && presentationLocale) {
+    // Scout and the combined Den addon both answer source-presentation-v1; its `denSource` is the only readiness a
+    // source carries.
+    if (presentationLocale) {
       query.set('denInterfaceLocale', presentationLocale);
       query.set('denSourcePresentationClient', '1');
     }
-    const queryString = query.toString();
-    const response = await fetchImpl(queryString ? `${url}?${queryString}` : url, init);
+    const withQuery = (params: URLSearchParams) => {
+      const search = params.toString();
+      return search ? `${url}?${search}` : url;
+    };
+    /** The address an ordinary ask uses, which a fresh ask's warm replaces in the browser's cache. */
+    const plainUrl = withQuery(query);
+    const asked = fresh ? withQuery(new URLSearchParams([['fresh', '1'], ...query])) : plainUrl;
+    const response = await fetchImpl(asked, init);
     const retry = response.headers.has('retry-after') ? retryAfterMs(response, 60_000) : undefined;
     if (!response.ok)
       return {
@@ -303,7 +252,7 @@ export async function fetchSourceList(
     // browser cache that held a newer copy regress to it. Older Scouts send no admission header and keep the
     // established warm-after-fresh behaviour.
     if (fresh && admission !== 'limited')
-      void fetchImpl(url, { cache: 'reload', signal }).then(
+      void fetchImpl(plainUrl, { cache: 'reload', signal }).then(
         (plain) => plain.body?.cancel(),
         () => {},
       );

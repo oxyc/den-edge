@@ -36,7 +36,11 @@ describe('SourceLookupRuntime', () => {
         title: 'Seven',
       }),
     ).resolves.toMatchObject({ sources: [] });
-    expect(asked).toContain('/scout/sealed/stream/movie/tt0000007.json');
+    // Asked in source-presentation-v1 terms: readiness and actions come only from its `denSource`.
+    const list = asked.find((url) => url.startsWith('/scout/sealed/stream/movie/tt0000007.json?'));
+    expect(
+      new URL(list!, 'https://den.invalid').searchParams.get('denSourcePresentationClient'),
+    ).toBe('1');
     expect(asked.some((url) => url.endsWith('/wanted'))).toBe(false);
   });
 

@@ -7,7 +7,8 @@ const source = (filename) => ({
   title: filename,
   url: 'http://scout.internal/p/ready',
   behaviorHints: { filename },
-  attributes: { cached: true, resolution: '1080p' },
+  attributes: { resolution: '1080p' },
+  denSource: { sourceOptionId: 'src_ready', readiness: 'ready', actions: ['play'] },
 });
 
 /** Install the smallest real Detail/source boundary used by hosted and packaged TV production builds. */

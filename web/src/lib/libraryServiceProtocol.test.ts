@@ -1600,9 +1600,10 @@ describe('library service server protocol', () => {
           kind: 'download.sources',
           sources: [
             {
-              identity: 'release-one',
               label: 'Release One',
               filename: 'release-one.mkv',
+              readiness: 'ready',
+              actions: ['play'],
               badges: ['4K'],
               languages: ['en'],
               probed: true,
@@ -1613,7 +1614,19 @@ describe('library service server protocol', () => {
           fresh: 'limited',
         },
       });
-    expect(result({ cached: true, seeders: 2 })).toMatchObject({ ok: true });
+    expect(result({})).toMatchObject({ ok: true });
+    expect(result({ readiness: 'unavailable', actions: ['prepare'] })).toMatchObject({ ok: true });
+    // Provider-shaped fields and unknown readiness or actions never cross the wire.
+    for (const refused of [
+      { cached: true },
+      { seeders: 2 },
+      { packSizeBytes: 2 },
+      { identity: 'abc' },
+      { readiness: 'cached' },
+      { actions: ['download'] },
+      { actions: ['play', 'play'] },
+    ])
+      expect(result(refused), JSON.stringify(refused)).toMatchObject({ ok: false });
     const outcome = {
       result: 'failed_retryable',
       category: 'source_discovery',
@@ -1636,6 +1649,19 @@ describe('library service server protocol', () => {
       },
     });
     expect(recovered).toMatchObject({ ok: true });
+    expect(
+      decodeLibraryServiceServerMessage({
+        type: 'query-result',
+        protocol: LIBRARY_SERVICE_PROTOCOL,
+        requestId: 'download-sources-outcome',
+        version,
+        result: {
+          kind: 'download.sources',
+          sources: [],
+          outcome: { ...outcome, category: 'debrid' },
+        },
+      }),
+    ).toMatchObject({ ok: false });
     expect(
       decodeLibraryServiceServerMessage({
         type: 'query-result',

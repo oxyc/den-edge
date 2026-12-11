@@ -14,7 +14,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   '· allowed': '· tillåtet',
   '· connected': '· ansluten',
   '· E': '· E',
-  '· from a': '· från en',
   '· last used': '· senast använd',
   '· unlimited': '· obegränsat',
   '’s access?': 'åtkomst?',
@@ -683,7 +682,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'No plugins yet. Add a manifest URL below.': 'Inga plugins än. Lägg till en manifest-URL nedan.',
   'No rating': 'Inget betyg',
   'No results with': 'Inga resultat med',
-  'No seeders': 'Inga såmaskiner',
   'No services listed for': 'Inga tjänster listade för',
   'No sources found for this': 'Inga källor hittades för detta',
   None: 'Inga',
@@ -761,7 +759,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Owner PIN': 'Ägarens PIN-kod',
   'Owner profile settings will appear here after the household split is activated.':
     'Ägarprofilinställningar kommer att visas här efter att hushållsdelningen har aktiverats.',
-  pack: 'packa',
   Paranoia: 'Paranoia',
   'Paste a code or a link': 'Klistra in en kod eller en länk',
   'Paste the address above and add it.': 'Klistra in adressen ovan och lägg till den.',
@@ -811,6 +808,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Powered by DoesTheDogDie.com': 'Drivs av DoesTheDogDie.com',
   Pregnancy: 'Graviditet',
   Prejudice: 'Fördomar',
+  Preparing: 'Förbereds',
   'Preview PIN:': 'Förhandsgranska PIN:',
   'Prime Video viewing history': 'Prime Video visningshistorik',
   Privacy: 'Integritet',
@@ -1378,8 +1376,6 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Källsökningen svarade inte i tid. Försök igen.',
   'The latest check failed, so these are your previous source results.':
     'Den senaste kontrollen misslyckades, så detta är dina tidigare källresultat.',
-  'The availability check is degraded, so some source details may be incomplete.':
-    'Tillgänglighetskontrollen är begränsad, så vissa källuppgifter kan vara ofullständiga.',
   'Assistant library permissions': 'Assistenternas biblioteksbehörigheter',
   Unavailable: 'Inte tillgängligt',
   'Assistant library permissions couldn’t be read. Try again.':
