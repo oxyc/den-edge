@@ -786,9 +786,9 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'En pausa durante la búsqueda: borre la búsqueda para aplicar',
   People: 'Personas',
   'People by that name': 'gente con ese nombre',
-  'People comes from atlas, which this page can’t reach right now.':
-    'La gente proviene de atlas, al que esta página no puede acceder en este momento.',
   'People in movies, series or both': 'Personas en películas, series o ambas.',
+  'People needs a catalog service, and this Den doesn’t have one set up.':
+    'Personas necesita un servicio de catálogo, y este Den no tiene ninguno configurado.',
   'Period Dramas': 'Dramas de época',
   'PG-13': 'PG-13',
   'Phone link': 'Enlace telefónico',

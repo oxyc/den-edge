@@ -375,3 +375,25 @@ test('A birth-year range stays in the address, and an open end is asked open', a
     await browser.close();
   }
 });
+
+test('People on a Den with no catalog service says so, with nothing to retry', async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    // `guardNetwork` answers this origin's `/atlas/manifest.json` with a 404: no catalog service is served here, and the
+    // routes table names none.
+    await guardNetwork(page);
+    await page.route('**/routes', (r) => r.fulfill({ json: {} }));
+    await routeTmdb(page, (r) => r.fulfill({ json: { results: [], total_pages: 1 } }));
+    await page.goto(`${FIXTURE}?at=${encodeURIComponent('/people')}`);
+
+    const people = active(page).locator('section.people');
+    await expect(people.getByText('People needs a catalog service')).toBeVisible();
+    await expect(people).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  } finally {
+    await browser.close();
+  }
+});

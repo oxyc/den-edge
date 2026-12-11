@@ -4455,7 +4455,8 @@ mod tests {
         tokio::spawn(async move { axum::serve(upstream, app).await.unwrap() });
         let mut h = Harness::new();
         let state = Arc::get_mut(&mut h.state).unwrap();
-        state.relays = crate::parse_relays(&format!("/remux=http://{addr}"));
+        // The grant below lends Scout, which a deployment lends only where it relays it.
+        state.relays = crate::parse_relays(&format!("/remux=http://{addr}, /scout=http://127.0.0.1:9"));
         state.remux_edge_secret = Some("edge-secret".into());
         state.web_hosts = crate::parse_hosts("WEB_HOSTS", "d.example");
         state.tv_web_hosts = crate::parse_hosts("TV_WEB_HOSTS", "den-tv.example");

@@ -772,9 +772,9 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Pausad under sökning — rensa sökning för att tillämpa',
   People: 'Personer',
   'People by that name': 'Människor med det namnet',
-  'People comes from atlas, which this page can’t reach right now.':
-    'Människor kommer från atlas, som den här sidan inte kan nå just nu.',
   'People in movies, series or both': 'Människor i filmer, serier eller båda',
+  'People needs a catalog service, and this Den doesn’t have one set up.':
+    'Personer behöver en katalogtjänst, och den här Den har ingen konfigurerad.',
   'Period Dramas': 'Perioddrama',
   'PG-13': 'PG-13',
   'Phone link': 'Telefonlänk',

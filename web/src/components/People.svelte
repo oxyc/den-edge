@@ -455,7 +455,8 @@
     people={peopleHref({ type: view.type, chips, traits, order: view.order })}
   />
   {#if !atlas && atlasReady}
-    <p class="note">People comes from atlas, which this page can’t reach right now.</p>
+    <!-- Discovery settled on no catalog service: this Den doesn't have one, so there is nothing to retry. -->
+    <p class="note">People needs a catalog service, and this Den doesn’t have one set up.</p>
   {:else if !atlas && atlasUnreachable}
     <ServerUnreachable {onretry} />
   {:else if !atlas}
