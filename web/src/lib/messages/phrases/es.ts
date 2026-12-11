@@ -783,9 +783,9 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'En pausa durante la búsqueda: borre la búsqueda para aplicar',
   People: 'Personas',
   'People by that name': 'gente con ese nombre',
-  'People comes from atlas, which this page can’t reach right now.':
-    'La gente proviene de atlas, al que esta página no puede acceder en este momento.',
   'People in movies, series or both': 'Personas en películas, series o ambas.',
+  'People needs a catalog service, and this Den doesn’t have one set up.':
+    'Personas necesita un servicio de catálogo, y este Den no tiene ninguno configurado.',
   'Period Dramas': 'Dramas de época',
   'PG-13': 'PG-13',
   'Phone link': 'Enlace telefónico',
@@ -1071,6 +1071,13 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Streaming availability information is provided by Streaming Availability API by Movie of the Night.':
     'La información sobre la disponibilidad de transmisión la proporciona la API de disponibilidad de transmisión de Movie of the Night.',
   Streams: 'Transmisiones',
+  Details: 'Detalles',
+  movies: 'películas',
+  series: 'series',
+  channels: 'canales',
+  'Running in Den Hearth': 'En ejecución en Den Hearth',
+  'Den Web reaches plugins only through Den Hearth, and no Hearth is paired, so here they do nothing.':
+    'Den Web solo usa los complementos a través de Den Hearth y no hay ningún Hearth vinculado, así que aquí no hacen nada.',
   Source: 'Fuente',
   'Start over': 'Empezar de nuevo',
   Stream: 'Emisión',

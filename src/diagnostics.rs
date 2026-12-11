@@ -1500,6 +1500,7 @@ enum PerformanceRoute {
     Search,
     Settings,
     Player,
+    Person,
     Other,
 }
 impl PerformanceRoute {
@@ -1513,6 +1514,7 @@ impl PerformanceRoute {
             Self::Search => "search",
             Self::Settings => "settings",
             Self::Player => "player",
+            Self::Person => "person",
             Self::Other => "other",
         }
     }
@@ -3133,6 +3135,19 @@ mod tests {
         assert_eq!(
             report.tag(),
             "platform:apple_tv,journey:navigation,stage:stalls,route:home,stalls:2/420ms/max300ms,memoryWarnings:0"
+        );
+    }
+
+    #[test]
+    fn a_person_page_is_its_own_screen() {
+        let report: PerformanceReport = serde_json::from_value(serde_json::json!({
+            "platform": "ios", "journey": "navigation", "stage": "content", "route": "person",
+            "memory": { "warnings": 0 }
+        }))
+        .unwrap();
+        assert_eq!(
+            report.tag(),
+            "platform:ios,journey:navigation,stage:content,route:person,memoryWarnings:0"
         );
     }
 

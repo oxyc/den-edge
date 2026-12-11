@@ -239,7 +239,12 @@ if (process.argv.includes('--capture')) {
   // 54,570 (+343). Allow the next 128-byte boundary plus one step for CI gzip variance.
   // 2026-12-10: About's Privacy statement and Report a problem row (Spanish and Swedish) measure 54,843 (+273).
   // Allow the next 128-byte boundary plus one step for CI gzip variance.
-  if (current.translationGzip > 55040) throw new Error('Lazy translation catalog budget exceeded');
+  // 2026-12-11 (#1561): Settings › Plugins' "Running in Den Hearth" list (what each addon provides: three parameter
+  // messages, five type and resource words) and the no-Hearth note, in Spanish and Swedish, measure 55,177 against
+  // matched main's 54,901 (+276, main at 2a90d0c1).
+  // "TV" stays a literal and an addon with nothing usable shows no line instead of a phrase. Allow the next 128-byte
+  // boundary plus one step for CI gzip variance.
+  if (current.translationGzip > 55424) throw new Error('Lazy translation catalog budget exceeded');
   // The series poster fade (one stream-list search per series at the episode its poster asks about, with the
   // Continue Watching targets it reads) adds 1.0 KiB to the poster graph versus main, which sat 0.5 KiB under the
   // ceiling. Allow one KiB; the initial and catalog ceilings are unchanged.
@@ -579,5 +584,8 @@ if (process.argv.includes('--capture')) {
   // A neutral session asked for again as an AirPlay receiver when AirPlay starts (playback-sessions-v1 `player`),
   // kept in the page's own video and under the AirPlay stall watch, measured 161,288 (161,125 at the last raise). The initial
   // bundle is unchanged. Allow the next 128-byte boundary.
-  if (coreTotalDelta > 161408) throw new Error('Browser total JS/CSS budget exceeded');
+  // 2026-12-11 (#1561): Settings › Plugins reads Hearth's addon list and says what each provides, all in the lazy
+  // Settings chunk: 161,793 against matched main's 161,334 (+459, main at 2a90d0c1). The initial bundle is unchanged
+  // (124,263 against 124,270). Allow the next 128-byte boundary plus one step for CI gzip variance.
+  if (coreTotalDelta > 162048) throw new Error('Browser total JS/CSS budget exceeded');
 }

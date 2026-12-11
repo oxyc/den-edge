@@ -48,7 +48,8 @@
   import { routePath } from '../lib/route';
   import { denAddonOf, denConfigureURL, type Addon } from '../lib/scout';
   import type { AddonActivityService } from '../lib/addonActivity';
-  import type { ProjectionContext } from '../lib/addonContent';
+  import { AddonReadClient, type ProjectionContext, type ReadAddon } from '../lib/addonContent';
+  import { addonProvides } from './addonProvides';
   import type { MenuItem } from '../lib/titleActions';
   import type {
     ConnectionsView,
@@ -213,6 +214,27 @@
       checks.set(service.name, 'checking');
       void checkKey(service).then((result) => checks.set(service.name, result));
     }
+  });
+
+  // Den Web reaches third-party plugins only through Den Hearth (the page's CSP keeps it off their origins), so what
+  // each one provides is read from Hearth's projection of its manifest; without a Hearth they do nothing here.
+  let hearthAddons = $state.raw<ReadAddon[] | null>(null);
+  $effect(() => {
+    const base = scout?.read;
+    const context = activityContext;
+    hearthAddons = null;
+    if (!base || !context) return;
+    const controller = new AbortController();
+    new AddonReadClient(base, context)
+      .addons(controller.signal)
+      .then((addons) => {
+        if (!controller.signal.aborted) hearthAddons = addons;
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          console.warn('den: Hearth’s plugin list could not be read', error);
+      });
+    return () => controller.abort();
   });
 
   async function saveKey(service: KeyService) {
@@ -1304,6 +1326,25 @@
         </ul>
       {:else if !sharedAddons.length}
         <p class="status">No plugins yet. Add a manifest URL below.</p>
+      {/if}
+      {#if plugins.length && !scout?.read}
+        <p class="foot">
+          Den Web reaches plugins only through Den Hearth, and no Hearth is paired, so here they do
+          nothing.
+        </p>
+      {/if}
+      {#if hearthAddons?.length}
+        <h3>Running in Den Hearth</h3>
+        <ul class="list">
+          {#each hearthAddons as addon (addon.authority)}
+            {@const provides = addonProvides(addon)}
+            <li class="line">
+              <span class="label">
+                {addon.name}{#if provides}<small>{provides}</small>{/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
       {/if}
       {#if sharedHosts.length}
         <h3>Shared with you</h3>

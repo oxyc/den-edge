@@ -217,6 +217,11 @@ test('on a split household with Den Hearth, Owner starts a durable Hearth job wi
     const source = panel.locator('li').filter({ hasText: RELEASE });
     await expect(source).toBeVisible({ timeout: 30_000 });
 
+    // The household's own rows settle first: `set:prefs`, `profiles` and `set:plugins` from the split, and this
+    // browser's `set:devices` check-in, which RoutedLibrary sends a second after the first reads of whichever page
+    // is open (here this one, since the navigation cancelled the invite page's). Counting before it lands would
+    // charge that check-in to the download.
+    await expect.poll(() => edge.libraries.get(household).rows.size, { timeout: 30_000 }).toBe(4);
     const before = rowCounts(edge, household);
     await source.getByRole('button', { name: 'Download', exact: true }).click();
     await expect.poll(() => hearthJobs.commands.length).toBe(1);

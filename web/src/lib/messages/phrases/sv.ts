@@ -769,9 +769,9 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
     'Pausad under sökning — rensa sökning för att tillämpa',
   People: 'Personer',
   'People by that name': 'Människor med det namnet',
-  'People comes from atlas, which this page can’t reach right now.':
-    'Människor kommer från atlas, som den här sidan inte kan nå just nu.',
   'People in movies, series or both': 'Människor i filmer, serier eller båda',
+  'People needs a catalog service, and this Den doesn’t have one set up.':
+    'Personer behöver en katalogtjänst, och den här Den har ingen konfigurerad.',
   'Period Dramas': 'Perioddrama',
   'PG-13': 'PG-13',
   'Phone link': 'Telefonlänk',
@@ -1057,6 +1057,13 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Streaming availability information is provided by Streaming Availability API by Movie of the Night.':
     'Information om tillgänglighet för streaming tillhandahålls av Streaming Availability API av Movie of the Night.',
   Streams: 'Strömmar',
+  Details: 'Detaljer',
+  movies: 'filmer',
+  series: 'serier',
+  channels: 'kanaler',
+  'Running in Den Hearth': 'Körs i Den Hearth',
+  'Den Web reaches plugins only through Den Hearth, and no Hearth is paired, so here they do nothing.':
+    'Den Web når plugins bara via Den Hearth, och ingen Hearth är parkopplad, så här gör de ingenting.',
   Source: 'Källa',
   'Start over': 'Börja om',
   Stream: 'Ström',

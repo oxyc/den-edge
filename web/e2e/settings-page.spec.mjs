@@ -883,6 +883,59 @@ test('an ambiguous compound start focuses its durable Continue recovery action',
   await expect(devices.getByRole('alert')).toContainText('still in progress');
 });
 
+test('Plugins says why plugins are inert without a Hearth, and what each one provides with one', async ({
+  page,
+}) => {
+  await guardNetwork(page);
+  await page.route('**/routes', (route) => route.fulfill({ json: { addons: {} } }));
+  await page.route('**/version', (route) => route.fulfill({ json: { version: 'test' } }));
+  await page.route('**/config', (route) => route.fulfill({ json: {} }));
+  await page.route('**/lib/*/grants', (route) => route.fulfill({ json: { grants: [] } }));
+  await routeTmdb(page, (route) => route.fulfill({ json: { results: [], images: {} } }));
+  const inert = 'Den Web reaches plugins only through Den Hearth, and no Hearth is paired';
+
+  await page.goto(`${E2E_ORIGIN}/test/settings.html`);
+  await page.getByRole('button', { name: /Plugins/ }).click();
+  const plugins = page.getByRole('region', { name: 'Plugins' });
+  await expect(plugins).toContainText('addon.example');
+  await expect(plugins).toContainText(inert);
+  await expect(plugins.getByRole('heading', { name: 'Running in Den Hearth' })).toHaveCount(0);
+
+  const asked = [];
+  await page.route('**/den/cfg/read/addons', (route) => {
+    asked.push(route.request().method());
+    return route.fulfill({
+      json: {
+        addons: [
+          {
+            authority: '0123456789abcdef0123456789abcdef',
+            manifestId: 'org.example.addon',
+            manifestVersion: '1.0.0',
+            name: 'Example Addon',
+            catalogs: [{ type: 'movie', id: 'top', name: 'Top', extras: [] }],
+            resources: [
+              {
+                name: 'stream',
+                types: ['movie', 'series'],
+                idPrefixes: ['tt'],
+                support: 'executable',
+              },
+              { name: 'catalog', types: ['movie'], idPrefixes: [], support: 'executable' },
+            ],
+          },
+        ],
+      },
+    });
+  });
+  await page.goto(`${E2E_ORIGIN}/test/settings.html?hearth-plugins`);
+  await page.getByRole('button', { name: /Plugins/ }).click();
+  await expect(plugins.getByRole('heading', { name: 'Running in Den Hearth' })).toBeVisible();
+  await expect(plugins).toContainText('Example Addon');
+  await expect(plugins).toContainText('Streams for movies, series · 1 catalog');
+  await expect(plugins).not.toContainText(inert);
+  expect(asked).toEqual(['POST']);
+});
+
 test('opening Settings preserves legacy installs without automatic config exchange', async ({
   page,
 }) => {

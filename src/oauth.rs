@@ -2039,7 +2039,8 @@ pub(crate) mod tests {
             let mut oauth = OAuth::new(ISSUER.into(), format!("{ISSUER}/mcp"), ISSUER.into(), [9u8; 32]);
             oauth.write_public = write_public;
             s.oauth = Some(oauth);
-            s.relays = crate::parse_relays(&format!("/mcp={mcp}"));
+            // Atlas too: the guest grants these tests make lend it, which a deployment does only where it relays it.
+            s.relays = crate::parse_relays(&format!("/mcp={mcp}, /atlas=http://127.0.0.1:9"));
         });
         // The host's library, then a store closed to strangers, as guest grants require.
         let body = json!({ "writes": [{ "k": "aaaaaaaaaaaaaaaa", "base": 0, "v": "c1" }] }).to_string();
