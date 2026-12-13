@@ -367,7 +367,7 @@ describe('sendPlaybackRoute', () => {
   it('immediately posts the closed route report even when no session exists', async () => {
     const report: PlaybackRouteReport = {
       event: 'failed',
-      requestedSource: 'torbox',
+      requestedSource: 'direct',
       reason: 'direct',
       failure: 'source_unavailable',
       subtitleConstraint: 'den_subtitles_disabled',
@@ -379,9 +379,20 @@ describe('sendPlaybackRoute', () => {
     expect(fetchImpl).toHaveBeenCalledWith('/playback/route', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...report, platform: 'web' }),
+      body: JSON.stringify({ ...report, requestedSource: 'torbox', platform: 'web' }),
       keepalive: true,
     });
+  });
+
+  it('names the direct path as den-edge’s closed set does, on every source field', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    sendPlaybackRoute(
+      { event: 'recovery', from: 'direct', to: 'den_remux', source: 'direct' },
+      fetchImpl,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    const sent = JSON.parse(fetchImpl.mock.calls[0]?.[1].body as string);
+    expect(sent).toMatchObject({ from: 'torbox', to: 'den_remux', source: 'torbox' });
   });
 });
 
