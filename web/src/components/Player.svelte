@@ -126,6 +126,14 @@
   import { setTvPlaybackActive } from '../tv/platform';
   import type { PlaybackWant } from '../lib/playback';
   import { playerServices, type PlayerServices } from '../lib/playerServices';
+  import {
+    automaticRetryNotice,
+    castFailReasonOf,
+    directRuledOut,
+    NO_DIRECT_PATH,
+    playbackRouteLog,
+    routeFailure,
+  } from '../lib/playerPlaybackResults';
   import { directRecovery } from '../lib/playbackRecovery';
   import {
     hasSubtitleResyncNotice,
@@ -174,14 +182,11 @@
     replaceClientFailureGeneration,
     sendCastReport,
     sendPlaybackOutcome,
-    sendPlaybackRoute,
     subtitleSourceOf,
     type CastFailReason,
     type CastStage,
     type Engine,
     type FailSource,
-    type PlaybackRouteFailure,
-    type PlaybackRouteReport,
     type SwitchReason,
   } from '../lib/diagnosticsReport';
   import ActionMenu from './ActionMenu.svelte';
@@ -1085,43 +1090,8 @@
    * Otherwise, why the direct path can't play here: the stamp shows its switch disabled, with that reason.
    */
   let directPath = $state<'offered' | 'untried' | { unavailable: string }>('untried');
-
-  /**
-   * Why the direct path can't play here, for a cause Hearth gave (its neutral alias) that will not pass by trying
-   * again; else undefined. Hearth's legacy session answer names the cause without a sentence, so the copy is Den's.
-   */
-  function directRuledOut(neutralCause: string | undefined): string | undefined {
-    if (neutralCause === 'source_auth_refused')
-      return 'Your source service refused this Hearth’s API key';
-    if (neutralCause === 'source_plan_unsupported')
-      return 'Your source service’s plan doesn’t include streaming';
-    return undefined;
-  }
-  const NO_DIRECT_PATH = 'This Hearth has no source service to play from directly';
   /** Set while the stamp's switch to the other path is under way (`switchDelivery`). */
   let deliverySwitching = $state(false);
-
-  function playbackRouteLog(report: PlaybackRouteReport) {
-    console.info(`[Den playback] ${JSON.stringify(report)}`);
-    sendPlaybackRoute(report);
-  }
-
-  function routeFailure(failure: Failure): PlaybackRouteFailure {
-    switch (failure) {
-      case 'sourceUnavailable':
-        return 'source_unavailable';
-      case 'timedOut':
-        return 'timed_out';
-      case 'temporarilyUnavailable':
-        return 'temporarily_unavailable';
-      case 'noCopy':
-        return 'no_copy';
-      case 'noFit':
-        return 'no_fit';
-      default:
-        return failure;
-    }
-  }
 
   /** Leave `filename` for good this visit: no automatic pick lands on it again. */
   function leave(filename: string) {
@@ -1226,13 +1196,6 @@
   let now = $state(Date.now());
   /** Why an automatic startup attempt after the first one is under way, so it never looks like time reset. */
   let startupRetryNotice = $state<string | null>(null);
-  function automaticRetryNotice(failure: Failure): string {
-    if (failure === 'busy') return 'The player is busy—trying again…';
-    if (failure === 'starting') return 'The release is still being prepared—trying again…';
-    if (failure === 'transcode') return 'The release is still being converted—trying again…';
-    if (failure === 'timedOut') return 'The playback server took too long to answer—trying again…';
-    return 'The playback service was temporarily unavailable—trying again…';
-  }
   let noticeTimer: ReturnType<typeof setInterval> | undefined;
   /**
    * When each session was asked for and when it answered, by the session object — never confused with a later
@@ -4046,17 +4009,6 @@
    * this visit's Chromecast attempt reached, not its last. */
   function reachCast(stage: CastStage) {
     if (!castFunnel || CAST_RANK[stage] > CAST_RANK[castFunnel]) castFunnel = stage;
-  }
-
-  /** `message`, folded into one of den-edge's allowlisted cast-failure classes — never the message itself. */
-  function castFailReasonOf(message: string): CastFailReason {
-    if (message === 'Invalid media URL') return 'invalid_media';
-    if (message.includes('nothing played')) return 'lan_unreachable';
-    if (message.includes('could not load') || message.includes('could not continue'))
-      return 'media_error';
-    if (message.includes('Cast SDK') || message.includes('no-cast-page'))
-      return 'receiver_not_loaded';
-    return 'other';
   }
 
   /** `castSessionStartedAt`, folded into `castSessionSecs` and cleared: a session just ended or failed. */
