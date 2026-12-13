@@ -84,6 +84,10 @@
         await model.heartbeatDevice('Paired browser', 'seed-device');
         for (const id of [1002, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012])
           await model.addToWatchlist({ type: 'movie', id }, `seed-watchlist-${id}`);
+        // A pause longer than the saved-views writer's 250 ms (`FinishedLibraryViewWriter`), as a loaded machine can
+        // leave between two writes: Home's saved views are written here, before any title is resumed, and a reopened
+        // page draws them first.
+        if (params.has('stale-views')) await new Promise((resolve) => setTimeout(resolve, 1_000));
         await model.recordProgress(
           {
             title: { type: 'movie', id: 1001 },

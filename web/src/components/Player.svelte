@@ -55,22 +55,14 @@
     visibleSubtitleTracks,
     downmixLabel,
     nativeHls,
-    endSession,
     guestLimits,
     estimateToLink,
     linkLimit,
-    listReleases,
     playedSession,
-    login,
-    reassertGrant,
     relayLimit,
     releaseParts,
     rememberLink,
-    reportFailure,
     routeKind,
-    segmentAnswer,
-    sendHeartbeat,
-    startSession,
     wantedLanguages,
     type AudioTrack,
     type Failure,
@@ -132,9 +124,17 @@
   import type { ContentServiceClientPort } from '../lib/contentServiceClient';
   import type { SamsungAvplayAdapter } from '../tv/player/avplay';
   import { setTvPlaybackActive } from '../tv/platform';
-  import { startPlayback, type PlaybackWant } from '../lib/playback';
+  import type { PlaybackWant } from '../lib/playback';
+  import { playerServices, type PlayerServices } from '../lib/playerServices';
+  import {
+    automaticRetryNotice,
+    castFailReasonOf,
+    directRuledOut,
+    NO_DIRECT_PATH,
+    playbackRouteLog,
+    routeFailure,
+  } from '../lib/playerPlaybackResults';
   import { directRecovery } from '../lib/playbackRecovery';
-  import { checkSubtitleResync, resyncSubtitle } from '../lib/subtitleResync';
   import {
     hasSubtitleResyncNotice,
     scheduleNoticeExpiry,
@@ -167,7 +167,7 @@
     reportNextPrefetch,
     shouldWarmNext,
   } from '../lib/binge';
-  import { fetchSourceList, prepareSource, type SourceListResult } from '../lib/titleSources';
+  import type { SourceListResult } from '../lib/titleSources';
   import type { Routes } from '../lib/routes';
   import { titleAllowed, titleDetail } from '../lib/playGuard';
   import { lanReachable, privateLanRemuxPlaylist } from '../lib/localNetwork';
@@ -182,14 +182,11 @@
     replaceClientFailureGeneration,
     sendCastReport,
     sendPlaybackOutcome,
-    sendPlaybackRoute,
     subtitleSourceOf,
     type CastFailReason,
     type CastStage,
     type Engine,
     type FailSource,
-    type PlaybackRouteFailure,
-    type PlaybackRouteReport,
     type SwitchReason,
   } from '../lib/diagnosticsReport';
   import ActionMenu from './ActionMenu.svelte';
@@ -241,6 +238,7 @@
     onfailed,
     addonActivity = null,
     activityProfileId = null,
+    services = playerServices,
   }: {
     title: Title;
     season?: number;
@@ -318,6 +316,8 @@
     addonActivity?: AddonActivityService | null;
     /** Active persistent profile id pinned to this player session. */
     activityProfileId?: string | null;
+    /** The sources, subtitle and playback services this player asks (`playerServices` unless a host supplies its own). */
+    services?: PlayerServices;
   } = $props();
   const nextHref = $derived(
     typeof nextEpisode === 'object' &&
@@ -880,15 +880,17 @@
       });
       return;
     }
-    void listReleases({ imdb, season, episode, scout: scout.install }, undefined, route, {
-      videoCodecs: videoCodecsOf(can),
-      playable: can,
-    }).then((list) => {
-      // An episode advanced from meanwhile lists its own.
-      if (episodeGeneration !== listing) return;
-      releases = list ?? [];
-      releaseListing = list === null ? 'failed' : 'ready';
-    });
+    void services.sources
+      .releases({ imdb, season, episode, scout: scout.install }, undefined, route, {
+        videoCodecs: videoCodecsOf(can),
+        playable: can,
+      })
+      .then((list) => {
+        // An episode advanced from meanwhile lists its own.
+        if (episodeGeneration !== listing) return;
+        releases = list ?? [];
+        releaseListing = list === null ? 'failed' : 'ready';
+      });
   }
 
   /** At most the playing and next coordinate's Scout answer. Failed warms are evicted, so foreground playback gets
@@ -899,7 +901,7 @@
     const key = `${sourceCoordinate(at)}:${interfaceLocale(interfaceLanguage)}`;
     const recovery = allowCinema && at.season === season && at.episode === episode;
     return sourceLists.get(key, () =>
-      fetchSourceList(
+      services.sources.list(
         scout,
         imdb!,
         routes,
@@ -1081,47 +1083,15 @@
     if (!pending || transitionNoticeId === pending) transitionNotice = null;
   }
   /**
-   * What the stamp says of TorBox while Den Remux plays. `offered`: a TorBox stream played here this visit, or Hearth
-   * tried TorBox first and fell back for a reason that may pass (`directFailure`). `untried`: nothing says either way
-   * — this page itself asked for Den Remux (a subtitle the system player shows only from a playlist, a track, a
-   * release left out), so Hearth never tried TorBox, and the switch is how to find out. Otherwise, why TorBox can't
-   * play here: the stamp shows its switch disabled, with that reason.
+   * What the stamp says of the direct path while Den Remux plays. `offered`: a direct stream played here this visit,
+   * or Hearth tried the direct path first and fell back for a reason that may pass (`directFailure`). `untried`:
+   * nothing says either way — this page itself asked for Den Remux (a subtitle the system player shows only from a
+   * playlist, a track, a release left out), so Hearth never tried the direct path, and the switch is how to find out.
+   * Otherwise, why the direct path can't play here: the stamp shows its switch disabled, with that reason.
    */
-  let torbox = $state<'offered' | 'untried' | { unavailable: string }>('untried');
-
-  /** Why TorBox can't play here, for a cause Hearth gave that will not pass by trying again; else undefined. */
-  function torboxRuledOut(cause: string | undefined): string | undefined {
-    if (cause === 'torbox_authentication_failed')
-      return 'Your source service refused this Hearth’s API key';
-    if (cause === 'torbox_managed_streaming_unavailable_for_plan')
-      return 'Your source service’s plan doesn’t include streaming';
-    return undefined;
-  }
-  const NO_TORBOX = 'This Hearth has no source service to play from directly';
+  let directPath = $state<'offered' | 'untried' | { unavailable: string }>('untried');
   /** Set while the stamp's switch to the other path is under way (`switchDelivery`). */
   let deliverySwitching = $state(false);
-
-  function playbackRouteLog(report: PlaybackRouteReport) {
-    console.info(`[Den playback] ${JSON.stringify(report)}`);
-    sendPlaybackRoute(report);
-  }
-
-  function routeFailure(failure: Failure): PlaybackRouteFailure {
-    switch (failure) {
-      case 'sourceUnavailable':
-        return 'source_unavailable';
-      case 'timedOut':
-        return 'timed_out';
-      case 'temporarilyUnavailable':
-        return 'temporarily_unavailable';
-      case 'noCopy':
-        return 'no_copy';
-      case 'noFit':
-        return 'no_fit';
-      default:
-        return failure;
-    }
-  }
 
   /** Leave `filename` for good this visit: no automatic pick lands on it again. */
   function leave(filename: string) {
@@ -1226,13 +1196,6 @@
   let now = $state(Date.now());
   /** Why an automatic startup attempt after the first one is under way, so it never looks like time reset. */
   let startupRetryNotice = $state<string | null>(null);
-  function automaticRetryNotice(failure: Failure): string {
-    if (failure === 'busy') return 'The player is busy—trying again…';
-    if (failure === 'starting') return 'The release is still being prepared—trying again…';
-    if (failure === 'transcode') return 'The release is still being converted—trying again…';
-    if (failure === 'timedOut') return 'The playback server took too long to answer—trying again…';
-    return 'The playback service was temporarily unavailable—trying again…';
-  }
   let noticeTimer: ReturnType<typeof setInterval> | undefined;
   /**
    * When each session was asked for and when it answered, by the session object — never confused with a later
@@ -1780,7 +1743,7 @@
     const requestedSource = playback
       ? ('managed' as const)
       : asked.directOnly
-        ? ('torbox' as const)
+        ? ('direct' as const)
         : asked.directFailed
           ? ('den_remux' as const)
           : ('managed' as const);
@@ -1795,10 +1758,10 @@
     // apparently-final choice for several seconds. Source discovery does not depend on that answer and belongs in
     // parallel with it.
     discoverReleases(can);
-    // Whether Hearth tries TorBox first for this request: one that rules it out goes straight to Remux (den-hearth
-    // `managed_request`), and its Remux answer says nothing of whether TorBox is there. A selected audio track no
-    // longer rules it out: Scout asks TorBox to create that exact track's stream.
-    const torboxTried = false;
+    // Whether Hearth tries the direct path first for this request: one that rules it out goes straight to Remux
+    // (den-hearth `managed_request`), and its Remux answer says nothing of whether the direct path is there. A
+    // selected audio track no longer rules it out: Scout asks the source service to create that exact track's stream.
+    const directTried = false;
     if (receiptsPreparing) {
       const receiptPreparation = await receiptsPreparing;
       if (attempt.signal.aborted) return false;
@@ -1856,9 +1819,9 @@
     }
     let result = playback
       ? neutralWant
-        ? await startPlayback(playback, neutralWant, undefined, attempt.signal)
+        ? await services.playback.start(playback, neutralWant, undefined, attempt.signal)
         : { failure: 'sourceUnavailable' as const }
-      : await startSession(request, undefined, on, undefined, attempt.signal);
+      : await services.playback.startSession(request, undefined, on, undefined, attempt.signal);
     // TorBox was asked for and anything else is a refusal: a Remux answer is ended unplayed.
     if (
       !playback &&
@@ -1866,7 +1829,7 @@
       !('failure' in result) &&
       !result.external
     ) {
-      endSession(result);
+      services.playback.end(result);
       result = { failure: 'sourceUnavailable' };
     }
     // Headed for a receiver: whether this page reaches the session's home-network address says whether the receiver,
@@ -1897,11 +1860,11 @@
     if (startingSession === attempt) startingSession = undefined;
     // Another start (a retry and the key form, say) may have got there first.
     if (attempt.signal.aborted || ended || session !== (replacing ?? null)) {
-      if (!('failure' in result)) endSession(result);
+      if (!('failure' in result)) services.playback.end(result);
       return false;
     }
     if (!('failure' in result) && result.externalAction) {
-      endSession(result);
+      services.playback.end(result);
       globalThis.location.assign(result.externalAction);
       return true;
     }
@@ -1962,10 +1925,10 @@
           console.warn(
             `The direct stream could not start (${result.failure}); Den Remux carries on.`,
           );
-          // Refused with no TorBox failure behind it: Hearth had no TorBox to try (den-hearth answers
+          // Refused with no direct failure behind it: Hearth had no source service to try (den-hearth answers
           // `direct_unavailable` bare then).
           if ('code' in result && result.code === 'direct_unavailable')
-            torbox = { unavailable: NO_TORBOX };
+            directPath = { unavailable: NO_DIRECT_PATH };
         } else if (replacing.external)
           console.warn(`Managed direct media recovery failed (${result.failure}).`);
         else
@@ -2108,7 +2071,7 @@
       hls = undefined;
       if (replacing.neutral?.sessionId && replacing.neutral.sessionId === result.neutral?.sessionId)
         replacing.dispose?.();
-      else endSession(replacing);
+      else services.playback.end(replacing);
       // The one it replaces may have failed (another release picked after "couldn't play"): the video comes back.
       failure = null;
       failureDisplayText = undefined;
@@ -2163,7 +2126,7 @@
     if (!compatibleSubtitles) pendingDirectSubtitleRestore = undefined;
     playbackRouteLog({
       event: 'selected',
-      source: result.external ? 'torbox' : 'den_remux',
+      source: result.external ? 'direct' : 'den_remux',
       requestedSource,
       subtitleConstraint: compatibleSubtitles ? 'allowed' : 'den_subtitles_disabled',
       ...(result.external
@@ -2181,13 +2144,13 @@
         : 'refreshed'
       : null;
     const directFailure = playbackCauseOf(result.directFailure, result.directFailureNeutral);
-    if (result.external) torbox = 'offered';
+    if (result.external) directPath = 'offered';
     else if (directFailure) {
-      const why = torboxRuledOut(directFailure);
-      torbox = why ? { unavailable: why } : 'offered';
+      const why = directRuledOut(result.directFailureNeutral);
+      directPath = why ? { unavailable: why } : 'offered';
     }
-    // Hearth would have tried TorBox first, and answered Remux without a word of one that failed: it has none.
-    else if (torboxTried && torbox !== 'offered') torbox = { unavailable: NO_TORBOX };
+    // Hearth would have tried the direct path first, and answered Remux without a word of one that failed: it has none.
+    else if (directTried && directPath !== 'offered') directPath = { unavailable: NO_DIRECT_PATH };
     sessionRoute = on;
     // A viewer who never set Settings' subtitle language gets one only where it earns its place, never overriding a
     // choice already made. Only on the title's first session — a later switch (`replacing`) keeps whatever is already
@@ -2437,9 +2400,9 @@
     if (!current.publicBase || session !== current || now - regrantedAt < REGRANT_MS)
       return Promise.resolve();
     regrantedAt = now;
-    return reassertGrant(current, scout.install, undefined, sessionRoute ?? route).then(
-      () => undefined,
-    );
+    return services.playback
+      .reassertGrant(current, scout.install, undefined, sessionRoute ?? route)
+      .then(() => undefined);
   }
 
   /**
@@ -2485,7 +2448,7 @@
     watcher = undefined;
     hls?.destroy();
     hls = undefined;
-    endSession(current);
+    services.playback.end(current);
     castPlayBlocked = null;
     session = null;
     showTransition('Resuming…');
@@ -2501,7 +2464,7 @@
     event.preventDefault();
     const pending = showTransition('Checking key…');
     failure = null;
-    const ok = await login(key.trim(), undefined, route);
+    const ok = await services.playback.login(key.trim(), undefined, route);
     badKey = ok === false;
     if (!ok) {
       clearTransition(pending);
@@ -2667,13 +2630,15 @@
         }
         // Nothing arriving and no picture is a refusal only where den-remux has the segment ready to send: one it is
         // still making — a slow source behind it — is a slow start, waited out with the startup line showing.
-        void segmentAnswer(current, stalledAt(), fetch, SEGMENT_ASK_MS).then((answer) => {
-          if (session !== current || failure || played) return;
-          const ready = answer && answer.status < 300 && answer.ms < SEGMENT_READY_MS;
-          if (ready || answer?.status === 502)
-            void broke(element.error?.code ?? 0, why, 'format', 'stuck');
-          else stuck.progress();
-        });
+        void services.playback
+          .segmentAnswer(current, stalledAt(), fetch, SEGMENT_ASK_MS)
+          .then((answer) => {
+            if (session !== current || failure || played) return;
+            const ready = answer && answer.status < 300 && answer.ms < SEGMENT_READY_MS;
+            if (ready || answer?.status === 502)
+              void broke(element.error?.code ?? 0, why, 'format', 'stuck');
+            else stuck.progress();
+          });
       },
       arrived,
     );
@@ -2740,7 +2705,7 @@
       if (current.publicBase) return;
       const probe = new AbortController();
       nativeExpiryProbe = probe;
-      const answer = await segmentAnswer(current, stalledAt(), (input, init) => {
+      const answer = await services.playback.segmentAnswer(current, stalledAt(), (input, init) => {
         const deadline = init?.signal;
         return fetch(input, {
           ...init,
@@ -3517,9 +3482,16 @@
       airPlayDelivery = 'remux';
       if (current.narrow && !wideListener) {
         wideListener = true;
-        void reassertGrant(current, scout.install, undefined, sessionRoute ?? route, undefined, {
-          wideListener: true,
-        });
+        void services.playback.reassertGrant(
+          current,
+          scout.install,
+          undefined,
+          sessionRoute ?? route,
+          undefined,
+          {
+            wideListener: true,
+          },
+        );
       }
     } else if (message.type === 'den-reconnect') {
       // The cast page's segments stopped arriving: its address may have changed, and only this page can say so.
@@ -3590,7 +3562,7 @@
       // in the release, so no release is left out for it and no other is tried.
       if (message.message === 'Invalid media URL') {
         console.warn('The cast page refused the media URLs it was handed.');
-        reportFailure(current, 0, message.message);
+        services.playback.reportFailure(current, 0, message.message);
         lastFailSource = 'cast_page_error';
         failure = 'protocol';
         return;
@@ -3631,7 +3603,7 @@
       if (returnsFromCast(castOffered, castMode)) {
         // The cast page could not play what was moved to it — at home it may reach neither address. Not a verdict on
         // the release: the player that was playing it goes on from the same second.
-        reportFailure(current, 0, message.message ?? 'cast player failed');
+        services.playback.reportFailure(current, 0, message.message ?? 'cast player failed');
         leaveCast();
         castNotice = {
           text: 'The Chromecast couldn’t play this, so it’s playing here again.',
@@ -3838,8 +3810,8 @@
   async function receiverSafeDirect(current: Session): Promise<boolean> {
     playbackRouteLog({
       event: 'recovery',
-      from: 'torbox',
-      to: 'torbox',
+      from: 'direct',
+      to: 'direct',
       stage: played ? 'mid_playback' : 'startup',
       attempt: directAttempt ?? 'initial',
     });
@@ -3959,7 +3931,7 @@
 
     playbackRouteLog({
       event: 'recovery',
-      from: 'torbox',
+      from: 'direct',
       to: 'den_remux',
       stage: played ? 'mid_playback' : 'startup',
       attempt: directAttempt ?? 'initial',
@@ -4037,17 +4009,6 @@
    * this visit's Chromecast attempt reached, not its last. */
   function reachCast(stage: CastStage) {
     if (!castFunnel || CAST_RANK[stage] > CAST_RANK[castFunnel]) castFunnel = stage;
-  }
-
-  /** `message`, folded into one of den-edge's allowlisted cast-failure classes — never the message itself. */
-  function castFailReasonOf(message: string): CastFailReason {
-    if (message === 'Invalid media URL') return 'invalid_media';
-    if (message.includes('nothing played')) return 'lan_unreachable';
-    if (message.includes('could not load') || message.includes('could not continue'))
-      return 'media_error';
-    if (message.includes('Cast SDK') || message.includes('no-cast-page'))
-      return 'receiver_not_loaded';
-    return 'other';
   }
 
   /** `castSessionStartedAt`, folded into `castSessionSecs` and cleared: a session just ended or failed. */
@@ -4377,7 +4338,7 @@
         errorClass: 'media_error',
       });
       if (returnsFromCast(castOffered, castMode)) {
-        reportFailure(current, 0, why);
+        services.playback.reportFailure(current, 0, why);
         leaveCast();
         castNotice = {
           text: 'The Chromecast didn’t start playing, so it’s playing here again.',
@@ -4482,7 +4443,7 @@
       if (session === current) failure = neutralFailure;
       return;
     }
-    reportFailure(current, code, message);
+    services.playback.reportFailure(current, code, message);
     if (current.external) {
       if (webTransport && airPlayActive) {
         // The silent-target watchdog may already be replacing this exact session. A late media error from the
@@ -4505,8 +4466,8 @@
       });
       playbackRouteLog({
         event: 'recovery',
-        from: 'torbox',
-        to: 'torbox',
+        from: 'direct',
+        to: 'direct',
         stage: played ? 'mid_playback' : 'startup',
         attempt: directAttempt ?? 'initial',
       });
@@ -4554,7 +4515,7 @@
     // The signed public origin intentionally cannot be connected to by the d.<domain> page; asking it here
     // would be a CSP violation. The receiver's media error is enough to select the conservative Cast profile.
     if (!current.publicBase) {
-      const answer = await segmentAnswer(current, stalledAt());
+      const answer = await services.playback.segmentAnswer(current, stalledAt());
       if (session !== current || failure) return;
       // Native HLS does not expose a failed fragment's HTTP status. Ask den-remux once: 410 means this session
       // expired and can resume at the last position; 502 means the release itself stopped producing bytes.
@@ -4715,7 +4676,7 @@
           clearInterval(heartbeat);
           return;
         }
-        sendHeartbeat(current, undefined, () => {
+        services.playback.heartbeat(current, undefined, () => {
           if (session !== current || failure || ended || video?.ended) return;
           void renewNeutral(current).then((renewed) => {
             if (!renewed && session === current && !failure && !ended && !video?.ended) {
@@ -4898,7 +4859,8 @@
       !track.hashMatch &&
       eligible
     ) {
-      void checkSubtitleResync(current, track, controller.signal)
+      void services.subtitles
+        .checkResync(current, track, controller.signal)
         .then((ready) => {
           if (!controller.signal.aborted) subtitleResyncReady = ready;
         })
@@ -4942,7 +4904,7 @@
     subtitleResyncNotice = null;
     const pending = showTransition('Re-syncing subtitles with audio…');
     try {
-      const result = await resyncSubtitle(current, track, controller.signal);
+      const result = await services.subtitles.resync(current, track, controller.signal);
       if (
         controller.signal.aborted ||
         !canRenderAlignedSubtitle() ||
@@ -5654,7 +5616,7 @@
         reportNextPrefetch(upcoming.sources ? 'no_continuity' : 'list_unavailable');
         return;
       }
-      const prepared = await prepareSource(continuity.url, true, undefined, true);
+      const prepared = await services.sources.prepare(continuity.url, true, undefined, true);
       if (ended || generation !== episodeGeneration) return;
       reportNextPrefetch(prepared.state);
     });
@@ -6045,8 +6007,8 @@
     const to: PlaybackDelivery = current.external ? 'converted' : 'direct';
     playbackRouteLog({
       event: 'viewer_selection',
-      from: current.external ? 'torbox' : 'den_remux',
-      to: current.external ? 'den_remux' : 'torbox',
+      from: current.external ? 'direct' : 'den_remux',
+      to: current.external ? 'den_remux' : 'direct',
       context: 'active_session',
     });
     const pending = showTransition(
@@ -6103,7 +6065,7 @@
     playbackRouteLog({
       event: 'viewer_selection',
       from: 'unavailable',
-      to: source === 'direct' ? 'torbox' : 'den_remux',
+      to: source === 'direct' ? 'direct' : 'den_remux',
       context: 'no_session',
       subtitleConstraint: compatibleSubtitles ? 'allowed' : 'den_subtitles_disabled',
     });
@@ -6176,7 +6138,7 @@
       avplay?.destroy();
       avplay = undefined;
     }
-    endSession(current, undefined, evidence, reported);
+    services.playback.end(current, undefined, evidence, reported);
     castPlayBlocked = null;
     session = null;
   }
@@ -6235,7 +6197,7 @@
     hls?.destroy();
     hls = undefined;
     // A receiver fetches independently. Closing the sender page must not turn its signed URL into a 410.
-    if (session && !casting) endSession(session, undefined, evidence);
+    if (session && !casting) services.playback.end(session, undefined, evidence);
   }
 
   /**
@@ -6382,7 +6344,7 @@
     degraded = false;
     noHint = false;
     breaking = null;
-    torbox = 'untried';
+    directPath = 'untried';
     sessionRoute = undefined;
     lastSubtitleSource = undefined;
     playedEngine = undefined;
@@ -6627,8 +6589,8 @@
   const sourceRuledOut = $derived(
     session?.neutral || session?.external === true
       ? undefined
-      : typeof torbox === 'object'
-        ? torbox.unavailable
+      : typeof directPath === 'object'
+        ? directPath.unavailable
         : undefined,
   );
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { debridNotice, debridPlayCodeOf, debridReportOf, readDebridState } from './debridStatus';
+import { debridNotice, debridReportOf, readDebridState } from './debridStatus';
 
 describe('debridReportOf', () => {
   it.each(['ok', 'slow', 'down'] as const)('reads %s', (state) => {
@@ -22,45 +22,6 @@ describe('debridReportOf', () => {
     'says nothing of %j',
     (health) => expect(debridReportOf(health)).toBeNull(),
   );
-});
-
-describe('debridPlayCodeOf', () => {
-  const answer = (headers: Record<string, string> = {}, status = 503) =>
-    new Response(null, { status, headers });
-
-  it('leaves a refusal other than a 503 as it is, even when it names TorBox’s health', () => {
-    // Hearth names a slow TorBox on a failed play's own code too (`404 no_release`): that stays a no-release answer.
-    const slow = answer({ 'x-den-degraded': 'debrid_slow' }, 404);
-    expect(debridPlayCodeOf(slow, { error: 'no_release' })).toBeUndefined();
-  });
-
-  it('reads TorBox’s health from X-Den-Degraded', () => {
-    const body = { error: 'status_unavailable', service: 'torbox' };
-    expect(debridPlayCodeOf(answer({ 'x-den-degraded': 'debrid_slow' }), body)).toBe('debrid_slow');
-    expect(debridPlayCodeOf(answer({ 'x-den-degraded': 'debrid_down' }), body)).toBe('debrid_down');
-    expect(debridPlayCodeOf(answer({ 'x-den-degraded': 'cache-check' }), body)).toBeUndefined();
-  });
-
-  it('reads debrid_down for TorBox, whatever the case of its service', () => {
-    expect(debridPlayCodeOf(answer(), { error: 'debrid_down', service: 'TorBox' })).toBe(
-      'debrid_down',
-    );
-    expect(debridPlayCodeOf(answer(), { error: 'debrid_down', service: 'realdebrid' })).toBe(
-      undefined,
-    );
-    expect(debridPlayCodeOf(answer(), { error: 'source_unavailable' })).toBeUndefined();
-  });
-
-  it('reads the neutral alias for any provider', () => {
-    expect(
-      debridPlayCodeOf(answer(), {
-        error: 'debrid_down',
-        errorNeutral: 'source_service_down',
-        service: 'realdebrid',
-        serviceName: 'Real-Debrid',
-      }),
-    ).toBe('debrid_down');
-  });
 });
 
 describe('readDebridState', () => {
