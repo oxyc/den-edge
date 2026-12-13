@@ -684,7 +684,8 @@ async function reopenRetainedContinueCard(browser) {
     timeout: 15_000,
   });
 
-  await page.goto(`${FIXTURE}?routed&online&shell`);
+  // Observed like RoutedLibrary, so saved views older than the seed's last resume are reconciled (see the film test).
+  await page.goto(`${FIXTURE}?routed&online&shell&lifecycle`);
   const active = () => page.locator('[data-route-page][data-active="true"]');
   const continueWatching = () =>
     active().getByRole('region', { name: 'Continue Watching', exact: true });
@@ -723,6 +724,10 @@ async function reopenRetainedContinueCard(browser) {
 // The seed resumes Movie 1001, then Series 1003, then (`film-after-series`) Movie 1002. Films and series share one
 // newest-first order, so the row is 1002, 1003, 1001. With every series ahead of every film, a film paused on the
 // TV a minute ago sat at the far end of a row of month-old series and read as missing.
+// `stale-views` leaves Home's saved views behind the seed's resumes, as a gap of over 250 ms between two of its writes
+// did on a loaded runner (its Watchlist drawn without 1009-1012, no Continue Watching at all). The reopened page draws
+// those views first and corrects them by reconciling with den-edge once it observes it is visible and online, as
+// RoutedLibrary does (`lifecycle`): without that the row never appeared.
 test('Home Continue Watching puts a film watched after a series ahead of it', async ({ page }) => {
   const metadata = {
     requests: [],
@@ -735,12 +740,12 @@ test('Home Continue Watching puts a film watched after a series ahead of it', as
     holdId: null,
   };
   await routes(page, metadata);
-  await page.goto(`${FIXTURE}?seed&online&film-after-series`);
+  await page.goto(`${FIXTURE}?seed&online&film-after-series&stale-views`);
   await expect(page.getByRole('status').filter({ hasText: 'Worker library seeded' })).toBeVisible({
     timeout: 15_000,
   });
 
-  await page.goto(`${FIXTURE}?routed&online&shell`);
+  await page.goto(`${FIXTURE}?routed&online&shell&lifecycle`);
   const row = page
     .locator('[data-route-page][data-active="true"]')
     .getByRole('region', { name: 'Continue Watching', exact: true });
