@@ -328,6 +328,10 @@ export default defineConfig({
     // http LAN address has no `crypto.subtle` at all. `tailscale serve --bg --https=8443 http://127.0.0.1:5173`
     // puts this server behind the tailnet's own certificate, and the dev server has to answer to that name.
     allowedHosts: ['.ts.net', 'localhost'],
+    // The player's first compile holds every other response of this server until it is done: opening a title asks
+    // for it, and in an e2e run the library Worker restarted beside that request waited 475 ms alone for a module
+    // it otherwise gets in 3-21 ms, and more than 5 s with two specs running. Compile it when the server starts.
+    warmup: { clientFiles: ['./src/components/Player.svelte'] },
     proxy: {
       ...Object.fromEntries(api.map((path) => [path, edgeProxy])),
       '/atlas': {
