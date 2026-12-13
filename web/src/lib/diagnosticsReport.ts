@@ -487,7 +487,8 @@ export function sendPlaybackOutcome(
 
 // ---- A playback route decision (`POST /playback/route`) ----
 
-export type PlaybackRouteSource = 'managed' | 'torbox' | 'den_remux' | 'unavailable';
+/** `direct`: the source service's own stream; `den_remux`: Den Remux; `managed`: Hearth decides. */
+export type PlaybackRouteSource = 'managed' | 'direct' | 'den_remux' | 'unavailable';
 export type PlaybackRouteReason = 'ordinary' | 'refresh' | 'fallback' | 'direct';
 export type PlaybackSubtitleConstraint = 'allowed' | 'playlist_required' | 'den_subtitles_disabled';
 export type PlaybackRouteFailure =
@@ -573,12 +574,31 @@ export interface PlaybackRouteReport {
   embeddedSubtitles?: 'none' | 'available';
 }
 
+/**
+ * The route source as den-edge's `/playback/route` takes it. Its closed set, and the log tags built from it, still
+ * name the direct path `torbox`; that one value is translated here and nowhere else.
+ */
+function wireRouteSource(source: PlaybackRouteSource): string {
+  return source === 'direct' ? 'torbox' : source;
+}
+
 /** Unlike the visit outcome, route facts matter before any session exists, so send each one immediately. */
 export function sendPlaybackRoute(
   report: PlaybackRouteReport,
   fetchImpl: typeof fetch = fetch,
 ): void {
-  post('/playback/route', report, fetchImpl);
+  const { requestedSource, source, from, to } = report;
+  post(
+    '/playback/route',
+    {
+      ...report,
+      ...(requestedSource ? { requestedSource: wireRouteSource(requestedSource) } : {}),
+      ...(source ? { source: wireRouteSource(source) } : {}),
+      ...(from ? { from: wireRouteSource(from) } : {}),
+      ...(to ? { to: wireRouteSource(to) } : {}),
+    },
+    fetchImpl,
+  );
 }
 
 // ---- A cast or AirPlay attempt (`POST /playback/cast`) ----

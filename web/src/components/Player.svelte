@@ -1081,23 +1081,26 @@
     if (!pending || transitionNoticeId === pending) transitionNotice = null;
   }
   /**
-   * What the stamp says of TorBox while Den Remux plays. `offered`: a TorBox stream played here this visit, or Hearth
-   * tried TorBox first and fell back for a reason that may pass (`directFailure`). `untried`: nothing says either way
-   * — this page itself asked for Den Remux (a subtitle the system player shows only from a playlist, a track, a
-   * release left out), so Hearth never tried TorBox, and the switch is how to find out. Otherwise, why TorBox can't
-   * play here: the stamp shows its switch disabled, with that reason.
+   * What the stamp says of the direct path while Den Remux plays. `offered`: a direct stream played here this visit,
+   * or Hearth tried the direct path first and fell back for a reason that may pass (`directFailure`). `untried`:
+   * nothing says either way — this page itself asked for Den Remux (a subtitle the system player shows only from a
+   * playlist, a track, a release left out), so Hearth never tried the direct path, and the switch is how to find out.
+   * Otherwise, why the direct path can't play here: the stamp shows its switch disabled, with that reason.
    */
-  let torbox = $state<'offered' | 'untried' | { unavailable: string }>('untried');
+  let directPath = $state<'offered' | 'untried' | { unavailable: string }>('untried');
 
-  /** Why TorBox can't play here, for a cause Hearth gave that will not pass by trying again; else undefined. */
-  function torboxRuledOut(cause: string | undefined): string | undefined {
-    if (cause === 'torbox_authentication_failed')
+  /**
+   * Why the direct path can't play here, for a cause Hearth gave (its neutral alias) that will not pass by trying
+   * again; else undefined. Hearth's legacy session answer names the cause without a sentence, so the copy is Den's.
+   */
+  function directRuledOut(neutralCause: string | undefined): string | undefined {
+    if (neutralCause === 'source_auth_refused')
       return 'Your source service refused this Hearth’s API key';
-    if (cause === 'torbox_managed_streaming_unavailable_for_plan')
+    if (neutralCause === 'source_plan_unsupported')
       return 'Your source service’s plan doesn’t include streaming';
     return undefined;
   }
-  const NO_TORBOX = 'This Hearth has no source service to play from directly';
+  const NO_DIRECT_PATH = 'This Hearth has no source service to play from directly';
   /** Set while the stamp's switch to the other path is under way (`switchDelivery`). */
   let deliverySwitching = $state(false);
 
@@ -1780,7 +1783,7 @@
     const requestedSource = playback
       ? ('managed' as const)
       : asked.directOnly
-        ? ('torbox' as const)
+        ? ('direct' as const)
         : asked.directFailed
           ? ('den_remux' as const)
           : ('managed' as const);
@@ -1795,10 +1798,10 @@
     // apparently-final choice for several seconds. Source discovery does not depend on that answer and belongs in
     // parallel with it.
     discoverReleases(can);
-    // Whether Hearth tries TorBox first for this request: one that rules it out goes straight to Remux (den-hearth
-    // `managed_request`), and its Remux answer says nothing of whether TorBox is there. A selected audio track no
-    // longer rules it out: Scout asks TorBox to create that exact track's stream.
-    const torboxTried = false;
+    // Whether Hearth tries the direct path first for this request: one that rules it out goes straight to Remux
+    // (den-hearth `managed_request`), and its Remux answer says nothing of whether the direct path is there. A
+    // selected audio track no longer rules it out: Scout asks the source service to create that exact track's stream.
+    const directTried = false;
     if (receiptsPreparing) {
       const receiptPreparation = await receiptsPreparing;
       if (attempt.signal.aborted) return false;
@@ -1962,10 +1965,10 @@
           console.warn(
             `The direct stream could not start (${result.failure}); Den Remux carries on.`,
           );
-          // Refused with no TorBox failure behind it: Hearth had no TorBox to try (den-hearth answers
+          // Refused with no direct failure behind it: Hearth had no source service to try (den-hearth answers
           // `direct_unavailable` bare then).
           if ('code' in result && result.code === 'direct_unavailable')
-            torbox = { unavailable: NO_TORBOX };
+            directPath = { unavailable: NO_DIRECT_PATH };
         } else if (replacing.external)
           console.warn(`Managed direct media recovery failed (${result.failure}).`);
         else
@@ -2163,7 +2166,7 @@
     if (!compatibleSubtitles) pendingDirectSubtitleRestore = undefined;
     playbackRouteLog({
       event: 'selected',
-      source: result.external ? 'torbox' : 'den_remux',
+      source: result.external ? 'direct' : 'den_remux',
       requestedSource,
       subtitleConstraint: compatibleSubtitles ? 'allowed' : 'den_subtitles_disabled',
       ...(result.external
@@ -2181,13 +2184,13 @@
         : 'refreshed'
       : null;
     const directFailure = playbackCauseOf(result.directFailure, result.directFailureNeutral);
-    if (result.external) torbox = 'offered';
+    if (result.external) directPath = 'offered';
     else if (directFailure) {
-      const why = torboxRuledOut(directFailure);
-      torbox = why ? { unavailable: why } : 'offered';
+      const why = directRuledOut(result.directFailureNeutral);
+      directPath = why ? { unavailable: why } : 'offered';
     }
-    // Hearth would have tried TorBox first, and answered Remux without a word of one that failed: it has none.
-    else if (torboxTried && torbox !== 'offered') torbox = { unavailable: NO_TORBOX };
+    // Hearth would have tried the direct path first, and answered Remux without a word of one that failed: it has none.
+    else if (directTried && directPath !== 'offered') directPath = { unavailable: NO_DIRECT_PATH };
     sessionRoute = on;
     // A viewer who never set Settings' subtitle language gets one only where it earns its place, never overriding a
     // choice already made. Only on the title's first session — a later switch (`replacing`) keeps whatever is already
@@ -3838,8 +3841,8 @@
   async function receiverSafeDirect(current: Session): Promise<boolean> {
     playbackRouteLog({
       event: 'recovery',
-      from: 'torbox',
-      to: 'torbox',
+      from: 'direct',
+      to: 'direct',
       stage: played ? 'mid_playback' : 'startup',
       attempt: directAttempt ?? 'initial',
     });
@@ -3959,7 +3962,7 @@
 
     playbackRouteLog({
       event: 'recovery',
-      from: 'torbox',
+      from: 'direct',
       to: 'den_remux',
       stage: played ? 'mid_playback' : 'startup',
       attempt: directAttempt ?? 'initial',
@@ -4505,8 +4508,8 @@
       });
       playbackRouteLog({
         event: 'recovery',
-        from: 'torbox',
-        to: 'torbox',
+        from: 'direct',
+        to: 'direct',
         stage: played ? 'mid_playback' : 'startup',
         attempt: directAttempt ?? 'initial',
       });
@@ -6045,8 +6048,8 @@
     const to: PlaybackDelivery = current.external ? 'converted' : 'direct';
     playbackRouteLog({
       event: 'viewer_selection',
-      from: current.external ? 'torbox' : 'den_remux',
-      to: current.external ? 'den_remux' : 'torbox',
+      from: current.external ? 'direct' : 'den_remux',
+      to: current.external ? 'den_remux' : 'direct',
       context: 'active_session',
     });
     const pending = showTransition(
@@ -6103,7 +6106,7 @@
     playbackRouteLog({
       event: 'viewer_selection',
       from: 'unavailable',
-      to: source === 'direct' ? 'torbox' : 'den_remux',
+      to: source === 'direct' ? 'direct' : 'den_remux',
       context: 'no_session',
       subtitleConstraint: compatibleSubtitles ? 'allowed' : 'den_subtitles_disabled',
     });
@@ -6382,7 +6385,7 @@
     degraded = false;
     noHint = false;
     breaking = null;
-    torbox = 'untried';
+    directPath = 'untried';
     sessionRoute = undefined;
     lastSubtitleSource = undefined;
     playedEngine = undefined;
@@ -6627,8 +6630,8 @@
   const sourceRuledOut = $derived(
     session?.neutral || session?.external === true
       ? undefined
-      : typeof torbox === 'object'
-        ? torbox.unavailable
+      : typeof directPath === 'object'
+        ? directPath.unavailable
         : undefined,
   );
 
