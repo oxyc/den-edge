@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   appendUniqueTitles,
+  browsePersonalSeeds,
   browseRows,
   categories,
   contentPages,
@@ -18,6 +19,7 @@ import {
   retargeted,
   shelfGenre,
   type Pages,
+  topGenresForTaste,
 } from './catalog';
 import type { Title } from './library';
 import { ContentAuthority } from './contentAuthority';
@@ -194,6 +196,87 @@ describe('the screens', () => {
     const ids = rows.map((r) => r.id);
     for (const gone of ['genre-28-movie', 'genre-35-movie']) expect(ids).not.toContain(gone);
     expect(ids).toContain('genre-878-movie');
+  });
+
+  it('Series: taste replaces the fixed Explore genres with "Because you watch <Genre>" and respects dislikes/hidden', () => {
+    const now = new Date('2026-12-15T12:00:00Z');
+    const recent = now.getTime() - 86_400_000;
+    const taste = [
+      {
+        title: { type: 'tv' as const, id: 1, title: 'The Wire', genreIds: [80, 18] },
+        weight: 2,
+        updatedAt: recent,
+      },
+      {
+        title: { type: 'tv' as const, id: 2, title: 'Severance', genreIds: [9648, 10765, 18] },
+        weight: 2,
+        updatedAt: recent,
+      },
+      {
+        title: { type: 'tv' as const, id: 3, title: 'Disliked Comedy', genreIds: [35] },
+        weight: -1.5,
+        updatedAt: recent,
+      },
+      // Movie entries never leak into TV browse genres.
+      {
+        title: { type: 'movie' as const, id: 4, title: 'Film Horror', genreIds: [27] },
+        weight: 2,
+        updatedAt: recent,
+      },
+    ];
+    expect(topGenresForTaste('tv', taste, new Set([9648]), 3, now.getTime())).toEqual([
+      80, 18, 10765,
+    ]);
+    const rows = browseRows('tv', pages, { now, hiddenGenres: new Set([9648]), taste });
+    expect(rows.slice(0, 4).map((r) => [r.id, r.title, r.titleMessage, r.affinity])).toEqual([
+      ['popular', 'Popular on TMDB', undefined, undefined],
+      [
+        'genre-80',
+        'Because you watch Crime',
+        { id: 'category.becauseGenre', values: { value: 'Crime' }, translateValues: ['value'] },
+        undefined,
+      ],
+      [
+        'genre-18',
+        'Because you watch Drama',
+        { id: 'category.becauseGenre', values: { value: 'Drama' }, translateValues: ['value'] },
+        undefined,
+      ],
+      [
+        'genre-10765',
+        'Because you watch Sci-Fi & Fantasy',
+        {
+          id: 'category.becauseGenre',
+          values: { value: 'Sci-Fi & Fantasy' },
+          translateValues: ['value'],
+        },
+        undefined,
+      ],
+    ]);
+    const ids = rows.map((r) => r.id);
+    expect(ids).not.toContain('genre-80-tv');
+    expect(ids).not.toContain('genre-9648-tv');
+    expect(ids).toContain('genre-35-tv');
+  });
+
+  it('browsePersonalSeeds keeps Series seeds populated even when the latest overall watched titles are movies', () => {
+    const movie = { type: 'movie' as const, id: 10, title: 'Arrival' };
+    const severance = { type: 'tv' as const, id: 95396, title: 'Severance' };
+    const tracker = { type: 'tv' as const, id: 211288, title: 'Tracker' };
+    const disliked = { type: 'tv' as const, id: 99, title: 'Disliked Show' };
+    const wanted = { type: 'tv' as const, id: 1396, title: 'Breaking Bad' };
+    const picked = browsePersonalSeeds('tv', {
+      seeds: { watched: [movie], watchlisted: [movie], owned: new Set(['tv:95396']) },
+      taste: [
+        { title: movie, weight: 2, updatedAt: 400 },
+        { title: disliked, weight: -1.5, updatedAt: 350 },
+        { title: severance, weight: 1.5, updatedAt: 300 },
+        { title: tracker, weight: 1, updatedAt: 200 },
+      ],
+      watchlist: [severance, wanted],
+    });
+    expect(picked.watched.map((t) => t.title)).toEqual(['Severance', 'Tracker']);
+    expect(picked.watchlisted.map((t) => t.title)).toEqual(['Breaking Bad']);
   });
 
   it("Home's personal rows: TMDB's recommendations for your latest titles, less what you already have", async () => {
