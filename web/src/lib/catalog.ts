@@ -8,7 +8,7 @@ import type { MediaType, Title } from './library';
 import { titleHref } from './route';
 import type { ContentCatalogSpec } from './contentServiceProtocol';
 import type { ContentServiceClientPort } from './contentServiceClient';
-import type { HomeRowAffinity } from './homeRowRanking';
+import type { HomeRowAffinity, HomeTasteTitle } from './homeRowRanking';
 
 /** A TMDB `/discover` query (DenKit DiscoverQuery). Within one parameter a comma is AND and a pipe OR. */
 export interface DiscoverQuery {
@@ -1184,9 +1184,86 @@ export function personalRows(
 }
 
 /**
- * The Movies or Series tab (BrowseModel): Popular, three genre rows from the TV's Explore order, then that type's
- * categories — none of them a genre already shown, or one the TV hides. With `atlas`, the genre rows and categories
- * are atlas's filter first (`categoryRow`); Popular is TMDB's own chart and stays so.
+ * The viewer's top genres for one media type, mirroring DenKit's `LibraryInsights.topGenres` with the same 120-day
+ * recency half-life as `homeRowRanking`. Uses the corpus's authoritative primary genre when present, else all TMDB
+ * genre ids weighted by rarity so broad secondary tags (Drama, Comedy) do not drown out specific ones.
+ */
+export function topGenresForTaste(
+  type: MediaType,
+  taste: readonly HomeTasteTitle[],
+  hiddenGenres = new Set<number>(),
+  limit = 3,
+  now = Date.now(),
+): number[] {
+  const valid = GENRES[type];
+  const scores = new Map<number, number>();
+  for (const entry of taste) {
+    if (entry.title.type !== type || !Number.isFinite(entry.weight) || entry.weight === 0) continue;
+    const ageDays = Math.max(0, now - entry.updatedAt) / 86_400_000;
+    const contribution = entry.weight * 2 ** (-ageDays / 120);
+    const primary = entry.title.primaryGenreName ? shelfGenre(entry.title) : undefined;
+    const ids = primary !== undefined ? [primary] : (entry.title.genreIds ?? []);
+    for (const id of ids) {
+      if (!(id in valid) || hiddenGenres.has(id)) continue;
+      scores.set(id, (scores.get(id) ?? 0) + contribution * (GENRE_RARITY[id] ?? 1));
+    }
+  }
+  return [...scores.entries()]
+    .filter(([, score]) => score > 0)
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .slice(0, limit)
+    .map(([id]) => id);
+}
+
+/**
+ * Type-scoped seeds for Movies / Series personal shelves: prefers the overview's explicit seeds of `type` and fills
+ * remaining slots from already-named taste/watchlist entries of `type` so watching movies never empties Series's
+ * personal rows (or vice versa) and no extra title metadata is fetched.
+ */
+export function browsePersonalSeeds(
+  type: MediaType,
+  {
+    seeds,
+    taste,
+    watchlist,
+  }: {
+    seeds: { watched: readonly Title[]; watchlisted: readonly Title[]; owned: Set<string> };
+    taste: readonly HomeTasteTitle[];
+    watchlist: readonly Title[];
+  },
+): { watched: Title[]; watchlisted: Title[]; owned: Set<string> } {
+  const key = (title: Title) => `${title.type}:${title.id}`;
+  const seen = new Set<string>();
+  const watched: Title[] = [];
+  const offerWatched = (title: Title) => {
+    if (title.type !== type || watched.length >= 2) return;
+    const id = key(title);
+    if (seen.has(id)) return;
+    seen.add(id);
+    watched.push(title);
+  };
+  for (const title of seeds.watched) offerWatched(title);
+  for (const entry of taste) {
+    if (entry.weight >= 1) offerWatched(entry.title);
+  }
+  const watchlisted: Title[] = [];
+  const offerWatchlisted = (title: Title) => {
+    if (title.type !== type || watchlisted.length >= 2) return;
+    const id = key(title);
+    if (seen.has(id)) return;
+    seen.add(id);
+    watchlisted.push(title);
+  };
+  for (const title of seeds.watchlisted) offerWatchlisted(title);
+  for (const title of watchlist) offerWatchlisted(title);
+  return { watched, watchlisted, owned: seeds.owned };
+}
+
+/**
+ * The Movies or Series tab (BrowseModel): Popular, three genre rows — the viewer's top watched genres for this type
+ * ("Because you watch <Genre>") when taste exists, else the TV's Explore order — then that type's categories, none of
+ * them a genre already shown or hidden. With `atlas`, the genre rows and categories are atlas's filter first
+ * (`categoryRow`); Popular is TMDB's own chart and stays so.
  */
 export function browseRows(
   type: MediaType,
@@ -1197,26 +1274,46 @@ export function browseRows(
     hiddenGenres = new Set<number>(),
     excludedLanguages = new Set<string>(),
     atlas = undefined as AtlasFilterSource | undefined,
+    taste = undefined as readonly HomeTasteTitle[] | undefined,
   } = {},
 ): RowDef[] {
-  const curated = EXPLORE[type].filter((id) => !hiddenGenres.has(id)).slice(0, 3);
+  const preferred = taste?.length
+    ? topGenresForTaste(type, taste, hiddenGenres, 3, now.getTime())
+    : [];
+  const personalized = preferred.length > 0;
+  const curated = personalized
+    ? preferred
+    : EXPLORE[type].filter((id) => !hiddenGenres.has(id)).slice(0, 3);
   const popular: RowDef = {
     id: 'popular',
     title: 'Popular on TMDB',
     load: (page) => catalogPage(pages, { kind: 'popular', media: type }, page),
   };
-  const genreRows = curated.map((id) =>
-    categoryRow(
-      pages,
-      {
-        id: `genre-${id}`,
-        title: GENRES[type][id] ?? '',
-        query: { mediaType: type, genres: [id], primaryGenre: id },
-        atlas: genreItems(type, id),
-      },
-      atlas,
-    ),
-  );
+  const genreRows = curated.map((id) => {
+    const name = GENRES[type][id] ?? '';
+    return {
+      ...categoryRow(
+        pages,
+        {
+          id: `genre-${id}`,
+          title: personalized ? `Because you watch ${name}` : name,
+          ...(personalized
+            ? {
+                titleMessage: {
+                  id: 'category.becauseGenre',
+                  values: { value: name },
+                  translateValues: ['value'],
+                },
+              }
+            : {}),
+          query: { mediaType: type, genres: [id], primaryGenre: id },
+          atlas: genreItems(type, id),
+        },
+        atlas,
+      ),
+      affinity: undefined,
+    };
+  });
   const tail = categories(type, now.getFullYear(), { minYear, excludedLanguages }).filter((c) => {
     const only = c.id.startsWith('genre-') ? c.query.genres?.[0] : undefined;
     return only === undefined || (!curated.includes(only) && !hiddenGenres.has(only));

@@ -26,6 +26,7 @@
   import { UpdatesStore, type ShownUpdate } from './lib/updates.svelte';
   import { followKey } from './lib/follows';
   import {
+    browsePersonalSeeds,
     browseRows,
     contentPages,
     homeRows,
@@ -2531,23 +2532,24 @@
       return;
     }
     // Ties go by title key, so the pick does not depend on the list's order: the saved views hold it in key order, the
-    // whole log in record order.
-    const entries = [...weighted]
+    // whole log in record order. Read only titles already named in memory (never waking dormant metadata), collecting
+    // enough recent titles so both Movies and Series have genre/affinity signal even after a run of the other type.
+    const sorted = [...weighted]
       .filter(({ weight }) => Number.isFinite(weight) && weight !== 0)
       .sort((left, right) => {
         if (right.at !== left.at) return right.at - left.at;
         const [a, b] = [titleKey(left.ref), titleKey(right.ref)];
         return a < b ? -1 : a > b ? 1 : 0;
       })
-      .slice(0, 4);
-    if (!entries.length) {
-      homeTaste = [];
-      return;
-    }
-    homeTaste = entries.flatMap(({ ref, weight, at }): HomeTasteTitle[] => {
+      .slice(0, 64);
+    const taste: HomeTasteTitle[] = [];
+    for (const { ref, weight, at } of sorted) {
       const title = session.displayTitle(ref);
-      return title ? [{ title, weight, updatedAt: at }] : [];
-    });
+      if (!title) continue;
+      taste.push({ title, weight, updatedAt: at });
+      if (taste.length >= 24) break;
+    }
+    homeTaste = taste;
   });
   /** One ranking shared by Kid shelves and their billboard, recomputed only when its rows or taste change. */
   const rankedKidHome = $derived(rankHomeRows(kidHome, homeTaste));
@@ -2624,16 +2626,46 @@
           id: `${row.id}-${type}`,
           filter: (title: Title) => title.type === type && (row.filter?.(title) ?? true),
         }));
+      const typeTaste = homeTaste.filter((entry) => entry.title.type === type);
+      const browseTaste = typeTaste.length ? typeTaste : homeTaste;
+      const watchlistNamed: Title[] = [];
+      if (shelvesReady && seedsNamed) {
+        for (const ref of (overview?.watchlist ?? []).slice(0, 24)) {
+          if (ref.type !== type) continue;
+          const title = session.displayTitle(ref);
+          if (!title) continue;
+          watchlistNamed.push(title);
+          if (watchlistNamed.length >= 2) break;
+        }
+      }
+      const browseSeeds = browsePersonalSeeds(type, {
+        seeds,
+        taste: homeTaste,
+        watchlist: watchlistNamed,
+      });
       const browse = browseRows(type, pages, {
         minYear,
         hiddenGenres: prefs.excludedGenres,
         excludedLanguages: prefs.excludedLanguages,
         atlas: filter,
+        taste: typeTaste,
       });
-      // After Popular and the three genre rows, atlas's rows take turns with TMDB's categories and lead each
-      // round, as the TV's index rows do: they say something a genre or a decade doesn't.
+      const tailStart = browse.findIndex(
+        (row, index) => index > 0 && !/^genre-\d+(?:-atlas)?$/.test(row.id),
+      );
+      const splitAt = tailStart < 0 ? browse.length : tailStart;
+      // After the type-scoped personal rows, Popular and the taste/explore genre rows, atlas's rows take turns with
+      // TMDB's categories and the tail ranks by the viewer's taste for this type.
       const own = atlas ? atlasRows(session.content, type) : [];
-      return [...browse.slice(0, 4), ...radar(type), ...interleave([own, browse.slice(4)])];
+      return rankHomeRows(
+        [
+          ...personalRows(pages, browseSeeds),
+          ...browse.slice(0, splitAt),
+          ...radar(type),
+          ...interleave([own, browse.slice(splitAt)]),
+        ],
+        browseTaste,
+      );
     }
     // Kid Home is its own catalogue. Continue Watching and Watchlist are drawn separately below; the adult TMDB
     // spine, service-arrival rows and personal recommendation recipes must never fill in behind this list.

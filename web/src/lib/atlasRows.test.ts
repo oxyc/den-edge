@@ -107,4 +107,13 @@ describe('atlasRows', () => {
     const down = (async () => new Response('', { status: 503 })) as unknown as typeof fetch;
     await expect(atlasRows(content('/atlas', down), 'movie')[0]!.load(1)).rejects.toThrow();
   });
+
+  it('attaches genre affinity to genre-aligned atlas rows so browse tabs can rank them by taste', () => {
+    const series = atlasRows(content('/atlas', answering([])), 'tv');
+    expect(series.find((r) => r.id === 'atlas-subgenre-police-procedural-tv')?.affinity).toEqual({
+      group: 'atlas',
+      genres: [80, 9648],
+    });
+    expect(series.find((r) => r.id === 'atlas-mood-bingeable-tv')?.affinity).toBeUndefined();
+  });
 });
