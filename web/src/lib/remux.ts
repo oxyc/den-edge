@@ -28,8 +28,8 @@ export interface Session {
     /** Expiry of the replaceable delivery URLs, not of the stable session or track handles. */
     expiresAt?: number;
     close: () => void;
-    selectTracks: (audio: string, subtitle: string) => Promise<Session | null>;
-    renew: () => Promise<Session | null>;
+    selectTracks: (audio: string, subtitle: string, startAt?: number) => Promise<Session | null>;
+    renew: (startAt?: number) => Promise<Session | null>;
     heartbeat?: (signal?: AbortSignal) => Promise<'alive' | 'expired' | 'error'>;
   };
   /** A session-bound alignment control; never the source URL or an addon credential. */

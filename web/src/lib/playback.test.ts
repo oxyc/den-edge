@@ -354,4 +354,36 @@ describe('neutral Hearth playback', () => {
       subtitleLanguages: [],
     });
   });
+
+  it('forwards positive startAt on start, replace, renew, and track changes and omits zero/invalid values', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => Response.json(answer));
+    const started = await startPlayback(
+      '/den/config/playback',
+      { ...want, startAt: 417.5 },
+      fetchImpl,
+    );
+    if ('failure' in started || !started.neutral) throw new Error('expected neutral session');
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body))).toMatchObject({
+      startAt: 417.5,
+    });
+
+    await started.neutral.renew(620);
+    expect(JSON.parse(String(fetchImpl.mock.calls[1]![1]?.body))).toMatchObject({ startAt: 620 });
+
+    await started.neutral.selectTracks('audio_opaque', 'subtitle_opaque', 740);
+    expect(JSON.parse(String(fetchImpl.mock.calls[2]![1]?.body))).toMatchObject({ startAt: 740 });
+
+    await startPlayback(
+      '/den/config/playback',
+      { ...want, replaceSessionId: 'session_opaque', startAt: 500 },
+      fetchImpl,
+    );
+    expect(JSON.parse(String(fetchImpl.mock.calls[3]![1]?.body))).toMatchObject({ startAt: 500 });
+
+    await startPlayback('/den/config/playback', { ...want, startAt: 0 }, fetchImpl);
+    expect(JSON.parse(String(fetchImpl.mock.calls[4]![1]?.body))).not.toHaveProperty('startAt');
+
+    await started.neutral.renew(-5);
+    expect(JSON.parse(String(fetchImpl.mock.calls[5]![1]?.body))).not.toHaveProperty('startAt');
+  });
 });
