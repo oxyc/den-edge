@@ -385,5 +385,11 @@ describe('neutral Hearth playback', () => {
 
     await started.neutral.renew(-5);
     expect(JSON.parse(String(fetchImpl.mock.calls[5]![1]?.body))).not.toHaveProperty('startAt');
+
+    await started.neutral.renew(Number.NaN);
+    expect(JSON.parse(String(fetchImpl.mock.calls[6]![1]?.body))).not.toHaveProperty('startAt');
+
+    await started.neutral.selectTracks('audio_opaque', 'subtitle_opaque', Number.POSITIVE_INFINITY);
+    expect(JSON.parse(String(fetchImpl.mock.calls[7]![1]?.body))).not.toHaveProperty('startAt');
   });
 });

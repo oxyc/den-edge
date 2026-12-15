@@ -2505,7 +2505,7 @@
       return Promise.resolve(false);
     if (neutralRenewal?.session === current) return neutralRenewal.result;
     const result = (async () => {
-      const currentAt = current.castOrigin ? remoteTime : video?.currentTime;
+      const currentAt = current.castOrigin ? remoteTime : video?.currentTime || lastPosition;
       const renewed = await control.renew(currentAt && currentAt > 0 ? currentAt : undefined);
       if (
         !renewed?.neutral ||
