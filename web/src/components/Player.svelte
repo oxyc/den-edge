@@ -2516,7 +2516,7 @@
         renewed?.dispose?.();
         return false;
       }
-      const at = video?.currentTime ?? remoteTime;
+      const at = current.castOrigin ? remoteTime : video?.currentTime || lastPosition;
       const total = length();
       const wasPlaying = current.castOrigin ? !remotePaused : !!video && !video.paused;
       installNeutralRepresentation(current, renewed, at, total, wasPlaying);
