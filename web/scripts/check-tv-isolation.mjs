@@ -587,5 +587,8 @@ if (process.argv.includes('--capture')) {
   // 2026-12-11 (#1561): Settings › Plugins reads Hearth's addon list and says what each provides, all in the lazy
   // Settings chunk: 161,793 against matched main's 161,334 (+459, main at 2a90d0c1). The initial bundle is unchanged
   // (124,263 against 124,270). Allow the next 128-byte boundary plus one step for CI gzip variance.
-  if (coreTotalDelta > 162048) throw new Error('Browser total JS/CSS budget exceeded');
+  // 2026-12-15 (#1569): /series and /movies browse-tab personalization (`topGenresForTaste`, `browsePersonalSeeds`,
+  // genre affinities on `atlasRows`, and taste-ranked tail): measured 162,490 on CI (+697 over 161,793). Allow the
+  // next 128-byte boundary plus one step for CI gzip variance.
+  if (coreTotalDelta > 162688) throw new Error('Browser total JS/CSS budget exceeded');
 }
