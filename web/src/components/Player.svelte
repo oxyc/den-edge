@@ -1811,6 +1811,7 @@
           // While AirPlay carries this page's video, the TV fetches and decodes what this answers: Hearth is told,
           // so it prepares only a delivery an AirPlay receiver plays (playback-sessions-v1 `player`).
           player: webTransport && airPlayActive && !castMode ? 'airplay' : request.player,
+          ...(request.startAt && request.startAt > 0 ? { startAt: request.startAt } : {}),
           ...(request.noHint ? { noHint: true } : {}),
           ...(request.wideListener ? { wideListener: true } : {}),
           ...(request.ipv4Hint ? { ipv4Hint: request.ipv4Hint } : {}),
@@ -2504,7 +2505,8 @@
       return Promise.resolve(false);
     if (neutralRenewal?.session === current) return neutralRenewal.result;
     const result = (async () => {
-      const renewed = await control.renew();
+      const currentAt = current.castOrigin ? remoteTime : video?.currentTime || lastPosition;
+      const renewed = await control.renew(currentAt && currentAt > 0 ? currentAt : undefined);
       if (
         !renewed?.neutral ||
         session !== current ||
@@ -2514,7 +2516,7 @@
         renewed?.dispose?.();
         return false;
       }
-      const at = video?.currentTime ?? remoteTime;
+      const at = current.castOrigin ? remoteTime : video?.currentTime || lastPosition;
       const total = length();
       const wasPlaying = current.castOrigin ? !remotePaused : !!video && !video.paused;
       installNeutralRepresentation(current, renewed, at, total, wasPlaying);
@@ -5322,6 +5324,7 @@
       const updated = await current.neutral.selectTracks(
         current.neutral.selectedAudio,
         next ?? 'off',
+        trackPosition,
       );
       clearTransition(pending);
       if (!updated || !ownsLoad()) {
@@ -5893,7 +5896,11 @@
         ? !remotePaused
         : video !== undefined && !video.paused;
       const pending = showTransition('Switching audio…');
-      const updated = await current.neutral.selectTracks(handle, current.neutral.selectedSubtitle);
+      const updated = await current.neutral.selectTracks(
+        handle,
+        current.neutral.selectedSubtitle,
+        trackPosition,
+      );
       clearTransition(pending);
       if (session === current && updated) {
         installNeutralRepresentation(

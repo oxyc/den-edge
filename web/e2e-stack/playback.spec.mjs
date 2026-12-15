@@ -737,15 +737,16 @@ test.describe('the playback scenario matrix', () => {
       )
     ).jsonValue();
     expect(resumed, `reaching ${left.toFixed(1)}s, where it was left`).toBe('jumped');
-    // One operation for the same opaque content. Resume position is local library state and is applied by the
-    // player after the neutral session opens; it is not a provider-shaped `startAt` field.
+    // One operation for the same opaque content, forwarding the saved resume second so Hearth can start
+    // remuxing at the resume segment instead of from 0 s.
     const resumes = playbacks(seen, from);
     expect(resumes).toHaveLength(1);
     expect(asked(resumes[0])).toMatchObject({
       contentRef: firstStart.contentRef,
       selection: { mode: 'automatic' },
     });
-    expect(asked(resumes[0])).not.toHaveProperty('startAt');
+    expect(asked(resumes[0]).startAt).toBeGreaterThanOrEqual(left - 2);
+    expect(asked(resumes[0]).startAt).toBeLessThanOrEqual(left + 5);
     clean(seen, { edgeFrom });
   });
 

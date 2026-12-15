@@ -40,6 +40,7 @@ export interface PlaybackWant {
    * listener boundary; Hearth ignores them.
    */
   player?: 'native' | 'hls.js' | 'cast' | 'airplay';
+  startAt?: number;
   ipv4Hint?: string;
   noHint?: boolean;
   wideListener?: boolean;
@@ -59,6 +60,8 @@ const record = (value: unknown): Json | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : null;
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value ? value : undefined;
+const startAtField = (value: number | undefined): { startAt?: number } =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? { startAt: value } : {};
 
 function key(): string {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -325,9 +328,9 @@ function sessionOf(shared: SharedOperation, answer: Json, timing?: string | null
     selectedSubtitle,
     expiresAt: typeof delivery?.expiresAt === 'number' ? delivery.expiresAt : undefined,
     close: () => void closeSession(shared, sessionId, allowedActions),
-    selectTracks: (nextAudio, nextSubtitle) =>
-      selectTracks(shared, sessionId, allowedActions, nextAudio, nextSubtitle),
-    renew: () => renewSession(shared, sessionId, allowedActions),
+    selectTracks: (nextAudio, nextSubtitle, startAt) =>
+      selectTracks(shared, sessionId, allowedActions, nextAudio, nextSubtitle, startAt),
+    renew: (startAt) => renewSession(shared, sessionId, allowedActions, startAt),
     heartbeat: (signal) => heartbeatSession(shared, sessionId, signal),
   };
   return session;
@@ -356,12 +359,13 @@ async function selectTracks(
   actions: PlaybackAction[],
   audio: string,
   subtitle: string,
+  startAt?: number,
 ): Promise<Session | null> {
   if (!actions.includes('select_tracks')) return null;
   const result = await operation(
     `${shared.base}/sessions/${encodeURIComponent(sessionId)}/tracks`,
     'PUT',
-    { audio, requestId: key(), subtitle, v: 1 },
+    { audio, requestId: key(), subtitle, ...startAtField(startAt), v: 1 },
     shared.want.interfaceLocale,
     shared.fetchImpl,
   );
@@ -374,12 +378,13 @@ async function renewSession(
   shared: SharedOperation,
   sessionId: string,
   actions: PlaybackAction[],
+  startAt?: number,
 ): Promise<Session | null> {
   if (!actions.includes('renew')) return null;
   const result = await operation(
     `${shared.base}/sessions/${encodeURIComponent(sessionId)}/renew`,
     'POST',
-    { requestId: key(), v: 1 },
+    { requestId: key(), ...startAtField(startAt), v: 1 },
     shared.want.interfaceLocale,
     shared.fetchImpl,
   );
@@ -438,6 +443,7 @@ export async function startPlayback(
         : {}),
       ...(want.originalLanguage ? { originalLanguage: want.originalLanguage } : {}),
       ...(want.player ? { player: want.player } : {}),
+      ...startAtField(want.startAt),
       ...(want.ipv4Hint ? { ipv4Hint: want.ipv4Hint } : {}),
       ...(want.noHint ? { noHint: true } : {}),
       ...(want.wideListener ? { wideListener: true } : {}),
