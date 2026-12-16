@@ -124,6 +124,7 @@
     WatchlistView,
   } from './lib/libraryServiceProtocol';
   import { OverviewTitleIndex, titleViewRows } from './lib/libraryViewPresentation';
+  import { titleState } from './lib/titleState';
   import type { ProfileModeCoordinator } from './lib/profileModeCoordinator.svelte';
   import { finishKidTitleApprovalPresentation } from './lib/kidTitleApprovalPresentation';
   import KidTitleAccessDialog from './components/KidTitleAccessDialog.svelte';
@@ -4089,6 +4090,10 @@
       oncontrols={(controls) => (tvControls = controls)}
       onstarted={() => remotePlayStarted(target)}
       onfailed={(failure) => remotePlayFailed(target, failure)}
+      onwatchlist={() => toggleWatchlist(target.title, true)}
+      watchlisted={page?.type === target.title.type &&
+        page.id === target.title.id &&
+        titleState(pageRow).listed}
       {addonActivity}
       {activityProfileId}
       onclose={closePlayer}

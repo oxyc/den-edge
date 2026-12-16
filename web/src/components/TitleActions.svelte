@@ -32,6 +32,8 @@
     onplay,
     tvs = [],
     onplayhere,
+    playNote,
+    playUnavailable = false,
     primaryPlay,
     playHref,
     onsources,
@@ -66,6 +68,10 @@
     tvs?: readonly HouseholdTv[];
     /** Play it in this browser; no button without it. */
     onplayhere?: () => void;
+    /** A line under Play, for a title whose sources all need preparing first. */
+    playNote?: string;
+    /** No source of the title can be played or prepared: Play is replaced by a disabled statement. */
+    playUnavailable?: boolean;
     /**
      * A live destination which should keep the main Play/Resume press. For example, a title paused on the TV
      * resumes that exact player; playing in this browser remains an explicit alternate.
@@ -258,6 +264,15 @@
         onclick={primaryPlay.onselect}
       />
     {/if}
+  {:else if onplayhere && playUnavailable}
+    <Button
+      variant="primary"
+      size="large"
+      class="main-action"
+      icon="play"
+      label="Not available to play right now"
+      disabled
+    />
   {:else if onplayhere}
     {#if onTv.length}
       <SplitButton
@@ -303,6 +318,9 @@
       busy={externallyBusy()}
       onclick={onTv[0]!.onselect}
     />
+  {/if}
+  {#if playNote && onplayhere && !primaryPlay && !restricted && !playUnavailable}
+    <p class="play-note">{i18n.phrase(playNote)}</p>
   {/if}
 
   {#if onsources}
@@ -791,6 +809,11 @@
   }
 
   .notice {
+    color: var(--muted);
+  }
+
+  .play-note {
+    margin: 0;
     color: var(--muted);
   }
 

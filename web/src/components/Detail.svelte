@@ -30,6 +30,7 @@
   import ContinuePlayback from './ContinuePlayback.svelte';
   import RelatedTitles from './RelatedTitles.svelte';
   import TitleSources from './TitleSources.svelte';
+  import type { PlayVerdict } from '../lib/sourceAvailability';
   import { isBlocked } from '../lib/parental';
   import { blockedTitles } from '../lib/blockedTitles.svelte';
   import Trailer from './Trailer.svelte';
@@ -834,6 +835,15 @@
     ref.type === 'tv' ? (live?.episode ?? target) : {},
   );
   const sourceCoord = $derived(sourceTarget ?? target);
+  /** What the source list behind the Sources panel says about playing. It is for `sourceCoord`'s episode. */
+  let listVerdict = $state<PlayVerdict>('unknown');
+  const playVerdict = $derived(
+    ref.type === 'movie' ||
+      (playbackTarget?.season === sourceCoord?.season &&
+        playbackTarget?.episode === sourceCoord?.episode)
+      ? listVerdict
+      : 'unknown',
+  );
   /**
    * The episodes of the season Sources is for, to switch between there: named where that season is the one on screen,
    * numbered from the series' episode count otherwise.
@@ -1333,6 +1343,8 @@
             onplayhere={onplayhere && playbackTarget
               ? () => start(d.title, playbackTarget.season, playbackTarget.episode)
               : undefined}
+            playNote={playVerdict === 'prepare' ? 'Needs preparing — may take a while' : undefined}
+            playUnavailable={playVerdict === 'none'}
             playHref={playbackTarget
               ? titleHref({
                   ...d.title,
@@ -1474,6 +1486,7 @@
             if (sourceCoord) sourceTarget = { season: sourceCoord.season, episode };
           }}
           title={d.title}
+          onverdict={(verdict) => (listVerdict = verdict)}
           onplay={onplayhere
             ? (filename) => onplayhere(d.title, sourceCoord?.season, sourceCoord?.episode, filename)
             : undefined}

@@ -67,6 +67,8 @@ export const parameters = {
   'player.playingFrom': 'Reproduciendo desde {source}',
   'player.playingThroughReason': 'Reproduciendo mediante Den Remux. {reason}.',
   'player.castingTo': 'Transmitiendo a {device}',
+  'player.unavailableTitle': '{title} no se puede reproducir ahora mismo',
+  'player.sourceProgress': 'Preparando la fuente… {percent} %',
   'player.audioAndSubtitles': 'Audio y subtítulos: {audio}, subtítulos {subtitles}',
   'player.nextEpisode': 'Siguiente episodio: {title}',
   'player.upNext': 'A continuación · {title}',

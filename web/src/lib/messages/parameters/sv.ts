@@ -66,6 +66,8 @@ export const parameters = {
   'player.playingFrom': 'Spelas från {source}',
   'player.playingThroughReason': 'Spelas via Den Remux. {reason}.',
   'player.castingTo': 'Castar till {device}',
+  'player.unavailableTitle': '{title} går inte att spela just nu',
+  'player.sourceProgress': 'Förbereder källan… {percent} %',
   'player.audioAndSubtitles': 'Ljud och undertexter: {audio}, undertexter {subtitles}',
   'player.nextEpisode': 'Nästa avsnitt: {title}',
   'player.upNext': 'Härnäst · {title}',

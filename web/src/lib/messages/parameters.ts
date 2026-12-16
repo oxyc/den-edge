@@ -64,6 +64,8 @@ export const PARAMETER_FALLBACKS = {
   'player.playingFrom': 'Playing from {source}',
   'player.playingThroughReason': 'Playing through Den Remux. {reason}.',
   'player.castingTo': 'Casting to {device}',
+  'player.unavailableTitle': '{title} isn’t available to play right now',
+  'player.sourceProgress': 'Getting the source ready… {percent}%',
   'player.audioAndSubtitles': 'Audio and subtitles: {audio}, subtitles {subtitles}',
   'player.nextEpisode': 'Next episode: {title}',
   'player.upNext': 'Up next · {title}',

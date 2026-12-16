@@ -167,7 +167,8 @@
     reportNextPrefetch,
     shouldWarmNext,
   } from '../lib/binge';
-  import type { SourceListResult } from '../lib/titleSources';
+  import type { SourceListResult, TitleSource } from '../lib/titleSources';
+  import { sourceIsDead, sourceRank, startable, startOrder } from '../lib/sourceAvailability';
   import type { Routes } from '../lib/routes';
   import { titleAllowed, titleDetail } from '../lib/playGuard';
   import { lanReachable, privateLanRemuxPlaylist } from '../lib/localNetwork';
@@ -236,6 +237,8 @@
     oncontrols,
     onstarted,
     onfailed,
+    onwatchlist,
+    watchlisted = false,
     addonActivity = null,
     activityProfileId = null,
     services = playerServices,
@@ -312,6 +315,10 @@
     onstarted?: () => void;
     /** The player shows a failure, by its kind: a Play on TV request's evidence that it did not start. */
     onfailed?: (failure: string) => void;
+    /** Puts the title on the watchlist; offered when no source of it can be played. Resolves true once it is. */
+    onwatchlist?: () => Promise<boolean | undefined>;
+    /** The title is already on the watchlist, so the end state doesn't offer to add it. */
+    watchlisted?: boolean;
     /** Opt-in addon activity delivery service for the active household (absent for Visitor/public). */
     addonActivity?: AddonActivityService | null;
     /** Active persistent profile id pinned to this player session. */
@@ -1052,6 +1059,30 @@
   // Decoder refusals apply only to this mounted visit. Retaining them would persist raw filenames and let a changed
   // add-on list suppress a release after reload.
   let excluded: string[] = [];
+  /**
+   * Every source of the title was tried or can't be delivered: what the player then shows instead of cycling on.
+   * Holds the list as Hearth answered it, to choose from by hand.
+   */
+  let exhausted = $state<TitleSource[] | null>(null);
+  /**
+   * The source Hearth is preparing for a start that has no session yet, and how far along it says that is. Replaced
+   * only when the source or its percentage changes, so it also says how long nothing has moved.
+   */
+  let preparing = $state<{ filename: string; percent: number } | null>(null);
+  /** How long a preparing source may show no progress before the viewer is offered another one or to give up. */
+  const NO_PROGRESS_MS = 10_000;
+  let preparationStalled = $state(false);
+  $effect(() => {
+    const waiting = preparing;
+    preparationStalled = false;
+    if (!waiting) return;
+    const timer = setTimeout(() => (preparationStalled = true), NO_PROGRESS_MS);
+    return () => clearTimeout(timer);
+  });
+  /** The list of sources behind "Choose a source" is open. */
+  let choosing = $state(false);
+  let watchlistAdding = $state(false);
+  let watchlistAdded = $state(false);
   // $state: a notice of a switch under way stays up until it lands, and only then starts to fade.
   let switching = $state(false);
   /**
@@ -1571,6 +1602,8 @@
       letGo();
       failure = null;
       failureDisplayText = undefined;
+      exhausted = null;
+      choosing = false;
     }
     swapped = null;
     unchanged = null;
@@ -1772,14 +1805,31 @@
         );
     }
     let neutralWant: PlaybackWant | undefined;
+    /** What Hearth's list holds for this start, and the one this attempt asked for. */
+    let neutralSources: TitleSource[] = [];
+    let attempted: TitleSource | undefined;
+    let nothingLeft = false;
     if (playback) {
       const listed = await sourceListFor(requestedEpisode);
+      neutralSources = (listed.sources ?? []).filter((candidate) => candidate.denSource);
       const explicit = pick?.filename
         ? listed.sources?.find((source) => source.filename === pick.filename)
         : undefined;
-      const source = explicit ?? listed.sources?.find((candidate) => candidate.denSource);
+      // A start nobody named: every ready source before any that must be prepared, none left earlier in this visit
+      // (`leave`) and none that can never be delivered. A list that grants nothing and denies nothing (readiness
+      // unknown throughout) is Hearth's own automatic choice, as it always was.
+      const source =
+        explicit ??
+        (replacing
+          ? neutralSources[0]
+          : (startOrder(neutralSources, excluded)[0] ??
+            (excluded.length
+              ? undefined
+              : neutralSources.find((candidate) => sourceRank(candidate) === 2))));
+      nothingLeft = !explicit && !replacing && !source && neutralSources.length > 0;
+      attempted = source;
       const binding = source?.denSource;
-      if (source && binding && (!explicit || binding.actions.includes('play'))) {
+      if (source && binding && (!explicit || startable(binding))) {
         const host = globalThis.location?.hostname ?? '';
         const local =
           !__DEN_TV_PACKAGED__ &&
@@ -1789,9 +1839,12 @@
             /^10\.|^192\.168\.|^172\.(?:1[6-9]|2\d|3[01])\./.test(host));
         neutralWant = {
           contentRef: binding.contentRef,
-          selection: explicit
-            ? { mode: 'explicit', sourceOptionId: binding.sourceOptionId }
-            : { mode: 'automatic' },
+          // Once a source has been left this visit, Hearth is told which one next: its own automatic choice could
+          // land on the one that failed again.
+          selection:
+            explicit || (!replacing && excluded.length)
+              ? { mode: 'explicit', sourceOptionId: binding.sourceOptionId }
+              : { mode: 'automatic' },
           delivery: castMode || !local ? 'remote' : 'lan',
           continuityId: replacing?.neutral?.continuityId ?? neutralContinuityId,
           replaceSessionId: replacing?.neutral?.allowedActions.includes('replace')
@@ -1880,6 +1933,25 @@
         result.failure === 'transcode' ||
         result.failure === 'timedOut' ||
         result.failure === 'temporarilyUnavailable';
+      // A start nobody named whose source can't be delivered: the next one is tried at once, not waited on.
+      const refused: {
+        httpStatus?: number;
+        code?: string;
+        scope?: string;
+        sourceOptionId?: string;
+      } = result;
+      const failedSource =
+        neutralSources.find(
+          (candidate) =>
+            refused.sourceOptionId &&
+            candidate.denSource?.sourceOptionId === refused.sourceOptionId,
+        ) ?? attempted;
+      const deadSource =
+        !!playback && !replacing && !pick?.filename && !!failedSource && sourceIsDead(refused)
+          ? failedSource
+          : undefined;
+      const anotherToTry =
+        !!deadSource && startOrder(neutralSources, [...excluded, deadSource.filename]).length > 0;
       if (!retries) {
         const status = 'httpStatus' in result ? result.httpStatus : undefined;
         reportClientFailure({
@@ -1894,7 +1966,7 @@
                   : result.failure === 'protocol' || result.failure === 'request'
                     ? 'protocol'
                     : 'other',
-          outcome: replacing ? 'recovered' : 'terminal',
+          outcome: replacing || anotherToTry ? 'recovered' : 'terminal',
           route: playback ? 'content_service' : 'remux_session',
           status,
           generation: diagnosticGeneration,
@@ -1950,6 +2022,24 @@
           );
         }
         return result.failure;
+      }
+      if (deadSource) {
+        leave(deadSource.filename);
+        if (chosenRelease === deadSource.filename) {
+          chosenRelease = undefined;
+          forgetContinuity();
+        }
+        preparing = null;
+        return begin(undefined, extra, undefined, delivery, null, compatibleSubtitles);
+      }
+      if (playback) {
+        // What a start waits on is said as it is: the source Hearth reports preparing, and how far along it is.
+        const waitingOn = failedSource?.filename;
+        const percent = 'progressPercent' in result ? (result.progressPercent as number) : 0;
+        if (result.failure !== 'starting' || !waitingOn) preparing = null;
+        else if (preparing?.filename !== waitingOn || preparing.percent !== percent)
+          preparing = { filename: waitingOn, percent };
+        if (nothingLeft) exhausted = neutralSources;
       }
       skippedFormats = 'formats' in result ? ((result.formats as string[] | undefined) ?? []) : [];
       // Everything left earlier in the visit leaves nothing to start on: those are only kept off an automatic
@@ -2023,6 +2113,7 @@
       }
       return false;
     }
+    preparing = null;
     result = {
       ...result,
       subtitles: displayedSubtitleTracks(result.subtitles ?? []),
@@ -2480,6 +2571,52 @@
   function tryAgain() {
     showTransition('Retrying playback…');
     void begin(undefined, {}, undefined, preferredStartDelivery());
+  }
+
+  /** Stop waiting on the source being prepared: it is left for this visit and the next one is tried now. */
+  function tryAnotherSource() {
+    const waitingOn = preparing?.filename;
+    clearTimeout(retry);
+    retry = undefined;
+    preparing = null;
+    if (waitingOn) {
+      leave(waitingOn);
+      if (chosenRelease === waitingOn) {
+        chosenRelease = undefined;
+        forgetContinuity();
+      }
+    }
+    void begin(undefined, {}, undefined, preferredStartDelivery());
+  }
+
+  /** A source picked by hand from the list shown when none could be played: tried even if it failed before. */
+  function chooseSource(filename: string) {
+    excluded = excluded.filter((one) => one !== filename);
+    chosenRelease = filename;
+    rememberContinuityChoice(filename);
+    showTransition('Opening playback…');
+    void begin({ filename }, {}, undefined, preferredStartDelivery());
+  }
+
+  async function addToWatchlist() {
+    if (!onwatchlist || watchlistAdding) return;
+    watchlistAdding = true;
+    try {
+      watchlistAdded = (await onwatchlist()) === true;
+    } finally {
+      watchlistAdding = false;
+    }
+  }
+
+  /** What a listed source says about itself, as the stream menu says it. */
+  function readinessText(source: TitleSource): string {
+    return source.readiness === 'ready'
+      ? i18n.phrase('Ready to play')
+      : source.readiness === 'preparing'
+        ? i18n.phrase('Preparing')
+        : source.readiness === 'unavailable'
+          ? i18n.phrase('Unavailable')
+          : i18n.phrase('Readiness unknown');
   }
 
   function installNeutralRepresentation(
@@ -6333,6 +6470,8 @@
     );
     chosenRelease = filename;
     excluded = [];
+    preparing = null;
+    exhausted = null;
     releases = [];
     releaseListing = 'idle';
     swapped = autoSwitch = struggling = slowPick = unchanged = null;
@@ -7684,6 +7823,63 @@
             .join(' and ')} files, which Den can’t play in a browser yet. Try again once another release
           is out, or play it on your TV.
         </p>
+      </div>
+    {:else if exhausted && !session}
+      <div class="terminal-message" role="alert" data-testid="sources-exhausted">
+        <p>
+          {i18n.format('player.unavailableTitle', '{title} isn’t available to play right now', {
+            title: title.title,
+          })}
+        </p>
+        <div class="terminal-actions">
+          <Button
+            variant="primary"
+            label="Choose a source"
+            aria-expanded={choosing}
+            onclick={() => (choosing = !choosing)}
+          />
+          {#if onwatchlist && !watchlisted && !watchlistAdded}
+            <Button
+              variant="secondary"
+              label="Add to watchlist"
+              disabled={watchlistAdding}
+              onclick={() => void addToWatchlist()}
+            />
+          {/if}
+        </div>
+        {#if choosing}
+          <ul class="source-choices">
+            {#each exhausted as source (source.filename)}
+              <li>
+                <button
+                  type="button"
+                  class="source-choice"
+                  disabled={!startable(source)}
+                  onclick={() => chooseSource(source.filename)}
+                >
+                  <span>{source.name ?? source.description ?? source.label}</span>
+                  <span class="source-readiness">{readinessText(source)}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {:else if preparing && !session && (failure === null || failure === 'starting')}
+      <div class="terminal-message" data-testid="source-preparing">
+        <p role="status">
+          {preparing.percent > 0
+            ? i18n.format('player.sourceProgress', 'Getting the source ready… {percent}%', {
+                percent: preparing.percent,
+              })
+            : i18n.phrase('Getting the source ready… no progress yet')}
+        </p>
+        {#if preparationStalled}
+          <div class="terminal-actions">
+            <Button variant="primary" label="Try another source" onclick={tryAnotherSource} />
+            <Button variant="secondary" label="Cancel" onclick={close} />
+          </div>
+        {/if}
       </div>
     {:else if failure === 'busy' || failure === 'starting' || failure === 'transcode' || failure === 'timedOut' || failure === 'temporarilyUnavailable'}
       {@render banner(failureDisplayText ?? waits[failure], { busy: true, startup: true })}
@@ -10871,5 +11067,50 @@
 
   .terminal-message .error {
     color: var(--danger);
+  }
+
+  .terminal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+  }
+
+  /* The sources of a title nothing could play, to choose from by hand: each with what it says of itself. */
+  .source-choices {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    text-align: left;
+  }
+
+  .source-choice {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid rgb(255 255 255 / 0.18);
+    border-radius: 12px;
+    background: rgb(255 255 255 / 0.06);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .source-choice:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .source-readiness {
+    flex: none;
+    color: rgb(255 255 255 / 0.62);
+    font-size: 0.875em;
   }
 </style>
