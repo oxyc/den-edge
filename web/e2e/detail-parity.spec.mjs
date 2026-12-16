@@ -1020,6 +1020,65 @@ for (const [name, order] of [
     }
   });
 
+/** The title's Play button as the source list leaves it: ready plays, preparable adds a note, nothing replaces it. */
+for (const [name, releases, expected] of [
+  [
+    'a ready source',
+    [
+      release('Prep.mkv', {}, neutral('unavailable', ['prepare'])),
+      release('Ready.mkv', {}, neutral('ready', ['play'])),
+    ],
+    'play',
+  ],
+  ['only sources that need preparing', [release('Prep.mkv', {}, neutral('preparing'))], 'prepare'],
+  [
+    'only sources that can never be delivered',
+    [release('Gone.mkv', {}, neutral('unavailable'))],
+    'unavailable',
+  ],
+])
+  test(`Play reads the fetched source list: ${name}`, async () => {
+    const browser = await chromium.launch({
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await setup(page);
+      await page.route('**/scout/config/stream/movie/**', (route) =>
+        route.fulfill({
+          json: { streams: releases, den: { v: 1, answerKind: 'live', coverage: { sources: [] } } },
+        }),
+      );
+      await page.addInitScript(() => history.replaceState(null, '', '/movie/42'));
+      const listed = page.waitForResponse('**/scout/config/stream/movie/**');
+      await page.goto(`${E2E_ORIGIN}/test/detail-parity.html`);
+      const hero = page.locator('[data-active="true"] header.hero');
+      const note = hero.getByText('Needs preparing — may take a while', { exact: true });
+      const unavailable = hero.getByRole('button', {
+        name: 'Not available to play right now',
+        exact: true,
+      });
+      if (expected === 'unavailable') {
+        await expect(unavailable).toBeDisabled();
+        await expect(hero.getByRole('link', { name: 'Play', exact: true })).toHaveCount(0);
+        return;
+      }
+      await expect(hero.getByRole('link', { name: 'Play', exact: true })).toBeVisible();
+      await expect(unavailable).toHaveCount(0);
+      if (expected === 'prepare') await expect(note).toBeVisible();
+      else {
+        // Ready looks like no verdict at all, so the list must have landed before its absence of a note means anything.
+        await listed;
+        await page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        );
+        await expect(note).toHaveCount(0);
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+
 test('Check for sources again asks scout afresh, past the cached list, and says what it found', async () => {
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,

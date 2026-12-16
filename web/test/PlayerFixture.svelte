@@ -54,6 +54,10 @@
   // `?resumeFraction`: the stored fraction beside `?resume`, as a library row saved it; otherwise seconds of a minute.
   const resumeFraction = Number(query.get('resumeFraction')) || undefined;
   const hasNext = query.has('next');
+  // `?watchlist`: the library can add the title to the watchlist; `?listed`: it is on it already.
+  const offersWatchlist = query.has('watchlist');
+  const alreadyListed = query.has('listed');
+  let watchlistCount = $state(0);
   // `?autoSkip`: Settings › Playback's auto-skip on, with a control that turns it off mid-play as a synced change would.
   let autoSkip = $state(query.has('autoSkip'));
   // Which episode is next, so the dock's next-episode button has somewhere to go.
@@ -175,6 +179,13 @@
       open = false;
     }}
     onnext={hasNext ? () => (nextCount += 1) : undefined}
+    onwatchlist={offersWatchlist
+      ? async () => {
+          watchlistCount += 1;
+          return true;
+        }
+      : undefined}
+    watchlisted={alreadyListed}
     seasons={listsEpisodes
       ? [
           { number: 1, aired: 3 },
@@ -222,6 +233,7 @@
 <output data-testid="player-close-count" hidden>{closeCount}</output>
 <output data-testid="receipt-settings-count" hidden>{receiptSettingsCount}</output>
 <output data-testid="player-next-count" hidden>{nextCount}</output>
+<output data-testid="player-watchlist-count" hidden>{watchlistCount}</output>
 <output data-testid="player-picked-episodes" hidden>{picked.join(',')}</output>
 <output data-testid="player-progress-writes" hidden>{progressWrites}</output>
 

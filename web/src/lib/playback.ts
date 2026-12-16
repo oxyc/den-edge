@@ -52,6 +52,12 @@ export interface PlaybackRefused {
   displayText?: string;
   retryMs?: number;
   httpStatus?: number;
+  /** The failure's `scope` (`source`: another source may work). */
+  scope?: string;
+  /** The source Hearth says it started, when the answer names one. */
+  sourceOptionId?: string;
+  /** A preparing source's reported `progress.percent`, 0 to 100; absent when Hearth gave none. */
+  progressPercent?: number;
 }
 
 type Json = Record<string, unknown>;
@@ -157,11 +163,17 @@ function failureOf(status: number, body: Json | null): PlaybackRefused {
                   : status === 400 || status === 409 || status === 403
                     ? 'request'
                     : 'unreachable';
+  const percent = record(body?.progress)?.percent;
   return {
     failure: mapped,
     code,
     displayText: text(failure?.displayText) ?? text(body?.displayText),
     httpStatus: status,
+    scope,
+    sourceOptionId: text(record(body?.selection)?.sourceOptionId),
+    ...(typeof percent === 'number' && Number.isFinite(percent)
+      ? { progressPercent: Math.max(0, Math.min(100, Math.round(percent))) }
+      : {}),
   };
 }
 

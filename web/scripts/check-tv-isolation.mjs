@@ -590,5 +590,9 @@ if (process.argv.includes('--capture')) {
   // 2026-12-15 (#1569): /series and /movies browse-tab personalization (`topGenresForTaste`, `browsePersonalSeeds`,
   // genre affinities on `atlasRows`, and taste-ranked tail): measured 162,490 on CI (+697 over 161,793). Allow the
   // next 128-byte boundary plus one step for CI gzip variance.
-  if (coreTotalDelta > 162688) throw new Error('Browser total JS/CSS budget exceeded');
+  // 2026-12-15: source availability. The Play button reads the fetched source list (`sourceAvailability`), the player
+  // goes to the next source at once on a dead one, says when a source reports no progress, and ends on one screen
+  // with a source list and Add to watchlist: measured 164,134 locally (+1,644 over main's 162,490). Allow the next
+  // 128-byte boundary plus one step for CI gzip variance.
+  if (coreTotalDelta > 164352) throw new Error('Browser total JS/CSS budget exceeded');
 }

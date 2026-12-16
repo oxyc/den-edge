@@ -1526,4 +1526,10 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Cancel episode': 'Cancelar episodio',
   'Cancel season': 'Cancelar temporada',
   'Reload Den to start downloads.': 'Recarga Den para iniciar descargas.',
+  'Needs preparing — may take a while': 'Necesita prepararse; puede tardar un poco',
+  'Not available to play right now': 'No disponible para reproducir ahora mismo',
+  'Getting the source ready… no progress yet': 'Preparando la fuente… aún sin progreso',
+  'Try another source': 'Prueba otra fuente',
+  'Choose a source': 'Elige una fuente',
+  'Add to watchlist': 'Añadir a la lista de seguimiento',
 };
