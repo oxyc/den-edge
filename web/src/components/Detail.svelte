@@ -837,6 +837,8 @@
   const sourceCoord = $derived(sourceTarget ?? target);
   /** What the source list behind the Sources panel says about playing. It is for `sourceCoord`'s episode. */
   let listVerdict = $state<PlayVerdict>('unknown');
+  /** The availability tier of the source that list would prepare first, for the note beside Play. */
+  let listTier = $state<'strong' | 'fair' | 'weak' | undefined>();
   const playVerdict = $derived(
     ref.type === 'movie' ||
       (playbackTarget?.season === sourceCoord?.season &&
@@ -1343,7 +1345,15 @@
             onplayhere={onplayhere && playbackTarget
               ? () => start(d.title, playbackTarget.season, playbackTarget.episode)
               : undefined}
-            playNote={playVerdict === 'prepare' ? 'Needs preparing — may take a while' : undefined}
+            playNote={playVerdict !== 'prepare'
+              ? undefined
+              : listTier === 'strong'
+                ? 'Needs preparing — strong availability'
+                : listTier === 'fair'
+                  ? 'Needs preparing — fair availability, may take a while'
+                  : listTier === 'weak'
+                    ? 'Needs preparing — weak availability, may take a while'
+                    : 'Needs preparing — may take a while'}
             playUnavailable={playVerdict === 'none'}
             playHref={playbackTarget
               ? titleHref({
@@ -1486,7 +1496,7 @@
             if (sourceCoord) sourceTarget = { season: sourceCoord.season, episode };
           }}
           title={d.title}
-          onverdict={(verdict) => (listVerdict = verdict)}
+          onverdict={(verdict, tier) => ((listVerdict = verdict), (listTier = tier))}
           onplay={onplayhere
             ? (filename) => onplayhere(d.title, sourceCoord?.season, sourceCoord?.episode, filename)
             : undefined}

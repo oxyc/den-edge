@@ -1616,6 +1616,8 @@ describe('library service server protocol', () => {
       });
     expect(result({})).toMatchObject({ ok: true });
     expect(result({ readiness: 'unavailable', actions: ['prepare'] })).toMatchObject({ ok: true });
+    for (const availability of ['instant', 'strong', 'fair', 'weak', 'unavailable'])
+      expect(result({ availability }), availability).toMatchObject({ ok: true });
     // Provider-shaped fields and unknown readiness or actions never cross the wire.
     for (const refused of [
       { cached: true },
@@ -1625,6 +1627,8 @@ describe('library service server protocol', () => {
       { readiness: 'cached' },
       { actions: ['download'] },
       { actions: ['play', 'play'] },
+      // The worker drops a tier it doesn't know before the wire, so one here is a bug, not a producer's choice.
+      { availability: 'excellent' },
     ])
       expect(result(refused), JSON.stringify(refused)).toMatchObject({ ok: false });
     const outcome = {

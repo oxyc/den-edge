@@ -212,6 +212,8 @@ export interface DownloadSourceOption {
   sizeBytes?: number;
   readiness: 'ready' | 'preparing' | 'unavailable' | 'unknown';
   actions: ('play' | 'prepare')[];
+  /** source-presentation-v1 availability tier; absent when the producer named none this client knows. */
+  availability?: 'instant' | 'strong' | 'fair' | 'weak' | 'unavailable';
   badges: string[];
   languages: string[];
   probed: boolean;

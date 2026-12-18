@@ -3,6 +3,7 @@ import { relayFetch } from './relayFetch';
 import { within, type Routes } from './routes';
 import { retryAfterMs } from './retryAfter';
 import { EARLY_ANSWER_HEADER, parseAnswer, type SourceAnswer } from './sourceAnswer';
+import { sourceTier, type SourceTier } from './sourceAvailability';
 
 /** den-spec source-presentation-v1 `readiness`; absent is `unknown`. */
 export type SourceReadiness = 'ready' | 'preparing' | 'unavailable' | 'unknown';
@@ -25,6 +26,8 @@ export interface TitleSource {
   readiness: SourceReadiness;
   /** source-presentation-v1 actions; none for a stream without `denSource`. */
   actions: SourceAction[];
+  /** source-presentation-v1 availability tier; absent when not stated or a value this client doesn't know. */
+  availability?: SourceTier;
   /** Scout's video codec as sent, for the player's AirPlay receiver check only; `media.videoCodec` replaces it once
    *  the player reads that. */
   attributes: { codec?: unknown };
@@ -107,6 +110,7 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
     const actions: SourceAction[] = Array.isArray(neutral?.actions)
       ? (['play', 'prepare'] as const).filter((action) => neutral.actions.includes(action))
       : [];
+    const availability = sourceTier(neutral?.availability);
     const sourceOptionId = neutral?.sourceOptionId;
     const contentRef = neutral?.contentRef;
     const denSource =
@@ -140,6 +144,7 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
         probed: a.probed === true,
         readiness,
         actions,
+        ...(availability ? { availability } : {}),
         attributes: a.codec === undefined ? {} : { codec: a.codec },
         denSource,
         name: typeof s.name === 'string' && s.name ? s.name : undefined,

@@ -1508,6 +1508,15 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Cancel season': 'Avbryt säsong',
   'Reload Den to start downloads.': 'Ladda om Den för att starta nedladdningar.',
   'Needs preparing — may take a while': 'Behöver förberedas – kan ta en stund',
+  'Needs preparing — strong availability': 'Behöver förberedas – hög tillgänglighet',
+  'Needs preparing — fair availability, may take a while':
+    'Behöver förberedas – medelhög tillgänglighet, kan ta en stund',
+  'Needs preparing — weak availability, may take a while':
+    'Behöver förberedas – låg tillgänglighet, kan ta en stund',
+  Instant: 'Direkt',
+  Strong: 'Hög',
+  Fair: 'Medel',
+  Weak: 'Låg',
   'Not available to play right now': 'Inte tillgänglig att spela just nu',
   'Getting the source ready… no progress yet': 'Förbereder källan… inga framsteg ännu',
   'Try another source': 'Prova en annan källa',

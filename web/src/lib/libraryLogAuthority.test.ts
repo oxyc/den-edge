@@ -2893,6 +2893,7 @@ describe('LibraryLogAuthority', () => {
       size: Number.POSITIVE_INFINITY,
       readiness: 'cached',
       actions: ['play', 'download', 'play'],
+      availability: 'excellent',
       badges: [...Array.from({ length: 40 }, () => 'b'.repeat(300)), '', 4],
       languages: [...Array.from({ length: 70 }, () => 'language'.repeat(20)), '', null],
       probed: 'yes',
@@ -2938,6 +2939,8 @@ describe('LibraryLogAuthority', () => {
       probed: false,
     });
     expect(alternatives.sources?.[0]).not.toHaveProperty('sizeBytes');
+    // A tier this client doesn't know is left out rather than refusing the whole list at the wire.
+    expect(alternatives.sources?.[0]).not.toHaveProperty('availability');
     expect(alternatives.sources?.[0]?.label).toHaveLength(4_096);
     expect(alternatives.sources?.[0]?.filename).toHaveLength(4_096);
     expect(alternatives.sources?.[0]?.badges).toHaveLength(32);
