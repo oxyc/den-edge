@@ -56,6 +56,7 @@ import {
   PROFILE_WARNING_CATEGORIES,
   isProfileSubtitleLimit,
 } from './profilePreferenceSchema';
+import { sourceTier } from './sourceAvailability';
 import type { ConfigValue } from './wire';
 
 export type ProtocolDecodeResult<T> =
@@ -2040,13 +2041,17 @@ function queryResult(value: unknown): value is LibraryQueryResult {
   if (value.kind === 'download.sources') {
     const source = (candidate: unknown): candidate is Record<string, unknown> =>
       record(candidate) &&
-      exact(candidate, ',label,filename,sizeBytes,readiness,actions,badges,languages,probed,') &&
+      exact(
+        candidate,
+        ',label,filename,sizeBytes,readiness,actions,availability,badges,languages,probed,',
+      ) &&
       boundedText(candidate.label, 4_096) &&
       boundedText(candidate.filename, 4_096) &&
       optional(candidate.sizeBytes, (item): item is number => integer(item) && item > 0) &&
       ['ready', 'preparing', 'unavailable', 'unknown'].includes(candidate.readiness as string) &&
       list(candidate.actions, (item): item is string => item === 'play' || item === 'prepare', 2) &&
       unique(candidate.actions as string[]) &&
+      optional(candidate.availability, (item): item is string => sourceTier(item) !== undefined) &&
       list(candidate.badges, (item): item is string => boundedText(item, 256), 32) &&
       list(candidate.languages, (item): item is string => boundedText(item, 64), 64) &&
       bool(candidate.probed);

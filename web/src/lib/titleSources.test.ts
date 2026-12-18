@@ -113,6 +113,56 @@ it('takes readiness and actions from denSource alone; a stream without it is unk
   });
   expect(sources[3]).toMatchObject({ readiness: 'unknown', actions: [] });
 });
+it('keeps a denSource that carries availability, known or not, and shows only a known tier', () => {
+  const neutral = (name: string, availability: unknown) => ({
+    title: `${name}.mkv`,
+    url: `http://lan:8080/p/${name}`,
+    behaviorHints: { filename: `${name}.mkv` },
+    denSource: {
+      sourceOptionId: `src_${name}`,
+      contentRef: 'content_1',
+      readiness: 'unavailable',
+      actions: ['prepare'],
+      availability,
+    },
+  });
+  const sources = parseSources(
+    {
+      streams: [
+        neutral('fair', 'fair'),
+        neutral('future', 'excellent'),
+        neutral('odd', { tier: 'strong' }),
+      ],
+    },
+    addon,
+    routes,
+  )!;
+  expect(sources).toHaveLength(3);
+  const binding = (name: string) => ({
+    sourceOptionId: `src_${name}`,
+    contentRef: 'content_1',
+    readiness: 'unavailable',
+    actions: ['prepare'],
+  });
+  expect(sources[0]).toMatchObject({
+    readiness: 'unavailable',
+    actions: ['prepare'],
+    availability: 'fair',
+    denSource: binding('fair'),
+  });
+  // An unknown value is no tier, and nothing else about the source changes.
+  for (const [index, name] of [
+    [1, 'future'],
+    [2, 'odd'],
+  ] as const) {
+    expect(sources[index]).toMatchObject({
+      readiness: 'unavailable',
+      actions: ['prepare'],
+      denSource: binding(name),
+    });
+    expect(sources[index]).not.toHaveProperty('availability');
+  }
+});
 it('keeps Hearth-localized source presentation and opaque playback bindings', async () => {
   const hearth = { install: 'http://lan:8090/den/config', base: '/den/config' };
   const hearthRoutes = { den: [{ url: 'http://lan:8090/den' }] };

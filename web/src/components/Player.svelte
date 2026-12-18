@@ -169,6 +169,7 @@
   } from '../lib/binge';
   import type { SourceListResult, TitleSource } from '../lib/titleSources';
   import { sourceIsDead, sourceRank, startable, startOrder } from '../lib/sourceAvailability';
+  import AvailabilityTier from './AvailabilityTier.svelte';
   import type { Routes } from '../lib/routes';
   import { titleAllowed, titleDetail } from '../lib/playGuard';
   import { lanReachable, privateLanRemuxPlaylist } from '../lib/localNetwork';
@@ -1815,7 +1816,7 @@
       const explicit = pick?.filename
         ? listed.sources?.find((source) => source.filename === pick.filename)
         : undefined;
-      // A start nobody named: every ready source before any that must be prepared, none left earlier in this visit
+      // A start nobody named: every ready source before any that must be prepared (those by availability tier), none left earlier in this visit
       // (`leave`) and none that can never be delivered. A list that grants nothing and denies nothing (readiness
       // unknown throughout) is Hearth's own automatic choice, as it always was.
       const source =
@@ -1840,9 +1841,10 @@
         neutralWant = {
           contentRef: binding.contentRef,
           // Once a source has been left this visit, Hearth is told which one next: its own automatic choice could
-          // land on the one that failed again.
+          // land on the one that failed again. So is a first start whose pick isn't the head of Hearth's list (a
+          // ready source, or a higher availability tier, further down it).
           selection:
-            explicit || (!replacing && excluded.length)
+            explicit || (!replacing && (excluded.length || source !== neutralSources[0]))
               ? { mode: 'explicit', sourceOptionId: binding.sourceOptionId }
               : { mode: 'automatic' },
           delivery: castMode || !local ? 'remote' : 'lan',
@@ -7858,7 +7860,11 @@
                   onclick={() => chooseSource(source.filename)}
                 >
                   <span>{source.name ?? source.description ?? source.label}</span>
-                  <span class="source-readiness">{readinessText(source)}</span>
+                  <span class="source-readiness">
+                    {readinessText(source)}{#if source.availability}<AvailabilityTier
+                        tier={source.availability}
+                      />{/if}
+                  </span>
                 </button>
               </li>
             {/each}
@@ -11112,5 +11118,10 @@
     flex: none;
     color: rgb(255 255 255 / 0.62);
     font-size: 0.875em;
+  }
+
+  .source-readiness :global(.tier) {
+    margin-left: 10px;
+    font-size: inherit;
   }
 </style>

@@ -20,7 +20,8 @@
     SourceWaitAnswer,
   } from '../lib/libraryServiceProtocol';
   import { ageOf } from '../lib/titleSources';
-  import { playVerdict, type PlayVerdict } from '../lib/sourceAvailability';
+  import { playVerdict, prepareTier, type PlayVerdict } from '../lib/sourceAvailability';
+  import AvailabilityTier from './AvailabilityTier.svelte';
   import { availability } from '../lib/availability.svelte';
   import { loadDownloadSources } from '../lib/downloadSourceLoader';
   import { titleHref } from '../lib/route';
@@ -61,8 +62,9 @@
     /** The episode's still, for a download of one. */
     still?: string;
     onplay?: (filename: string) => void;
-    /** What the list fetched here says about playing this title: told again whenever the list changes. */
-    onverdict?: (verdict: PlayVerdict) => void;
+    /** What the list fetched here says about playing this title, and the availability tier of the source a start
+     *  would prepare first: told again whenever the list changes. */
+    onverdict?: (verdict: PlayVerdict, tier: ReturnType<typeof prepareTier>) => void;
     /** Library model for source listing/rechecking. */
     model?: LibraryModel;
     /** Hearth durable-jobs store for starting and observing downloads. */
@@ -103,7 +105,7 @@
   );
   /** The first playback source, used to decide whether this title needs a download to play. */
   const best = $derived(sources?.[0]);
-  $effect(() => onverdict?.(playVerdict(sources)));
+  $effect(() => onverdict?.(playVerdict(sources), prepareTier(sources)));
   /** This title's or episode's durable Hearth download, whichever device started it. */
   const current = $derived(
     title && jobs ? jobs.findForTitle(title.type, title.id, season, episode) : undefined,
@@ -502,6 +504,7 @@
                     : source.readiness === 'preparing'
                       ? 'Preparing'
                       : 'Availability unknown'}
+                {#if source.availability}<AvailabilityTier tier={source.availability} />{/if}
               </p>
             </div>
             <div class="source-actions">
@@ -775,6 +778,10 @@
 
   .status.ready {
     color: #86d7a2;
+  }
+
+  .status :global(.tier) {
+    margin-left: 6px;
   }
 
   .source-actions {

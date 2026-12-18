@@ -1079,6 +1079,104 @@ for (const [name, releases, expected] of [
     }
   });
 
+/** A release Hearth says must be prepared, with an availability tier (or a value this client doesn't know). */
+const tiered = (name, availability, readiness = 'unavailable') =>
+  release(
+    `${name}.mkv`,
+    {},
+    {
+      denSource: {
+        ...neutral(readiness, readiness === 'ready' ? ['play'] : ['prepare']).denSource,
+        sourceOptionId: `src_${name}`,
+        ...(availability ? { availability } : {}),
+      },
+    },
+  );
+
+test('the source list shows each availability tier, and Play names the best one to prepare', async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await setup(page);
+    await page.route('**/scout/config/stream/movie/**', (route) =>
+      route.fulfill({
+        json: {
+          streams: [
+            tiered('Instant', 'instant', 'ready'),
+            tiered('Fair', 'fair'),
+            tiered('Weak', 'weak'),
+            tiered('Strong', 'strong'),
+            tiered('Gone', 'unavailable'),
+            tiered('Future', 'excellent'),
+            tiered('Untold'),
+          ],
+          den: { v: 1, answerKind: 'live', coverage: { sources: [] } },
+        },
+      }),
+    );
+    await page.addInitScript(() => history.replaceState(null, '', '/movie/42'));
+    await page.goto(`${E2E_ORIGIN}/test/detail-parity.html`);
+    const active = page.locator('[data-active="true"]');
+    await active
+      .locator('header.hero')
+      .getByRole('button', { name: 'Sources', exact: true })
+      .click();
+    const rows = active.locator('.source-panel li');
+    await expect(rows).toHaveCount(7);
+    for (const [index, word, bars] of [
+      [0, 'Instant', '3'],
+      [1, 'Fair', '2'],
+      [2, 'Weak', '1'],
+      [3, 'Strong', '3'],
+      [4, 'Unavailable', '0'],
+    ]) {
+      const tier = rows.nth(index).getByRole('img', { name: `Availability: ${word}`, exact: true });
+      await expect(tier).toHaveText(word);
+      await expect(tier).toHaveAttribute('data-bars', bars);
+    }
+    // An unknown value and an absent one show no tier, and the sources are still listed whole.
+    for (const index of [5, 6]) {
+      await expect(rows.nth(index).getByRole('img')).toHaveCount(0);
+      await expect(rows.nth(index)).toContainText('Download needed');
+    }
+    await expect(rows.nth(0).locator('.tier')).toHaveClass(/instant/);
+    await expect(rows.nth(4).locator('.tier')).toHaveClass(/unavailable/);
+  } finally {
+    await browser.close();
+  }
+});
+
+for (const [streams, note] of [
+  [
+    [tiered('Weak', 'weak'), tiered('Fair', 'fair')],
+    'Needs preparing — fair availability, may take a while',
+  ],
+  [[tiered('Untold'), tiered('Strong', 'strong')], 'Needs preparing — strong availability'],
+  [[tiered('Untold'), tiered('Future', 'excellent')], 'Needs preparing — may take a while'],
+])
+  test(`Play's note names the best tier to prepare: ${note}`, async () => {
+    const browser = await chromium.launch({
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await setup(page);
+      await page.route('**/scout/config/stream/movie/**', (route) =>
+        route.fulfill({
+          json: { streams, den: { v: 1, answerKind: 'live', coverage: { sources: [] } } },
+        }),
+      );
+      await page.addInitScript(() => history.replaceState(null, '', '/movie/42'));
+      await page.goto(`${E2E_ORIGIN}/test/detail-parity.html`);
+      const hero = page.locator('[data-active="true"] header.hero');
+      await expect(hero.getByText(note, { exact: true })).toBeVisible();
+    } finally {
+      await browser.close();
+    }
+  });
+
 test('Check for sources again asks scout afresh, past the cached list, and says what it found', async () => {
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,

@@ -46,6 +46,7 @@ export const PARAMETER_FALLBACKS = {
     'Sources still answering when this early list arrived: {count}. It may be short.',
   'sources.late.other':
     'Sources still answering when this early list arrived: {count}. It may be short.',
+  'sources.availability': 'Availability: {tier}',
   'error.couldntReachDevice': 'Couldn’t reach {device}. Check that this device is online.',
   'player.switchTo': 'Switch to {source}',
   'player.switchingTo': 'Switching to {source}…',

@@ -95,6 +95,7 @@ import { ProfileKidCreateCoordinator, ProfileKidCreateStore } from './profileKid
 import { profilesApplyPolicy } from './profilesCore';
 import { exclusive } from './exclusive';
 import { sourceWait } from './sourceDiscoveryPolicy';
+import { sourceTier } from './sourceAvailability';
 import { joinHousehold, joinHouseholdOf, type JoinState } from './householdJoin';
 import { validateStoredProfileDirectory } from './profileDirectory';
 import {
@@ -252,12 +253,14 @@ const providerSource = (value: unknown): DownloadSourceOption | null => {
         (source.actions as unknown[]).includes(action),
       )
     : [];
+  const availability = sourceTier(source.availability);
   return {
     label,
     filename,
     ...(sizeBytes !== undefined ? { sizeBytes } : {}),
     readiness,
     actions,
+    ...(availability ? { availability } : {}),
     badges: providerStrings(source.badges, 32, 256),
     languages: providerStrings(source.languages, 64, 64),
     probed: source.probed === true,

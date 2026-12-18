@@ -126,6 +126,58 @@ test.describe('a title whose sources are all dead', () => {
   });
 });
 
+test.describe('availability tiers', () => {
+  const tiered = (name, availability) => {
+    const listed = source(name, 'unavailable', ['prepare']);
+    return availability ? { ...listed, denSource: { ...listed.denSource, availability } } : listed;
+  };
+  const sources = [
+    tiered('weak', 'weak'),
+    tiered('untold'),
+    tiered('fair', 'fair'),
+    tiered('future', 'excellent'),
+    tiered('strong', 'strong'),
+    tiered('gone', 'unavailable'),
+  ];
+
+  test('a start prepares the strongest first, then fair, weak, the rest in list order', async ({
+    page,
+  }) => {
+    const operations = await mockSources(page, sources, deadAnswer);
+    await page.goto(`${ORIGIN}/test/player.html?playback=managed`);
+    await expect(page.getByTestId('sources-exhausted')).toBeVisible({ timeout: 15_000 });
+    expect(starts(operations).map(({ body }) => body.selection.sourceOptionId)).toEqual([
+      'source-strong',
+      'source-fair',
+      'source-weak',
+      'source-untold',
+      'source-future',
+      'source-gone',
+    ]);
+  });
+
+  test('Choose a source shows each known tier and nothing for an unknown one', async ({ page }) => {
+    await mockSources(page, sources, deadAnswer);
+    await page.goto(`${ORIGIN}/test/player.html?playback=managed&listed`);
+    const ended = page.getByTestId('sources-exhausted');
+    await expect(ended).toBeVisible({ timeout: 15_000 });
+    await ended.getByRole('button', { name: 'Choose a source' }).click();
+    const choices = ended.locator('.source-choices li');
+    await expect(choices).toHaveCount(6);
+    for (const [index, word, bars] of [
+      [0, 'Weak', '1'],
+      [2, 'Fair', '2'],
+      [4, 'Strong', '3'],
+      [5, 'Unavailable', '0'],
+    ]) {
+      const tier = choices.nth(index).getByRole('img', { name: `Availability: ${word}` });
+      await expect(tier).toHaveText(word);
+      await expect(tier).toHaveAttribute('data-bars', bars);
+    }
+    for (const index of [1, 3]) await expect(choices.nth(index).getByRole('img')).toHaveCount(0);
+  });
+});
+
 test.describe('a source that is preparing without progress', () => {
   test('says so, then offers another source and Cancel after 10 s, and Try another source advances', async ({
     page,

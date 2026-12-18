@@ -244,7 +244,10 @@ if (process.argv.includes('--capture')) {
   // matched main's 54,901 (+276, main at 2a90d0c1).
   // "TV" stays a literal and an addon with nothing usable shows no line instead of a phrase. Allow the next 128-byte
   // boundary plus one step for CI gzip variance.
-  if (current.translationGzip > 55424) throw new Error('Lazy translation catalog budget exceeded');
+  // 2026-12-17: source availability tiers (four tier words, three Play notes and one parameter message, in Spanish
+  // and Swedish) measure 55,491 locally against main's 55,301 (+190, main at 18346be4). Allow the next 128-byte
+  // boundary plus one step for CI gzip variance.
+  if (current.translationGzip > 55680) throw new Error('Lazy translation catalog budget exceeded');
   // The series poster fade (one stream-list search per series at the episode its poster asks about, with the
   // Continue Watching targets it reads) adds 1.0 KiB to the poster graph versus main, which sat 0.5 KiB under the
   // ceiling. Allow one KiB; the initial and catalog ceilings are unchanged.
@@ -594,5 +597,9 @@ if (process.argv.includes('--capture')) {
   // goes to the next source at once on a dead one, says when a source reports no progress, and ends on one screen
   // with a source list and Add to watchlist: measured 164,134 locally (+1,644 over main's 162,490). Allow the next
   // 128-byte boundary plus one step for CI gzip variance.
-  if (coreTotalDelta > 164352) throw new Error('Browser total JS/CSS budget exceeded');
+  // 2026-12-17: source availability tiers. A shared signal-and-word component in the Sources panel and the player's
+  // Choose a source list (split into its own chunk, 114 files against 113), tier ranking and the tier in Play's note:
+  // measured 165,277 locally against main's 164,166 (+1,111, main at 18346be4). The initial bundle is +8. Allow the
+  // next 128-byte boundary plus one step for CI gzip variance.
+  if (coreTotalDelta > 165504) throw new Error('Browser total JS/CSS budget exceeded');
 }

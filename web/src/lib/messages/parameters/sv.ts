@@ -47,6 +47,7 @@ export const parameters = {
     '{count} källa svarade fortfarande när den här tidiga listan kom, så den kan vara ofullständig.',
   'sources.late.other':
     '{count} källor svarade fortfarande när den här tidiga listan kom, så den kan vara ofullständig.',
+  'sources.availability': 'Tillgänglighet: {tier}',
   'error.couldntReachDevice': 'Det gick inte att nå {device}. Kontrollera att enheten är ansluten.',
   'player.switchTo': 'Byt till {source}',
   'player.switchingTo': 'Byter till {source}…',

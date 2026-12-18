@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   playVerdict,
+  prepareTier,
   sourceIsDead,
   sourceRank,
+  sourceTier,
   startOrder,
   type SourceFacts,
+  type SourceTier,
 } from './sourceAvailability';
 
 const source = (
@@ -53,6 +56,57 @@ describe('source ranking', () => {
     expect(startOrder(sources)).toEqual([]);
     expect(sourceRank(sources[0]!)).toBeNull();
     expect(sourceRank(sources[1]!)).toBe(2);
+  });
+});
+
+describe('availability tiers', () => {
+  const tiered = (
+    filename: string,
+    availability?: SourceTier,
+    readiness: SourceFacts['readiness'] = 'unavailable',
+  ) => ({
+    ...source(filename, readiness, readiness === 'ready' ? ['play'] : ['prepare']),
+    ...(availability ? { availability } : {}),
+  });
+
+  it('reads only the five known tiers', () => {
+    for (const tier of ['instant', 'strong', 'fair', 'weak', 'unavailable'])
+      expect(sourceTier(tier)).toBe(tier);
+    for (const other of [undefined, null, '', 'excellent', 'Strong', 3, {}])
+      expect(sourceTier(other), String(other)).toBeUndefined();
+  });
+
+  it('prepares the higher tier first when nothing is ready, keeping the list order within a tier', () => {
+    const sources = [
+      tiered('weak.mkv', 'weak'),
+      tiered('none.mkv'),
+      tiered('fair-1.mkv', 'fair'),
+      tiered('gone.mkv', 'unavailable'),
+      tiered('strong.mkv', 'strong'),
+      tiered('fair-2.mkv', 'fair'),
+    ];
+    expect(startOrder(sources).map((s) => s.filename)).toEqual([
+      'strong.mkv',
+      'fair-1.mkv',
+      'fair-2.mkv',
+      'weak.mkv',
+      'none.mkv',
+      'gone.mkv',
+    ]);
+    expect(prepareTier(sources)).toBe('strong');
+  });
+
+  it('never puts a tier ahead of a ready source', () => {
+    const sources = [tiered('strong.mkv', 'strong'), tiered('ready.mkv', undefined, 'ready')];
+    expect(startOrder(sources).map((s) => s.filename)).toEqual(['ready.mkv', 'strong.mkv']);
+  });
+
+  it('names a tier beside Play only for the source a start would prepare first', () => {
+    expect(prepareTier([tiered('a', 'weak'), tiered('b', 'fair')])).toBe('fair');
+    // The first to prepare names no tier, or one that isn't strong, fair or weak: nothing to say.
+    expect(prepareTier([tiered('a'), tiered('b', 'unavailable')])).toBeUndefined();
+    expect(prepareTier([tiered('a', 'unavailable')])).toBeUndefined();
+    expect(prepareTier(null)).toBeUndefined();
   });
 });
 
