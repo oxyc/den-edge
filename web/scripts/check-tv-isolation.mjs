@@ -601,5 +601,8 @@ if (process.argv.includes('--capture')) {
   // Choose a source list (split into its own chunk, 114 files against 113), tier ranking and the tier in Play's note:
   // measured 165,277 locally against main's 164,166 (+1,111, main at 18346be4). The initial bundle is +8. Allow the
   // next 128-byte boundary plus one step for CI gzip variance.
-  if (coreTotalDelta > 165504) throw new Error('Browser total JS/CSS budget exceeded');
+  // 2026-12-19: neutral playable/maxBitrate/deliveryMode forwarding, Cast fMP4/TS signaling, away-from-home
+  // recovery, and Den Remux option for owners: measured 165,962 in CI against main's 165,277. Allow headroom for CI
+  // gzip variance.
+  if (coreTotalDelta > 166656) throw new Error('Browser total JS/CSS budget exceeded');
 }
