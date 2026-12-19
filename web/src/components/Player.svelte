@@ -1866,6 +1866,13 @@
           // While AirPlay carries this page's video, the TV fetches and decodes what this answers: Hearth is told,
           // so it prepares only a delivery an AirPlay receiver plays (playback-sessions-v1 `player`).
           player: webTransport && airPlayActive && !castMode ? 'airplay' : request.player,
+          playable: can,
+          ...(maxBitrate && maxBitrate > 0 ? { maxBitrate } : {}),
+          ...(delivery === 'fallback'
+            ? { deliveryMode: 'converted' as const }
+            : delivery === 'direct' || delivery === 'refresh'
+              ? { deliveryMode: 'direct' as const }
+              : {}),
           ...(request.startAt && request.startAt > 0 ? { startAt: request.startAt } : {}),
           ...(request.noHint ? { noHint: true } : {}),
           ...(request.wideListener ? { wideListener: true } : {}),
@@ -3366,6 +3373,11 @@
             }))[0],
           external: current.external === true,
           neutral: current.neutral !== undefined,
+          ...(current.neutral?.segmentFormat
+            ? { hlsFormat: current.neutral.segmentFormat }
+            : current.neutral?.deliveryMode === 'converted'
+              ? { hlsFormat: 'fmp4' as const }
+              : {}),
         },
       },
       current.castOrigin,
@@ -3716,16 +3728,19 @@
         letGo();
         return;
       }
-      // A direct or neutral source the receiver couldn't play stays on that explicit source: another source is used
-      // only when the viewer picks it. A fresh stream of the same release is tried once on the receiver, then the
-      // viewer is told and playback carries on here. The Cast session is kept either way; only Stop casting ends it.
-      if (current.neutral || current.external) {
+      // A direct or neutral source the receiver couldn't play retries once on Cast with conservative capabilities
+      // (and Den Remux when available to this household), then returns local. Local away-from-home playback in the
+      // cast frame (`!castOffered && !castMode`) falls through to `broke()` below instead of showing Cast copy.
+      if ((castOffered || castMode) && (current.neutral || current.external)) {
         if (!castRetried) {
           castRetried = true;
+          if (current.neutral) degraded = true;
           restart(
-            sameStream(current),
+            current.neutral && current.release.filename !== chosenRelease
+              ? undefined
+              : sameStream(current),
             undefined,
-            'direct',
+            current.neutral?.canConvert ? 'fallback' : 'direct',
             showTransition('Trying the Chromecast again…'),
           );
           return;
@@ -4576,6 +4591,25 @@
     });
     watcher?.spent();
     if (current.neutral) {
+      if (
+        !played &&
+        (judging.decode || !!current.castOrigin) &&
+        !degraded &&
+        current.neutral.allowedActions.includes('replace')
+      ) {
+        degraded = true;
+        const picked = current.release.filename === chosenRelease;
+        const moved = await begin(
+          picked ? { filename: current.release.filename } : undefined,
+          {},
+          current,
+          current.neutral.canConvert ? 'fallback' : 'ordinary',
+        );
+        if (moved === true) {
+          breaking = null;
+          return;
+        }
+      }
       if (await renewNeutral(current)) {
         breaking = null;
         return;
@@ -5287,7 +5321,19 @@
    * Whether `track` shows on `current` as it plays: any of Den Remux's renditions; on TorBox the embed its stream was
    * created with, or a page-side track (a sidecar, OpenSubtitles) where the player renders the page's own `<track>`.
    */
+  function isDirectSession(current: Session | null | undefined): boolean {
+    if (!current) return false;
+    return current.neutral
+      ? current.neutral.deliveryMode !== 'converted'
+      : current.external === true;
+  }
+
   function showsOnStream(current: Session, track: NonNullable<Session['subtitles']>[number]) {
+    if (current.neutral) {
+      if (current.neutral.deliveryMode === 'converted') return true;
+      if (track.delivery === 'sidecar') return !subtitlesNeedPlaylist();
+      return true;
+    }
     if (!current.external) return true;
     if (track.torboxTrack !== undefined) return current.torboxSubtitle === track.torboxTrack;
     return !subtitlesNeedPlaylist();
@@ -5302,7 +5348,13 @@
   function offeredRemuxSubtitle() {
     const offer = subtitleNeedsRemux;
     const current = session;
-    if (!offer || !current?.external || offer.session !== current) return undefined;
+    if (!offer || !current || offer.session !== current) return undefined;
+    if (current.neutral) {
+      if (!current.neutral.canConvert || current.neutral.deliveryMode === 'converted')
+        return undefined;
+    } else if (!current.external) {
+      return undefined;
+    }
     return selectedSubtitle(current, offer.value);
   }
 
@@ -5435,6 +5487,16 @@
     subtitleNeedsRemux = null;
     if (
       next &&
+      session?.neutral?.canConvert &&
+      session.neutral.deliveryMode !== 'converted' &&
+      selectedSubtitle(session, next)?.delivery === 'sidecar' &&
+      subtitlesNeedPlaylist()
+    ) {
+      if (selectedSubtitle(session, next)) subtitleNeedsRemux = { session, value: next };
+      return;
+    }
+    if (
+      next &&
       session?.external &&
       selectedSubtitle(session, next)?.torboxTrack === undefined &&
       subtitlesNeedPlaylist()
@@ -5471,9 +5533,10 @@
         return;
       }
       subtitleChoice = next;
-      if (!current.castOrigin && updated.playlist === current.playlist) {
+      if (updated.playlist === current.playlist) {
         if (updated.neutral) Object.assign(current.neutral, updated.neutral);
-        applySubtitles();
+        if (current.castOrigin) sendSubtitleChoice();
+        else applySubtitles();
         return;
       }
       installNeutralRepresentation(current, updated, trackPosition, trackDuration, trackWasPlaying);
@@ -6095,7 +6158,7 @@
   function restart(
     pick: { audioTrack?: number; subtitleTrack?: number; filename: string } | undefined,
     undo?: () => void,
-    asked?: 'direct' | 'ordinary',
+    asked?: 'direct' | 'ordinary' | 'fallback',
     pending?: number,
   ) {
     const current = session;
@@ -6103,7 +6166,15 @@
       clearTransition(pending);
       return;
     }
-    const delivery = asked ?? (current.external ? 'direct' : 'fallback');
+    const delivery =
+      asked ??
+      (current.neutral
+        ? current.neutral.deliveryMode === 'converted'
+          ? 'fallback'
+          : 'ordinary'
+        : current.external
+          ? 'direct'
+          : 'fallback');
     const compatibleSubtitles = !current.external || !directWithoutDenSubtitles;
     report();
     carryPosition();
@@ -6150,11 +6221,12 @@
   function switchDelivery(undo?: () => void, label?: string) {
     const current = session;
     if (!current || switching || deliverySwitching) return;
-    const to: PlaybackDelivery = current.external ? 'converted' : 'direct';
+    const isDirect = isDirectSession(current);
+    const to: PlaybackDelivery = isDirect ? 'converted' : 'direct';
     playbackRouteLog({
       event: 'viewer_selection',
-      from: current.external ? 'direct' : 'den_remux',
-      to: current.external ? 'den_remux' : 'direct',
+      from: isDirect ? 'direct' : 'den_remux',
+      to: isDirect ? 'den_remux' : 'direct',
       context: 'active_session',
     });
     const pending = showTransition(
@@ -6170,7 +6242,7 @@
       { filename: current.release.filename },
       { transcode: 'never' },
       current,
-      current.external ? 'fallback' : 'direct',
+      isDirect ? 'fallback' : 'direct',
     )
       .catch((error: unknown): Failure => {
         console.warn(`den: ${to} switch failed; keeping current`, error);
@@ -6723,11 +6795,13 @@
     return delivery === 'converted' ? 'Den Remux' : i18n.phrase('your source');
   }
 
-  /** Hearth names a neutral source; legacy sessions show their delivery. */
+  /** Hearth names a neutral source; legacy sessions and converted neutral sessions show their delivery. */
   const playbackSource = $derived(
     session
       ? session.neutral
-        ? session.release.label
+        ? session.neutral.deliveryMode === 'converted'
+          ? 'Den Remux'
+          : session.release.label
         : session.external
           ? i18n.phrase('Direct')
           : 'Den Remux'
@@ -6773,6 +6847,8 @@
         ? i18n.phrase('Choose an available stream.')
         : i18n.phrase('Playback has no active source. Try either path explicitly.');
     if (session.neutral) {
+      if (session.neutral.deliveryMode === 'converted')
+        return i18n.phrase('Playing through Den Remux');
       const source = releaseChoices().find(
         (release) => release.filename === session?.release.filename,
       );
@@ -6800,7 +6876,35 @@
    * only on that choice. With no session, either path may be tried.
    */
   function sourceItems(): MenuItem[] {
-    if (playback && (session?.neutral || !session)) return releaseItems();
+    if (playback && session?.neutral) {
+      const canSwitch =
+        session.neutral.canConvert === true && session.neutral.allowedActions.includes('replace');
+      if (!canSwitch) return releaseItems();
+      const converted = session.neutral.deliveryMode === 'converted';
+      const dropsSubtitle = converted && subtitleChoice !== null && subtitlesNeedPlaylist();
+      return [
+        {
+          kind: 'item',
+          label: i18n.format('player.switchTo', 'Switch to {source}', {
+            source: deliveryName(converted ? 'direct' : 'converted'),
+          }),
+          description: !converted
+            ? i18n.phrase('For audio or subtitles this browser can’t play, or a stream that stalls')
+            : dropsSubtitle
+              ? i18n.phrase('Turns subtitles off: this player shows only Den Remux’s')
+              : i18n.phrase('Straight from the source, no conversion'),
+          disabled: deliverySwitching || switching,
+          onselect: () => {
+            if (!dropsSubtitle) return switchDelivery();
+            const previous = subtitleChoice;
+            subtitleChoice = null;
+            switchDelivery(() => (subtitleChoice = previous));
+          },
+        },
+        ...releaseItems(),
+      ];
+    }
+    if (playback && !session) return releaseItems();
     const ruledOut = sourceRuledOut;
     if (!session)
       return [
@@ -6930,6 +7034,11 @@
     const current = session;
     if (!current) return [];
     const needsRemux = offeredRemuxSubtitle();
+    const offerRemuxOption =
+      !needsRemux &&
+      current.neutral?.canConvert === true &&
+      current.neutral.deliveryMode !== 'converted' &&
+      current.neutral.allowedActions.includes('replace');
     return [
       {
         kind: 'radio',
@@ -6948,7 +7057,7 @@
         onselect: () => void chooseSubtitle(subtitleValue(track)),
         section,
       })),
-      // The picked subtitle this stream can't show, and the viewer's switch to the path that shows it.
+      // The picked subtitle this stream can't show, or an explicit switch to Den Remux for in-playlist subtitles.
       ...(needsRemux
         ? [
             {
@@ -6960,7 +7069,18 @@
               section,
             },
           ]
-        : []),
+        : offerRemuxOption
+          ? [
+              {
+                kind: 'item' as const,
+                label: switchToRemuxLabel(),
+                description: i18n.phrase('Use Den Remux for built-in and OpenSubtitles captions'),
+                disabled: deliverySwitching || switching,
+                onselect: () => switchDelivery(undefined, 'Switching to Den Remux…'),
+                section,
+              },
+            ]
+          : []),
       ...subtitleResyncItems().map((item) => ({ ...item, section })),
     ];
   }
@@ -7031,7 +7151,12 @@
             },
           ]
         : []),
-      ...(current.subtitles?.length ? subtitleTrackItems(i18n.phrase('Subtitles')) : []),
+      ...(current.subtitles?.length ||
+      (current.neutral?.canConvert === true &&
+        current.neutral.deliveryMode !== 'converted' &&
+        current.neutral.allowedActions.includes('replace'))
+        ? subtitleTrackItems(i18n.phrase('Subtitles'))
+        : []),
     ];
   }
 

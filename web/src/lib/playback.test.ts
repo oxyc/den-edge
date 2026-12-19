@@ -392,4 +392,71 @@ describe('neutral Hearth playback', () => {
     await started.neutral.selectTracks('audio_opaque', 'subtitle_opaque', Number.POSITIVE_INFINITY);
     expect(JSON.parse(String(fetchImpl.mock.calls[7]![1]?.body))).not.toHaveProperty('startAt');
   });
+
+  it('forwards playable, maxBitrate, and deliveryMode and projects delivery mode/canConvert/segmentFormat', async () => {
+    const convertedAnswer = {
+      ...answer,
+      delivery: {
+        kind: 'remote',
+        url: '/den/media/master.m3u8',
+        mode: 'converted',
+        canConvert: true,
+        segmentFormat: 'fmp4',
+      },
+    };
+    const fetchImpl = vi.fn<typeof fetch>(async () => Response.json(convertedAnswer));
+    const playable = {
+      h264: 42,
+      h264High10: 0,
+      hevcMain: 0,
+      hevcMain10: 0,
+      hevcHighTier: 0,
+      hdr: false,
+      av1: 0,
+      av1Main10: 0,
+      av1Hdr: false,
+      vp9: false,
+      vp9Profile2: false,
+      eac3: false,
+      aacMultichannel: false,
+      aac71: false,
+      flac: false,
+      dolbyVision: { p5: false, p8: false },
+    };
+
+    const result = await startPlayback(
+      '/den/config/playback',
+      {
+        ...want,
+        playable,
+        maxBitrate: 8_000_000,
+        deliveryMode: 'converted',
+      },
+      fetchImpl,
+    );
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body))).toMatchObject({
+      playable,
+      maxBitrate: 8_000_000,
+      deliveryMode: 'converted',
+    });
+    expect(result).toMatchObject({
+      neutral: {
+        deliveryMode: 'converted',
+        canConvert: true,
+        segmentFormat: 'fmp4',
+      },
+    });
+
+    // If a replace asking for direct returns the unchanged converted session, report replacement_unavailable.
+    await expect(
+      startPlayback(
+        '/den/config/playback',
+        { ...want, replaceSessionId: 'session_opaque', deliveryMode: 'direct' },
+        fetchImpl,
+      ),
+    ).resolves.toMatchObject({
+      failure: 'sourceUnavailable',
+      code: 'replacement_unavailable',
+    });
+  });
 });

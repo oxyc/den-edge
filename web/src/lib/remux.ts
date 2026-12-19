@@ -25,6 +25,12 @@ export interface Session {
     subtitleHandles: string[];
     selectedAudio: string;
     selectedSubtitle: string;
+    /** Whether Hearth served the source directly or through Den Remux conversion. */
+    deliveryMode?: 'direct' | 'converted';
+    /** Whether this caller (household member/owner) can explicitly switch between direct and converted delivery. */
+    canConvert?: boolean;
+    /** Segment container advertised by Hearth for HLS deliveries, so Cast receivers parse fMP4 vs TS accurately. */
+    segmentFormat?: 'fmp4' | 'ts';
     /** Expiry of the replaceable delivery URLs, not of the stable session or track handles. */
     expiresAt?: number;
     close: () => void;
