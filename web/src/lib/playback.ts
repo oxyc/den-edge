@@ -3,6 +3,7 @@
 
 import { retryAfterMs } from './retryAfter';
 import { relayFetch } from './relayFetch';
+import type { Playable } from './playable';
 import type { Failure, Session } from './remux';
 import { apiUrl, serviceOrigin } from './runtimeUrl';
 import { ipv4Hint } from './ipv4';
@@ -40,6 +41,9 @@ export interface PlaybackWant {
    * listener boundary; Hearth ignores them.
    */
   player?: 'native' | 'hls.js' | 'cast' | 'airplay';
+  playable?: Playable;
+  maxBitrate?: number;
+  deliveryMode?: 'auto' | 'converted' | 'direct';
   startAt?: number;
   ipv4Hint?: string;
   noHint?: boolean;
@@ -330,6 +334,12 @@ function sessionOf(shared: SharedOperation, answer: Json, timing?: string | null
   };
   if (session.lanBase)
     session.lanPlaylist = new URL(new URL(playlist).pathname, session.lanBase).href;
+  const deliveryModeRaw = text(delivery?.mode);
+  const deliveryMode =
+    deliveryModeRaw === 'direct' || deliveryModeRaw === 'converted' ? deliveryModeRaw : undefined;
+  const segmentFormatRaw = text(delivery?.segmentFormat);
+  const segmentFormat =
+    segmentFormatRaw === 'fmp4' || segmentFormatRaw === 'ts' ? segmentFormatRaw : undefined;
   session.neutral = {
     sessionId,
     continuityId,
@@ -338,6 +348,9 @@ function sessionOf(shared: SharedOperation, answer: Json, timing?: string | null
     subtitleHandles: subtitles.map((track) => track.value),
     selectedAudio,
     selectedSubtitle,
+    ...(deliveryMode ? { deliveryMode } : {}),
+    ...(typeof delivery?.canConvert === 'boolean' ? { canConvert: delivery.canConvert } : {}),
+    ...(segmentFormat ? { segmentFormat } : {}),
     expiresAt: typeof delivery?.expiresAt === 'number' ? delivery.expiresAt : undefined,
     close: () => void closeSession(shared, sessionId, allowedActions),
     selectTracks: (nextAudio, nextSubtitle, startAt) =>
@@ -455,6 +468,13 @@ export async function startPlayback(
         : {}),
       ...(want.originalLanguage ? { originalLanguage: want.originalLanguage } : {}),
       ...(want.player ? { player: want.player } : {}),
+      ...(want.playable ? { playable: want.playable } : {}),
+      ...(typeof want.maxBitrate === 'number' &&
+      Number.isFinite(want.maxBitrate) &&
+      want.maxBitrate > 0
+        ? { maxBitrate: Math.round(want.maxBitrate) }
+        : {}),
+      ...(want.deliveryMode ? { deliveryMode: want.deliveryMode } : {}),
       ...startAtField(want.startAt),
       ...(want.ipv4Hint ? { ipv4Hint: want.ipv4Hint } : {}),
       ...(want.noHint ? { noHint: true } : {}),
@@ -497,6 +517,19 @@ export async function startPlayback(
         supportedPlaybackActions(result.body.allowedActions),
       );
     return { failure: 'protocol', code: 'unexpected_selection' };
+  }
+  const representedMode = text(record(result.body.delivery)?.mode);
+  if (
+    replace &&
+    want.deliveryMode &&
+    want.deliveryMode !== 'auto' &&
+    representedMode &&
+    representedMode !== want.deliveryMode
+  ) {
+    return {
+      failure: 'sourceUnavailable',
+      code: 'replacement_unavailable',
+    };
   }
   let session = sessionOf(shared, result.body, result.response.headers.get('server-timing'));
   if (session) return session;

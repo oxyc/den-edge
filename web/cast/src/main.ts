@@ -55,6 +55,8 @@ interface Media {
   external?: boolean;
   /** Hearth selected this opaque delivery; the parent retains all lifecycle controls. */
   neutral?: boolean;
+  /** Segment container advertised by Hearth for neutral HLS deliveries (`fmp4` vs `ts`). */
+  hlsFormat?: 'fmp4' | 'ts';
   /** Hearth's opaque terminal lifecycle capability. */
   lifecycleUrl?: string;
   /**
@@ -1146,10 +1148,11 @@ async function loadCast(load: LoadMessage | undefined = current): Promise<void> 
   const info = new chrome.media.MediaInfo(url, 'application/x-mpegURL');
   info.streamType = chrome.media.StreamType.BUFFERED;
   // den-remux serves fMP4 segments; TorBox's managed HLS serves MPEG-TS, which a receiver told FMP4 cannot parse.
-  if (media.external) {
+  // Neutral sessions advertise their HLS container via `hlsFormat` so CAF never parses fMP4 as TS.
+  if (media.external || media.hlsFormat === 'ts') {
     info.hlsSegmentFormat = chrome.media.HlsSegmentFormat.TS;
     info.hlsVideoSegmentFormat = chrome.media.HlsVideoSegmentFormat.MPEG2_TS;
-  } else if (!media.neutral) {
+  } else if (!media.neutral || media.hlsFormat === 'fmp4') {
     info.hlsSegmentFormat = chrome.media.HlsSegmentFormat.FMP4;
     info.hlsVideoSegmentFormat = chrome.media.HlsVideoSegmentFormat.FMP4;
   }
