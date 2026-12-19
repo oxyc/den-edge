@@ -633,12 +633,14 @@ const ownsLocal = (owner: LocalPlayback): boolean =>
 function clearLocalPlay(load?: LoadMessage): void {
   if (load && blockedLocalLoad !== load) return;
   blockedLocalLoad = undefined;
+  localPlayButton.disabled = false;
   localPlayButton.hidden = true;
 }
 
 function offerLocalPlay(load: LoadMessage): void {
   if (!ownsCurrent(load)) return;
   blockedLocalLoad = load;
+  localPlayButton.disabled = false;
   localPlayButton.hidden = false;
   localPlayButton.focus({ preventScroll: true });
 }
@@ -1473,7 +1475,8 @@ localPlayButton.addEventListener('click', (event) => {
   const load = blockedLocalLoad;
   // A script-generated click is not the missing activation. `playLocal` reaches video.play() synchronously from this
   // trusted handler, before its first await, and retains the exact load across the resulting promise.
-  if (!event.isTrusted || !load || !ownsCurrent(load)) return;
+  if (!event.isTrusted || !load || !ownsCurrent(load) || localPlayButton.disabled) return;
+  localPlayButton.disabled = true;
   void playLocal(load);
 });
 // As the player's control bar this page is one button: Tab moves on to the player's next control, not to the end of

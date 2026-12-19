@@ -303,15 +303,23 @@ function sessionOf(shared: SharedOperation, answer: Json, timing?: string | null
       ? [{ value: track.value, language: track.language, name: track.name, url: track.url }]
       : [],
   );
+  const resolvedRelease = record(answer.release);
+  const resolvedFilename = text(resolvedRelease?.filename);
+  const sameRelease = !resolvedFilename || resolvedFilename === shared.want.release.filename;
+  const resolvedLabel = sameRelease ? undefined : text(resolvedRelease?.label);
+  const resolvedSize =
+    typeof resolvedRelease?.size === 'number' && Number.isFinite(resolvedRelease.size)
+      ? resolvedRelease.size
+      : undefined;
   const session: Session = {
     external: !!external,
     externalAction: external ? playlist : undefined,
     playlist,
     duration: 0,
     release: {
-      label: shared.want.release.label,
-      filename: shared.want.release.filename,
-      size: shared.want.release.size ?? 0,
+      label: resolvedLabel ?? shared.want.release.label,
+      filename: resolvedFilename ?? shared.want.release.filename,
+      size: resolvedSize ?? shared.want.release.size ?? 0,
       description: shared.want.release.description,
       readiness: shared.want.release.readiness,
     },

@@ -1259,7 +1259,7 @@
         ? startupRetryNotice
           ? { text: i18n.phrase(startupRetryNotice) }
           : startupNotice(elapsedMs, 'session')
-        : !played && !awaitingPress && !startsIn && !reconnecting
+        : !played && !awaitingPress && !castPlayBlocked && !startsIn && !reconnecting
           ? startupNotice(elapsedMs, 'starting', session.release, undefined, bufferProgress)
           : null,
   );
@@ -1821,7 +1821,7 @@
       // unknown throughout) is Hearth's own automatic choice, as it always was.
       const source =
         explicit ??
-        (replacing
+        (replacing && (!excluded.length || delivery === 'fallback')
           ? neutralSources[0]
           : (startOrder(neutralSources, excluded)[0] ??
             (excluded.length
@@ -1844,7 +1844,9 @@
           // land on the one that failed again. So is a first start whose pick isn't the head of Hearth's list (a
           // ready source, or a higher availability tier, further down it).
           selection:
-            explicit || (!replacing && (excluded.length || source !== neutralSources[0]))
+            explicit ||
+            (excluded.length > 0 && delivery !== 'fallback') ||
+            (!replacing && source !== neutralSources[0])
               ? { mode: 'explicit', sourceOptionId: binding.sourceOptionId }
               : { mode: 'automatic' },
           delivery: castMode || !local ? 'remote' : 'lan',
@@ -2140,6 +2142,21 @@
         result.castOrigin)
     )
       result = { ...result, castOrigin: directCastOrigin };
+    // Away-from-home sessions only need the cross-origin cast page when this browser can offer Cast (or is actively
+    // casting). Without Cast (iOS Safari/Brave, macOS Safari, Firefox), playing the public-listener HLS directly in
+    // this page's `<video>` keeps user activation (no extra Play tap on switch or start), native fullscreen, PiP and
+    // AirPlay on one element.
+    if (
+      result.neutral &&
+      result.castOrigin &&
+      !castable &&
+      !castOffered &&
+      !castMode &&
+      !castActive
+    ) {
+      const { castOrigin: _castOrigin, ...here } = result;
+      result = here;
+    }
     const airPlayReceiver = neutralWant?.player === 'airplay' && result.neutral;
     if (airPlayReceiver) {
       airPlayReceiverSessions.add(airPlayReceiver.sessionId);
@@ -2179,6 +2196,8 @@
     }
     started = at;
     played = false;
+    remoteTime = 0;
+    remoteDuration = 0;
     awaitingPress = false;
     // A switch keeps the early window it was made in: the time already played counts, or every switch would open
     // another thirty seconds for the next. Folded in now, while `video` is still showing the session being
@@ -2218,16 +2237,17 @@
     if (result.neutral) neutralContinuityId = result.neutral.continuityId;
     if (chosenRelease === result.release.filename && !continuityGroup)
       rememberContinuityChoice(result.release.filename);
+    const directDelivery = isDirectSession(result);
     if (webTransport && airPlayActive) {
       clearAirPlayProgressWatch();
-      airPlayDelivery = result.external ? 'direct' : 'remux';
+      airPlayDelivery = directDelivery ? 'direct' : 'remux';
       queueMicrotask(watchAirPlayDirectProgress);
     }
     directWithoutDenSubtitles = result.external === true && !compatibleSubtitles;
     if (!compatibleSubtitles) pendingDirectSubtitleRestore = undefined;
     playbackRouteLog({
       event: 'selected',
-      source: result.external ? 'direct' : 'den_remux',
+      source: directDelivery ? 'direct' : 'den_remux',
       requestedSource,
       subtitleConstraint: compatibleSubtitles ? 'allowed' : 'den_subtitles_disabled',
       ...(result.external
@@ -3585,8 +3605,9 @@
       if (framePlays && Number.isFinite(message.volume))
         playerVolume = Math.min(1, Math.max(0, message.volume ?? 1));
       if (framePlays && typeof message.muted === 'boolean') playerMuted = message.muted;
-      // A length is known only once the playlist came through the media listener.
-      if (remoteDuration > 0) {
+      // Require decoded playhead progress before marking the cast stage played so an immediate startup decode failure
+      // at t=0 still triggers automatic recovery instead of looking like mid-stream playback.
+      if (remoteDuration > 0 && remoteTime > 0) {
         played = true;
         clearTransition();
         clearInterval(noticeTimer);
@@ -3728,19 +3749,20 @@
         letGo();
         return;
       }
-      // A direct or neutral source the receiver couldn't play retries once on Cast with conservative capabilities
-      // (and Den Remux when available to this household), then returns local. Local away-from-home playback in the
-      // cast frame (`!castOffered && !castMode`) falls through to `broke()` below instead of showing Cast copy.
+      // A direct or neutral source the receiver couldn't play retries once on Cast, keeping direct streams direct so
+      // a receiver refusal never silently spins up a Den Remux session, then returns local. Local away-from-home
+      // playback in the cast frame (`!castOffered && !castMode`) falls through to `broke()` below instead of Cast copy.
       if ((castOffered || castMode) && (current.neutral || current.external)) {
         if (!castRetried) {
           castRetried = true;
-          if (current.neutral) degraded = true;
+          const keepDirect = isDirectSession(current);
+          if (current.neutral && !keepDirect) degraded = true;
           restart(
-            current.neutral && current.release.filename !== chosenRelease
-              ? undefined
-              : sameStream(current),
+            keepDirect || (current.neutral && current.release.filename === chosenRelease)
+              ? sameStream(current)
+              : undefined,
             undefined,
-            current.neutral?.canConvert ? 'fallback' : 'direct',
+            keepDirect ? 'direct' : 'fallback',
             showTransition('Trying the Chromecast again…'),
           );
           return;
@@ -4591,6 +4613,10 @@
     });
     watcher?.spent();
     if (current.neutral) {
+      if (!judging.decode && widenAfterUnreached(current)) {
+        breaking = null;
+        return;
+      }
       if (
         !played &&
         (judging.decode || !!current.castOrigin) &&
@@ -4599,11 +4625,15 @@
       ) {
         degraded = true;
         const picked = current.release.filename === chosenRelease;
+        const alreadyConverted = current.neutral.deliveryMode === 'converted';
+        const tryConvert = !alreadyConverted && current.neutral.canConvert === true;
+        if (judging.decode && !tryConvert && !picked && current.release.filename)
+          leave(current.release.filename);
         const moved = await begin(
           picked ? { filename: current.release.filename } : undefined,
           {},
           current,
-          current.neutral.canConvert ? 'fallback' : 'ordinary',
+          tryConvert ? 'fallback' : 'ordinary',
         );
         if (moved === true) {
           breaking = null;
@@ -6795,13 +6825,11 @@
     return delivery === 'converted' ? 'Den Remux' : i18n.phrase('your source');
   }
 
-  /** Hearth names a neutral source; legacy sessions and converted neutral sessions show their delivery. */
+  /** Hearth names a neutral source; legacy sessions show their delivery. */
   const playbackSource = $derived(
     session
       ? session.neutral
-        ? session.neutral.deliveryMode === 'converted'
-          ? 'Den Remux'
-          : session.release.label
+        ? session.release.label
         : session.external
           ? i18n.phrase('Direct')
           : 'Den Remux'
@@ -8488,7 +8516,7 @@
       sandbox="allow-scripts allow-same-origin allow-presentation"
       onload={castFrameLoaded}
     ></iframe>
-    {#if castStage && castFrameBox}
+    {#if castStage && castFrameBox && !castPlayBlocked}
       <!-- The frame's picture takes no presses of its own: a click plays or pauses, a tap shows the controls, as on Den's
            video at home. All but the holes over the frame's own buttons, which take their own press. -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

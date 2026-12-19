@@ -459,4 +459,33 @@ describe('neutral Hearth playback', () => {
       code: 'replacement_unavailable',
     });
   });
+
+  it('prefers the resolved release metadata returned by Hearth over the client want placeholder', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ...answer,
+            release: {
+              filename: 'Tracker.S03E01.1080p.WEB-DL.mkv',
+              label: '1080p WEB-DL',
+              size: 2_400_000_000,
+            },
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        ),
+    );
+
+    const result = await startPlayback('/den/config/playback', want, fetchImpl);
+    expect(result).toMatchObject({
+      release: {
+        filename: 'Tracker.S03E01.1080p.WEB-DL.mkv',
+        label: '1080p WEB-DL',
+        size: 2_400_000_000,
+      },
+    });
+  });
 });
