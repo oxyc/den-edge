@@ -674,16 +674,13 @@ test.describe('the playback scenario matrix', () => {
     const edgeFrom = stack.edge.lines().length;
     const { page, seen } = await household({ iphone: true, blockCastAutoplay: true });
     await play(page);
-    const notice = page.getByRole('status').filter({
-      hasText: 'Select Play on the video to continue.',
-    });
-    await expect(notice).toBeVisible();
-    await castFrame(page).getByRole('button', { name: 'Play', exact: true }).click();
-    // Away from home, as every flow here: the session plays in the cast frame, on the public listener's origin.
-    await playingPast(castFrame(page).locator('video'), 2);
+    // Away from home on a browser without Cast (iPhone): the session plays directly in the page's own video from the
+    // public listener, skipping the cross-origin cast frame and its extra Play prompt.
+    await playingPast(video(page), 2);
+    await expect(page.locator(`iframe[src^="${stack.castOrigin}"]`)).toHaveCount(0);
     expect(
       playbacks(seen),
-      'the autoplay prompt did not reject or re-request the release',
+      'the iPhone played directly without rejecting or re-requesting the release',
     ).toHaveLength(1);
     await expect(page.getByTestId('playback-source')).toHaveText(SOURCE_NAME);
     expect(

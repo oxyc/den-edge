@@ -291,7 +291,7 @@
         (!loaded || (loaded.sources === null && !loaded.outcome) ? 'unreachable' : undefined);
       recoverable =
         loaded === null ||
-        (loaded?.sources === null && !loaded.outcome) ||
+        (loaded?.sources === null && !loaded.outcome && loaded.failure !== 'not-configured') ||
         loaded?.outcome?.retryable === true ||
         loaded?.failure === 'unreachable';
       const elapsed = performance.now() - started;
