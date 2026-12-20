@@ -2196,6 +2196,7 @@
     }
     started = at;
     played = false;
+    neutralRenewAttempts = 0;
     remoteTime = 0;
     remoteDuration = 0;
     awaitingPress = false;
@@ -2660,10 +2661,21 @@
     started = current.castOrigin ? at : undefined;
     renewedCastPaused = current.castOrigin ? !wasPlaying : undefined;
     if (current.castOrigin) castLoadGeneration += 1;
-    session = current.castOrigin ? { ...replacement, castOrigin: current.castOrigin } : replacement;
+    let next: Session = {
+      ...replacement,
+      subtitles: displayedSubtitleTracks(replacement.subtitles ?? []),
+    };
+    if (current.castOrigin) next = { ...next, castOrigin: current.castOrigin };
+    else if (next.castOrigin && !castable && !castOffered && !castMode && !castActive) {
+      const { castOrigin: _castOrigin, ...here } = next;
+      next = here;
+    }
+    session = next;
     if (wasPlaying && video) playWhenMounted = session;
   }
 
+  const MAX_NEUTRAL_RENEW_ATTEMPTS = 2;
+  let neutralRenewAttempts = 0;
   let neutralRenewal: { session: Session; result: Promise<boolean> } | null = null;
   function renewNeutral(current: Session): Promise<boolean> {
     const control = current.neutral;
@@ -3001,6 +3013,7 @@
       cancelFirstFrame();
       if (session !== current || played) return;
       played = true;
+      neutralRenewAttempts = 0;
       clearTransition();
       cleanup();
       bufferProgress = undefined;
@@ -4640,9 +4653,12 @@
           return;
         }
       }
-      if (await renewNeutral(current)) {
-        breaking = null;
-        return;
+      if (neutralRenewAttempts < MAX_NEUTRAL_RENEW_ATTEMPTS) {
+        neutralRenewAttempts += 1;
+        if (await renewNeutral(current)) {
+          breaking = null;
+          return;
+        }
       }
       const neutralFailure = 'playback' as const;
       if (session === current) failure = neutralFailure;
