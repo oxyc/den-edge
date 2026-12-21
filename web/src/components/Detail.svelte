@@ -93,6 +93,8 @@
     remux = null,
     away = false,
     blocked = false,
+    playbackUnreachable = false,
+    onretryplayback,
     ceiling = undefined,
     onepisode,
     onseason,
@@ -179,6 +181,10 @@
     away?: boolean;
     /** That device was refused the home network by the browser itself, which `TitleActions` says instead. */
     blocked?: boolean;
+    /** The configured playback server (Hearth / Scout) timed out or answered 5xx instead of being absent. */
+    playbackUnreachable?: boolean;
+    /** Retries service discovery when the playback server was unreachable. */
+    onretryplayback?: () => void;
     /**
      * The household's parental ceiling (`den.maturityCeiling`). A title rated above it loses Play, Sources,
      * its episodes and its trailer, exactly as on the TV (`DetailView+Sections.parentalBlocked`).
@@ -1371,6 +1377,8 @@
               : undefined}
             {away}
             {blocked}
+            {playbackUnreachable}
+            {onretryplayback}
             {restricted}
             extraAction={__DEN_TV__ &&
             jobs?.canMutate &&

@@ -1522,4 +1522,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Try another source': 'Prova en annan källa',
   'Choose a source': 'Välj en källa',
   'Add to watchlist': 'Lägg till i bevakningslistan',
+  'Den Remux': 'Den Remux',
+  'Playback mode': 'Uppspelningsläge',
+  'Playback server is unreachable.': 'Uppspelningsservern kan inte nås.',
 };

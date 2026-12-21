@@ -280,12 +280,20 @@ export async function findScout(
   plugins: string[],
   routes: Routes,
   fetchImpl: typeof fetch = relayFetch,
-): Promise<Addon | null> {
+): Promise<Addon | null | undefined> {
+  const legacyCandidates = plugins
+    .map((url) => place(url, routes, SCOUT))
+    .filter((addon): addon is Addon => addon !== null);
   const denCandidates = plugins
     .map((url) => place(url, routes, DEN))
     .filter((addon): addon is Addon => addon !== null);
-  const [legacy, denMatches] = await Promise.all([
-    findAddon(plugins, routes, SCOUT, fetchImpl),
+  const [legacyResults, denResults] = await Promise.all([
+    Promise.all(
+      legacyCandidates.map(async (addon) => {
+        const manifest = await readManifest(`${addon.base}${MANIFEST}`, SCOUT, fetchImpl);
+        return manifest === undefined ? undefined : manifest ? addon : null;
+      }),
+    ),
     Promise.all(
       denCandidates.map(async (addon) => {
         const manifest = await readManifest(
@@ -293,13 +301,21 @@ export async function findScout(
           { ...DEN, id: DEN_IDS },
           fetchImpl,
         );
-        return manifest ? { addon, manifest } : null;
+        return manifest === undefined ? undefined : manifest ? { addon, manifest } : null;
       }),
     ),
   ]);
+  const legacy = legacyResults.find((found): found is Addon => Boolean(found));
   if (legacy) return legacy;
-  const match = denMatches.find((found) => found !== null);
-  if (!match) return null;
+  const match = denResults.find(
+    (found): found is { addon: Addon; manifest: Record<string, unknown> } => Boolean(found),
+  );
+  if (!match) {
+    return legacyResults.some((found) => found === undefined) ||
+      denResults.some((found) => found === undefined)
+      ? undefined
+      : null;
+  }
   const den = match.addon;
   const declared = declaredCapabilities(match.manifest);
   const offers = (capability: string) => declared === null || declared.has(capability);

@@ -3640,6 +3640,8 @@
     {remux}
     away={remuxAway && !!scout}
     blocked={remuxBlocked}
+    playbackUnreachable={discovered.scoutUnreachable && !scout}
+    onretryplayback={() => discovered.retry()}
     ceiling={detailPrefs.ceiling}
     onaskowner={askOwner}
     onepisode={markEpisodeSeen}
