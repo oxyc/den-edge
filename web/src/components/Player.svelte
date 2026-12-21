@@ -7951,15 +7951,23 @@
             onclose={scheduleWebControls}
             items={sourceItems}
           >
-            {#snippet glyph()}<span data-testid="playback-source">{playbackSource}</span
-              >{#if neutralDeliveryBadge}<span class="source-mode" data-testid="playback-delivery">
+            {#snippet glyph()}<span data-testid="playback-source">
+                {playbackSource}
+              </span>{#if neutralDeliveryBadge}<span
+                  class="source-mode"
+                  data-testid="playback-delivery"
+                >
                   {neutralDeliveryBadge}
                 </span>{/if}{/snippet}
           </ActionMenu>
         {:else}
           <span class="source-stamp">
-            <span data-testid="playback-source">{playbackSource}</span
-            >{#if neutralDeliveryBadge}<span class="source-mode" data-testid="playback-delivery">
+            <span data-testid="playback-source">
+              {playbackSource}
+            </span>{#if neutralDeliveryBadge}<span
+                class="source-mode"
+                data-testid="playback-delivery"
+              >
                 {neutralDeliveryBadge}
               </span>{/if}
           </span>
