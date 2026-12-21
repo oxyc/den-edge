@@ -10,6 +10,8 @@ let discoveries = 0;
 let reaches: string | undefined;
 /** atlas could not be reached at all (`discoverServices` publishes undefined). */
 let atlasUnreachable = false;
+/** scout could not be reached at all (`discoverServices` publishes undefined). */
+let scoutUnreachable = false;
 let guestPluginUrls = $state.raw<string[]>([]);
 let refreshGrants: () => Promise<'verified' | 'retained-unverified'> = async () => 'verified';
 let autoDiscover = true;
@@ -17,7 +19,7 @@ const debridReads: Array<
   (value: { state: 'ok' | 'slow' | 'down'; providerName?: string } | null) => void
 > = [];
 const discoveryPublishes: Array<{
-  scout?: (value: { base: string; install: string; playback?: string } | null) => void;
+  scout?: (value: { base: string; install: string; playback?: string } | null | undefined) => void;
   atlas: (value: { base: string } | null) => void;
   reel: (value: { base: string } | null) => void;
   remux?: (value: string | null) => void;
@@ -27,7 +29,9 @@ vi.mock('./discoverServices', () => ({
     _installed: string[],
     _routes: unknown,
     publish: {
-      scout?: (value: { base: string; install: string; playback?: string } | null) => void;
+      scout?: (
+        value: { base: string; install: string; playback?: string } | null | undefined,
+      ) => void;
       atlas: (value: { base: string } | null | undefined) => void;
       reel: (value: { base: string } | null) => void;
       remux?: (value: string | null) => void;
@@ -37,11 +41,15 @@ vi.mock('./discoverServices', () => ({
     discoveryPublishes.push(publish);
     if (autoDiscover) {
       queueMicrotask(() =>
-        publish.scout?.({
-          base: `/scout-${run}`,
-          install: '/scout',
-          playback: `/scout-${run}/playback`,
-        }),
+        publish.scout?.(
+          scoutUnreachable
+            ? undefined
+            : {
+                base: `/scout-${run}`,
+                install: '/scout',
+                playback: `/scout-${run}/playback`,
+              },
+        ),
       );
       queueMicrotask(() => publish.atlas(atlasUnreachable ? undefined : { base: `/atlas-${run}` }));
       queueMicrotask(() => publish.reel({ base: `/reel-${run}` }));
@@ -88,6 +96,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   reaches = undefined;
   atlasUnreachable = false;
+  scoutUnreachable = false;
   guestPluginUrls = [];
   refreshGrants = async () => 'verified';
   autoDiscover = true;
@@ -784,6 +793,7 @@ describe('SessionServices', () => {
 
     // den-edge is back.
     atlasUnreachable = false;
+    scoutUnreachable = false;
     services.retry();
     await vi.waitFor(() => expect(services.atlasReady).toBe(true));
     expect(discoveries).toBe(3);
@@ -806,6 +816,21 @@ describe('SessionServices', () => {
     services.configure(runtime());
     await vi.waitFor(() => expect(services.atlasReady).toBe(true));
     expect(services.atlas).toBeTruthy();
+    services.stop();
+  });
+
+  it('marks playback unreachable when Hearth times out, and recovers on retry', async () => {
+    scoutUnreachable = true;
+    discoveries = 0;
+    const services = new SessionServices(fakeModel(), content, async () => availableRoutes());
+    services.configure(runtime(['https://d.oxy.fi/den/cfg/manifest.json']));
+    await vi.waitFor(() => expect(services.scoutUnreachable).toBe(true));
+    expect(services.scout).toBeNull();
+
+    scoutUnreachable = false;
+    services.retry();
+    await vi.waitFor(() => expect(services.scout?.base).toBe('/scout-2'));
+    expect(services.scoutUnreachable).toBe(false);
     services.stop();
   });
 });

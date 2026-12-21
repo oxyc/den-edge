@@ -39,6 +39,8 @@
     onsources,
     away = false,
     blocked = false,
+    playbackUnreachable = false,
+    onretryplayback,
     restricted = false,
     trailerHref,
     trailerPlayerHref,
@@ -91,6 +93,10 @@
      * Said apart, because the other sentence sends someone who is already on Tailscale to go and check Tailscale.
      */
     blocked?: boolean;
+    /** The configured playback server (Hearth / Scout) could not be reached, so Play here is temporarily unavailable. */
+    playbackUnreachable?: boolean;
+    /** Retries service discovery when the playback server could not be reached. */
+    onretryplayback?: () => void;
     /** The parental ceiling blocks this title: no Play, no Trailer, and a line saying why instead. */
     restricted?: boolean;
     /** A YouTube watch link, or a trailer search when no exact video is known. */
@@ -501,6 +507,13 @@
     role="status"
   >
     {i18n.phrase(notice)}
+  </p>{:else if playbackUnreachable && !onplayhere}<p class="notice" role="status">
+    {i18n.phrase('Playback server is unreachable.')}
+    {#if onretryplayback}
+      <button type="button" class="notice-retry" onclick={onretryplayback}>
+        {i18n.phrase('Retry')}
+      </button>
+    {/if}
   </p>{:else if away && !onplayhere}<p class="notice">
     {#if blocked}
       This browser is blocking Den from reaching your home network, so it cannot play here. Allow
@@ -810,6 +823,19 @@
 
   .notice {
     color: var(--muted);
+  }
+
+  .notice-retry {
+    margin-left: 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
   }
 
   .play-note {

@@ -6851,6 +6851,14 @@
           : 'Den Remux'
       : 'Source',
   );
+  /** Whether a neutral session is currently streaming directly or through Den Remux. */
+  const neutralDeliveryBadge = $derived(
+    session?.neutral
+      ? session.neutral.deliveryMode === 'converted'
+        ? 'Den Remux'
+        : i18n.phrase('Direct')
+      : undefined,
+  );
   /** Why the switch to direct play is off while Den Remux plays, for a cause that will not pass by trying again. */
   const sourceRuledOut = $derived(
     session?.neutral || session?.external === true
@@ -6919,33 +6927,51 @@
    * The switch to the other path — disabled, with the note saying why, where TorBox can't play here: a stream restarts
    * only on that choice. With no session, either path may be tried.
    */
-  function sourceItems(): MenuItem[] {
+  function sourceItems(): OptionItem[] {
     if (playback && session?.neutral) {
       const canSwitch =
         session.neutral.canConvert === true && session.neutral.allowedActions.includes('replace');
-      if (!canSwitch) return releaseItems();
+      if (!canSwitch) return releaseItems('Streams');
       const converted = session.neutral.deliveryMode === 'converted';
       const dropsSubtitle = converted && subtitleChoice !== null && subtitlesNeedPlaylist();
+      const selectDirect = () => {
+        if (!converted) return;
+        if (!dropsSubtitle) return switchDelivery();
+        const previous = subtitleChoice;
+        subtitleChoice = null;
+        switchDelivery(() => (subtitleChoice = previous));
+      };
+      const selectRemux = () => {
+        if (converted) return;
+        switchDelivery();
+      };
       return [
         {
-          kind: 'item',
-          label: i18n.format('player.switchTo', 'Switch to {source}', {
-            source: deliveryName(converted ? 'direct' : 'converted'),
-          }),
-          description: !converted
-            ? i18n.phrase('For audio or subtitles this browser can’t play, or a stream that stalls')
-            : dropsSubtitle
+          kind: 'radio',
+          group: 'delivery',
+          section: 'Playback mode',
+          label: i18n.phrase('Direct'),
+          description:
+            converted && dropsSubtitle
               ? i18n.phrase('Turns subtitles off: this player shows only Den Remux’s')
               : i18n.phrase('Straight from the source, no conversion'),
-          disabled: deliverySwitching || switching,
-          onselect: () => {
-            if (!dropsSubtitle) return switchDelivery();
-            const previous = subtitleChoice;
-            subtitleChoice = null;
-            switchDelivery(() => (subtitleChoice = previous));
-          },
+          checked: !converted,
+          disabled: converted && (deliverySwitching || switching),
+          onselect: selectDirect,
         },
-        ...releaseItems(),
+        {
+          kind: 'radio',
+          group: 'delivery',
+          section: 'Playback mode',
+          label: 'Den Remux',
+          description: i18n.phrase(
+            'For audio or subtitles this browser can’t play, or a stream that stalls',
+          ),
+          checked: converted,
+          disabled: !converted && (deliverySwitching || switching),
+          onselect: selectRemux,
+        },
+        ...releaseItems('Streams'),
       ];
     }
     if (playback && !session) return releaseItems();
@@ -7005,12 +7031,13 @@
   }
 
   /** Each stream with what tells them apart — quality and size over the release's file name — the playing one ticked. */
-  function releaseItems(): MenuItem[] {
+  function releaseItems(section?: string): OptionItem[] {
     const playingFile = session?.release.filename;
     return releaseChoices().map((release) => ({
       kind: 'radio',
       key: release.filename,
       group: 'release',
+      section,
       label: optionLabel(release),
       description: [
         release.description ?? (release.readiness === undefined ? release.filename : undefined),
@@ -7240,11 +7267,15 @@
         });
     }
     if (!casting && playback && (current || sourceRecovery))
-      page('Source', playbackSource, {
-        heading: sourceLabel(),
-        note: sourceNote(),
-        items: sourceItems,
-      });
+      page(
+        'Source',
+        neutralDeliveryBadge ? `${neutralDeliveryBadge} · ${playbackSource}` : playbackSource,
+        {
+          heading: sourceLabel(),
+          note: sourceNote(),
+          items: sourceItems,
+        },
+      );
     if (current && subtitleChoice !== null)
       page(i18n.text('player.subtitleTiming'), formattedSubtitleOffset(), {
         items: subtitleTimingItems,
@@ -7915,14 +7946,23 @@
           <ActionMenu
             label={sourceLabel()}
             note={sourceNote()}
+            rows={optionRows}
             triggerClass="den-button den-button-player den-button-compact player-source-switch"
             onclose={scheduleWebControls}
             items={sourceItems}
           >
-            {#snippet glyph()}<span data-testid="playback-source">{playbackSource}</span>{/snippet}
+            {#snippet glyph()}<span data-testid="playback-source">{playbackSource}</span
+              >{#if neutralDeliveryBadge}<span class="source-mode" data-testid="playback-delivery">
+                  {neutralDeliveryBadge}
+                </span>{/if}{/snippet}
           </ActionMenu>
         {:else}
-          <span class="source-stamp" data-testid="playback-source">{playbackSource}</span>
+          <span class="source-stamp">
+            <span data-testid="playback-source">{playbackSource}</span
+            >{#if neutralDeliveryBadge}<span class="source-mode" data-testid="playback-delivery">
+                {neutralDeliveryBadge}
+              </span>{/if}
+          </span>
         {/if}
       {/if}
       {#if !customTransport && castSlotShown}
@@ -9002,7 +9042,9 @@
         {/if}
       </p>
     {/if}
-    <span class="options-chip">{playbackSource}</span>
+    <span class="options-chip">
+      {neutralDeliveryBadge ? `${neutralDeliveryBadge} · ${playbackSource}` : playbackSource}
+    </span>
   </div>
 {/snippet}
 
@@ -9322,7 +9364,10 @@
 
   /* Beside the title, quiet: it says what is playing, it is not something to press. */
   .source-stamp {
+    display: inline-flex;
     flex: none;
+    gap: 6px;
+    align-items: center;
     margin-right: auto;
     margin-left: -8px;
     padding: 2px 8px;
@@ -9332,6 +9377,14 @@
     font-size: 12px;
     line-height: 1.4;
     white-space: nowrap;
+  }
+
+  .source-mode {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.16);
+    font-size: 11px;
+    font-weight: 600;
   }
 
   /* The stamp as a menu button sits where the plain stamp does. */

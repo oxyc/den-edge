@@ -43,6 +43,8 @@ function retainsScout(install: string, plugins: readonly string[]): boolean {
 export class SessionServices {
   plugins = $state.raw<string[]>([]);
   scout = $state.raw<Addon | null>(null);
+  /** The configured playback server (Hearth / Scout) timed out or answered 5xx, rather than being absent. */
+  scoutUnreachable = $state(false);
   atlas = $state<string | null>(null);
   atlasReady = $state(false);
   /**
@@ -91,8 +93,9 @@ export class SessionServices {
    * clears the saved-copy notice (the content Worker's `kept` status, heard in `Library`).
    */
   retry(): void {
-    if (!this.atlasUnreachable || this.#stopped) return;
+    if ((!this.atlasUnreachable && !this.scoutUnreachable) || this.#stopped) return;
     this.atlasUnreachable = false;
+    this.scoutUnreachable = false;
     this.#for = 'invalidated';
     this.#rerun?.();
   }
@@ -253,6 +256,7 @@ export class SessionServices {
     this.#keep = undefined;
     if (!withdraw) return;
     this.scout = null;
+    this.scoutUnreachable = false;
     this.debrid = null;
     this.atlas = null;
     this.atlasReady = false;
@@ -379,8 +383,16 @@ export class SessionServices {
       const stop = discoverServices(plugins, forDiscovery, {
         ...(library || shared.length > 0
           ? {
-              scout: (found: Addon | null) => {
+              scout: (found: Addon | null | undefined) => {
                 if (!current) return;
+                if (found === undefined) {
+                  this.scout = null;
+                  this.debrid = null;
+                  this.scoutUnreachable = true;
+                  if (this.#foregroundReady) availability.connect(null, this.content);
+                  return;
+                }
+                this.scoutUnreachable = false;
                 this.scout = found;
                 if (this.#foregroundReady) availability.connect(found, this.content);
                 if (found)

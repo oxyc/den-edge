@@ -10,8 +10,8 @@ export function discoverServices(
   publish: {
     /** Omitted by a guest: with no receiver the probe is never issued, so the playback services cannot be
      * discovered at all. Stronger than relying on an empty plugin list — `findRemux` reads the routes
-     * table and never consults plugins. */
-    scout?: (value: Addon | null) => void;
+     * table and never consults plugins. Undefined when the configured playback server could not be reached. */
+    scout?: (value: Addon | null | undefined) => void;
     /** Undefined when atlas could not be reached at all, which says nothing about whether there is one. */
     atlas: (value: Addon | null | undefined) => void;
     reel: (value: Addon | null) => void;

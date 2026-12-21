@@ -1541,4 +1541,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   'Try another source': 'Prueba otra fuente',
   'Choose a source': 'Elige una fuente',
   'Add to watchlist': 'Añadir a la lista de seguimiento',
+  'Den Remux': 'Den Remux',
+  'Playback mode': 'Modo de reproducción',
+  'Playback server is unreachable.': 'No se puede conectar con el servidor de reproducción.',
 };
