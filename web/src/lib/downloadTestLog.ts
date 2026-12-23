@@ -79,7 +79,6 @@ export function source(
     probed: false,
     readiness: facts.readiness ?? 'unknown',
     actions: facts.actions ?? [],
-    attributes: {},
   };
 }
 

@@ -103,6 +103,7 @@ it('takes readiness and actions from denSource alone; a stream without it is unk
     bingeGroup: 'season-pack-hash',
   });
   expect(sources[0]).not.toHaveProperty('cached');
+  expect(sources[0]).not.toHaveProperty('attributes');
   expect(sources[1]).toMatchObject({ readiness: 'unknown', actions: [], probed: false });
   // `media` wins over Scout's own attribute for the size and the languages.
   expect(sources[2]).toMatchObject({
@@ -112,6 +113,39 @@ it('takes readiness and actions from denSource alone; a stream without it is unk
     languages: ['sv'],
   });
   expect(sources[3]).toMatchObject({ readiness: 'unknown', actions: [] });
+});
+it('reads videoCodec from denSource.media.videoCodec and falls back to legacy attributes.codec', () => {
+  const sources = parseSources(
+    {
+      streams: [
+        {
+          ...raw,
+          title: 'MediaCodec.mkv',
+          behaviorHints: { filename: 'MediaCodec.mkv' },
+          attributes: { codec: 'h264' },
+          denSource: {
+            sourceOptionId: 's1',
+            contentRef: 'c1',
+            readiness: 'ready',
+            actions: ['play'],
+            media: { videoCodec: 'hevc' },
+          },
+        },
+        {
+          ...raw,
+          title: 'LegacyCodec.mkv',
+          behaviorHints: { filename: 'LegacyCodec.mkv' },
+          attributes: { codec: 'hevc' },
+        },
+      ],
+    },
+    addon,
+    routes,
+  )!;
+  expect(sources[0]?.videoCodec).toBe('hevc');
+  expect(sources[0]).not.toHaveProperty('attributes');
+  expect(sources[1]?.videoCodec).toBe('hevc');
+  expect(sources[1]).not.toHaveProperty('attributes');
 });
 it('keeps a denSource that carries availability, known or not, and shows only a known tier', () => {
   const neutral = (name: string, availability: unknown) => ({

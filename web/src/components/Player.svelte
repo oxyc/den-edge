@@ -4032,7 +4032,7 @@
   /**
    * AirPlay just began on a TorBox HEVC release, which a stricter receiver than Apple TV never plays from TorBox's
    * MPEG-TS: the receiver-safe stream is asked for now rather than after the stall that proves it. The codec is
-   * Scout's own (`attributes.codec`, what Hearth refuses a receiver by). This replaces the stream because the viewer
+   * `videoCodec` (what Hearth refuses a receiver by). This replaces the stream because the viewer
    * chose AirPlay — unlike a subtitle, which never replaces one by itself. An H.264 release, an unknown codec, or no
    * receiver-safe answer keeps the stream playing under the stall watch (`watchAirPlayDirectProgress`).
    */
@@ -4046,7 +4046,7 @@
     if (!webTransport || !imdb || !current?.external || !unchanged()) return;
     const listed = await sourceListFor({ ...playingEpisode });
     const playing = listed.sources?.find((source) => source.filename === current.release.filename);
-    if (playing?.attributes.codec !== 'hevc' || !unchanged()) return;
+    if (playing?.videoCodec !== 'hevc' || !unchanged()) return;
     clearAirPlayProgressWatch();
     // Held as `recoverAirPlayDirect` holds it, so a stall or media error meanwhile doesn't ask a second time.
     airPlayFallbackSession = current;

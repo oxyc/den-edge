@@ -28,9 +28,9 @@ export interface TitleSource {
   actions: SourceAction[];
   /** source-presentation-v1 availability tier; absent when not stated or a value this client doesn't know. */
   availability?: SourceTier;
-  /** Scout's video codec as sent, for the player's AirPlay receiver check only; `media.videoCodec` replaces it once
-   *  the player reads that. */
-  attributes: { codec?: unknown };
+  /** Video codec from `denSource.media.videoCodec` (or legacy `attributes.codec`), for the player's AirPlay
+   *  receiver check. */
+  videoCodec?: string;
   /** Hearth's opaque source/session binding; absent from legacy Scout answers. */
   denSource?: {
     sourceOptionId: string;
@@ -99,6 +99,7 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
     seen.add(filename);
     // Display facts only (badges, size, languages); no attribute is kept on the source.
     const a = s.attributes && typeof s.attributes === 'object' ? s.attributes : {};
+    const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
     const texts = (value: unknown) =>
       Array.isArray(value) ? value.filter((s): s is string => typeof s === 'string') : [];
     const neutral = s.denSource && typeof s.denSource === 'object' ? s.denSource : undefined;
@@ -111,25 +112,18 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
       ? (['play', 'prepare'] as const).filter((action) => neutral.actions.includes(action))
       : [];
     const availability = sourceTier(neutral?.availability);
-    const sourceOptionId = neutral?.sourceOptionId;
-    const contentRef = neutral?.contentRef;
+    const sourceOptionId = text(neutral?.sourceOptionId);
+    const contentRef = text(neutral?.contentRef);
     const denSource =
-      typeof sourceOptionId === 'string' &&
-      sourceOptionId.length > 0 &&
-      typeof contentRef === 'string' &&
-      contentRef.length > 0
-        ? { sourceOptionId, contentRef, readiness, actions }
-        : undefined;
+      sourceOptionId && contentRef ? { sourceOptionId, contentRef, readiness, actions } : undefined;
     const mediaLanguages = texts(media.languages);
+    const videoCodec = text(media.videoCodec) ?? text(a.codec);
     return [
       {
         filename,
-        bingeGroup:
-          typeof s.behaviorHints?.bingeGroup === 'string' && s.behaviorHints.bingeGroup
-            ? s.behaviorHints.bingeGroup
-            : undefined,
+        bingeGroup: text(s.behaviorHints?.bingeGroup),
         url,
-        label: typeof a.label === 'string' && a.label ? a.label : filename,
+        label: text(a.label) ?? filename,
         size: sizeOf(media.sizeBytes) ?? sizeOf(a.sizeBytes),
         badges: [
           a.resolution === '2160p' ? '4K' : a.resolution,
@@ -145,10 +139,10 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
         readiness,
         actions,
         ...(availability ? { availability } : {}),
-        attributes: a.codec === undefined ? {} : { codec: a.codec },
+        ...(videoCodec ? { videoCodec } : {}),
         denSource,
-        name: typeof s.name === 'string' && s.name ? s.name : undefined,
-        description: typeof s.description === 'string' && s.description ? s.description : undefined,
+        name: text(s.name),
+        description: text(s.description),
       },
     ];
   });
