@@ -18,6 +18,16 @@ const ALLOWLIST = {
       'picomatch ReDoS on attacker-crafted extglobs; only dev tooling (vite, vitest, stylelint, svelte-check, typescript-eslint) loads it, with patterns from our own config, and no fixed release exists past 4.0.7 yet',
     expires: '2026-12-17',
   },
+  'GHSA-42h4-gpjh-8xhf': {
+    reason:
+      'dev-only Stylelint dependency (postcss-html@2.0.1 -> htmlparser2@9.1.0 -> domutils@3.2.2); never ships in the app or parses untrusted input, and no 3.x fix exists',
+    expires: '2027-02-01',
+  },
+  'GHSA-67qx-9g9r-35qr': {
+    reason:
+      'dev-only Stylelint dependency (postcss-html@2.0.1 -> htmlparser2@9.1.0 -> domutils@3.2.2); never ships in the app or parses untrusted input, and no 3.x fix exists',
+    expires: '2027-02-01',
+  },
 };
 
 function runAudit() {
