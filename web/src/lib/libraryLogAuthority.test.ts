@@ -124,7 +124,6 @@ function authority(
           badges: [],
           languages: [],
           probed: false,
-          attributes: {},
         },
         {
           filename: 'Release Two',
@@ -135,7 +134,6 @@ function authority(
           badges: [],
           languages: [],
           probed: false,
-          attributes: {},
         },
       ],
     }),
@@ -2897,7 +2895,6 @@ describe('LibraryLogAuthority', () => {
       badges: [...Array.from({ length: 40 }, () => 'b'.repeat(300)), '', 4],
       languages: [...Array.from({ length: 70 }, () => 'language'.repeat(20)), '', null],
       probed: 'yes',
-      attributes: {},
     } as unknown as TitleSource;
     const providerSources = [
       malformed,

@@ -28,9 +28,9 @@ export interface TitleSource {
   actions: SourceAction[];
   /** source-presentation-v1 availability tier; absent when not stated or a value this client doesn't know. */
   availability?: SourceTier;
-  /** Scout's video codec as sent, for the player's AirPlay receiver check only; `media.videoCodec` replaces it once
-   *  the player reads that. */
-  attributes: { codec?: unknown };
+  /** Video codec from `denSource.media.videoCodec` (or legacy `attributes.codec`), for the player's AirPlay
+   *  receiver check. */
+  videoCodec?: string;
   /** Hearth's opaque source/session binding; absent from legacy Scout answers. */
   denSource?: {
     sourceOptionId: string;
@@ -145,7 +145,11 @@ export function parseSources(body: unknown, addon: Addon, routes: Routes): Title
         readiness,
         actions,
         ...(availability ? { availability } : {}),
-        attributes: a.codec === undefined ? {} : { codec: a.codec },
+        ...(typeof media.videoCodec === 'string' && media.videoCodec
+          ? { videoCodec: media.videoCodec }
+          : typeof a.codec === 'string' && a.codec
+            ? { videoCodec: a.codec }
+            : {}),
         denSource,
         name: typeof s.name === 'string' && s.name ? s.name : undefined,
         description: typeof s.description === 'string' && s.description ? s.description : undefined,
