@@ -51,11 +51,14 @@ pub type TmdbClient = Client<hyper_rustls::HttpsConnector<HttpConnector>, Full<B
 /// anyway (GOAWAY) is replaced on the next question. Past a longer pause the page opens it again as someone
 /// opens search (`warm`).
 pub fn client() -> TmdbClient {
-    // rustls needs a crypto provider chosen before any config is built. `ring` is the light one, and the only
-    // one compiled in; installing it twice is not an error worth stopping for.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // rustls needs a crypto provider chosen before any config is built. `ring` is the light one and the only one
+    // compiled in (no C toolchain in the scratch image); installing it twice is not an error worth stopping for.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let _ = provider.clone().install_default();
     let https = hyper_rustls::HttpsConnectorBuilder::new()
-        .with_webpki_roots()
+        .with_provider_and_webpki_roots(provider)
+        .expect("ring crypto provider supports TLS 1.2/1.3")
         .https_only()
         .enable_http1()
         .enable_http2()
