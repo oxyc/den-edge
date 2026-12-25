@@ -220,7 +220,7 @@ test('an outro in the front half of the title is never offered or counted down',
   await expect(page.locator('.auto-skip-in')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Skip Intro', exact: true })).toHaveCount(0);
   await seek(page, 32);
-  await expect(page.getByRole('button', { name: 'Skip Intro', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep Watching', exact: true })).toBeVisible();
 });
 
 /** An episode's credits as SkipDB shapes them: the last half minute of the 60 s fixture, running to its end. */
