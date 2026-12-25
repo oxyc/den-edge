@@ -27,11 +27,24 @@ const cors = { 'access-control-allow-origin': '*' };
 let built;
 test.beforeAll(() => {
   built = mkdtempSync(join(tmpdir(), 'den-cast-stage-'));
-  execFileSync('npx', ['vite', 'build', '--config', 'vite.cast.config.ts', '--outDir', built], {
-    cwd: web,
-    env: { ...process.env, VITE_DEN_PARENT_ORIGINS: ORIGIN },
-    stdio: 'ignore',
-  });
+  execFileSync(
+    'npx',
+    [
+      'vite',
+      'build',
+      '--config',
+      'vite.cast.config.ts',
+      '--configLoader',
+      'native',
+      '--outDir',
+      built,
+    ],
+    {
+      cwd: web,
+      env: { ...process.env, VITE_DEN_PARENT_ORIGINS: ORIGIN },
+      stdio: 'ignore',
+    },
+  );
 });
 test.afterAll(() => rmSync(built, { recursive: true, force: true }));
 

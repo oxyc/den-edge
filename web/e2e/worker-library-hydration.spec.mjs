@@ -4,6 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { E2E_ORIGIN } from './base-url.mjs';
 import { guardNetwork, routeTmdb } from './network.mjs';
 
+// Each test boots a full unbundled library Worker against the dev server; running them serially
+// avoids starving Worker hydration on a loaded CI runner.
+test.describe.configure({ mode: 'serial' });
+
 const FIXTURE = `${E2E_ORIGIN}/test/worker-hydration.html`;
 const trailerBytes = await readFile(new URL('./media/trailer.webm', import.meta.url));
 const trailerCapability = `m/s/${'substance'.padEnd(40, '_')}?s=${'93'.repeat(12)}`;
