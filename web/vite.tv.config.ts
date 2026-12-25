@@ -140,7 +140,7 @@ if (packaged && platform !== 'tizen')
   throw new Error('DEN_TV_PACKAGED=1 is only supported for Tizen');
 const outDir =
   process.env.DEN_TV_OUT_DIR ?? (packaged ? 'dist-tv-tizen-package' : `dist-tv-${platform}`);
-if (!/^dist-tv-(?:webos|tizen)(?:-package)?(?:-e2e-\d+)?$/.test(outDir))
+if (!/^dist-tv-(?:webos|tizen)(?:-package)?(?:-(?:e2e-\d+|tier-\d+-\d+))?$/.test(outDir))
   throw new Error('DEN_TV_OUT_DIR must name an isolated dist-tv platform directory');
 const hostname = process.env.DEN_TV_HOST;
 if (hostname && !/^(?:[a-z0-9-]+\.)*[a-z0-9-]+$/i.test(hostname))

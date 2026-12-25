@@ -207,7 +207,7 @@ for (const [engine, browserType] of engines) {
     // can drop a Firefox process mid-test. Keep Firefox serial on one reused browser (fresh context per
     // test) while Chromium and WebKit stay parallel across workers and shards.
     const reuseBrowser = browserType === firefox;
-    if (reuseBrowser) test.describe.configure({ mode: 'default' });
+    if (reuseBrowser) test.describe.configure({ mode: 'serial' });
     let sharedBrowser;
     test.afterAll(async () => {
       await sharedBrowser?.close();

@@ -2,7 +2,10 @@ import { defineConfig } from '@playwright/test';
 import browser from './playwright.config';
 import { E2E_ORIGIN, E2E_PORT } from './e2e/base-url.mjs';
 
-const output = `dist-keyboard-e2e-${E2E_PORT}`;
+const reusedDist = process.env.DEN_KEYBOARD_DIST;
+if (reusedDist && !/^[\w./-]+$/.test(reusedDist))
+  throw new Error(`Invalid DEN_KEYBOARD_DIST: ${reusedDist}`);
+const output = reusedDist || `dist-keyboard-e2e-${E2E_PORT}`;
 const engine = process.env.DEN_KEYBOARD_TEST_ENGINE === 'webkit' ? 'webkit' : 'chromium';
 
 export default defineConfig({
@@ -22,7 +25,9 @@ export default defineConfig({
         : {},
   },
   webServer: {
-    command: `npx vite build --outDir ${output} && npx vite preview --outDir ${output} --host 127.0.0.1 --port ${E2E_PORT} --strictPort`,
+    command: reusedDist
+      ? `npx vite preview --outDir ${output} --host 127.0.0.1 --port ${E2E_PORT} --strictPort`
+      : `npx vite build --outDir ${output} && npx vite preview --outDir ${output} --host 127.0.0.1 --port ${E2E_PORT} --strictPort`,
     url: E2E_ORIGIN,
     env: { DEN_E2E: '1' },
     reuseExistingServer: false,

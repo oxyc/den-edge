@@ -2,13 +2,12 @@
 // inline style or script. The page's Cast button is its own, shown once the SDK has found a receiver, and coloured by
 // the player through the CSSOM: none of that may need an inline exception, or the button would never show.
 import { test, expect, chromium } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { E2E_ORIGIN } from './base-url.mjs';
+import { buildCast } from './cast-build.mjs';
 
 const ORIGIN = E2E_ORIGIN;
 const CAST = 'https://cast.test';
@@ -109,16 +108,13 @@ const SDK = `
   }, 10);
 `;
 
+test.describe.configure({ mode: 'serial' });
+
 let built;
 test.beforeAll(() => {
-  built = mkdtempSync(join(tmpdir(), 'den-cast-csp-'));
-  execFileSync('npx', ['vite', 'build', '--config', 'vite.cast.config.ts', '--outDir', built], {
-    cwd: web,
-    // Production uses CSP's space-separated source-list syntax for the same build value. The sender must parse
-    // both entries rather than treating the whole value as one impossible postMessage origin.
-    env: { ...process.env, VITE_DEN_PARENT_ORIGINS: `${ORIGIN} https://another-parent.test` },
-    stdio: 'ignore',
-  });
+  // Production uses CSP's space-separated source-list syntax for the same build value. The sender must parse
+  // both entries rather than treating the whole value as one impossible postMessage origin.
+  built = buildCast(`${ORIGIN} https://another-parent.test`, 'den-cast-csp-');
 });
 test.afterAll(() => rmSync(built, { recursive: true, force: true }));
 

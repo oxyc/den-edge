@@ -11,7 +11,7 @@ export default defineConfig({
   ...browser,
   testMatch: 'tv-*.spec.mjs',
   testIgnore: ['tv-package-*.spec.mjs'],
-  workers: 2,
+  workers: process.env.CI ? 4 : 2,
   outputDir: `./test-results-tv/${platform}-${E2E_PORT}`,
   use: {
     ...browser.use,

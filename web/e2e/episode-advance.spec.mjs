@@ -4,13 +4,11 @@
 // its video — for each episode. The video, its fullscreen and a Den Cast receiver now carry on into the next episode,
 // while everything about the episode itself (progress, release, heading) is the next one's.
 import { test, expect, chromium, webkit } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { routeBigTmdb } from './big-library.mjs';
+import { buildCast } from './cast-build.mjs';
 import { guardNetwork } from './network.mjs';
 import { optionsButton, optionsMenu } from './player-options.mjs';
 import { E2E_ORIGIN as ORIGIN } from './base-url.mjs';
@@ -27,7 +25,6 @@ const LAN = 'https://lan.test:8449';
 const CHROME_MAC =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
 const hls = new URL('./media/hls/', import.meta.url);
-const web = fileURLToPath(new URL('..', import.meta.url));
 
 /** TorBox's managed HLS for `item` (`e1`, `e2`, `film`): what Hearth hands the browser, and the receiver. */
 const streamOf = (item) => `${CDN}/${item}/master.m3u8?scrobbling_enabled=false`;
@@ -957,14 +954,10 @@ for (const role of ['Kid', 'Visitor']) {
 }
 
 test.describe('Den Cast', () => {
+  test.describe.configure({ mode: 'serial' });
   let built;
   test.beforeAll(() => {
-    built = mkdtempSync(join(tmpdir(), 'den-episode-advance-'));
-    execFileSync('npx', ['vite', 'build', '--config', 'vite.cast.config.ts', '--outDir', built], {
-      cwd: web,
-      env: { ...process.env, VITE_DEN_PARENT_ORIGINS: ORIGIN },
-      stdio: 'ignore',
-    });
+    built = buildCast(ORIGIN, 'den-episode-advance-');
   });
   test.afterAll(() => rmSync(built, { recursive: true, force: true }));
 

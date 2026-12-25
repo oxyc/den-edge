@@ -50,8 +50,8 @@ test(
     ? 'TV Home sustained remote browsing @soak'
     : 'real TV Home keeps remote focus and retained resources bounded across repeated visits',
   async ({ page, browserName }, info) => {
-    // The normal Chromium journey intentionally completes 200 Home/detail/Back cycles and retains periodic
-    // resource samples. On a shared runner that useful work can exceed the suite's two-minute default.
+    // Repeated Home/detail/Back cycles retain periodic resource samples; the full 200-cycle soak runs
+    // under DEN_TV_SOAK=1 while ordinary CI verifies 20 cycles and the bounded-growth check.
     test.setTimeout(240_000);
     if (soak) test.setTimeout(soakMinutes * 60_000 + 120_000);
     const errors = [];
@@ -319,7 +319,7 @@ test(
     };
     for (
       let cycle = 0;
-      cycle < (cdp ? 200 : 40) || (soak && performance.now() - started < soakMinutes * 60_000);
+      cycle < (soak ? 200 : 20) || (soak && performance.now() - started < soakMinutes * 60_000);
       cycle++
     ) {
       const titleId = 1002 + (cycle % 3);
@@ -335,7 +335,7 @@ test(
       expect(await page.locator('[data-route-page]').count()).toBeLessThanOrEqual(3);
       expect(page.workers().length).toBeLessThanOrEqual(Math.max(1, baselineWorkers));
       cycles++;
-      if ((soak || cdp) && cycles >= 40 && performance.now() >= nextSample) {
+      if ((soak || cdp) && cycles >= (soak ? 40 : 10) && performance.now() >= nextSample) {
         await sample();
         nextSample = performance.now() + 60_000;
       }

@@ -7,31 +7,23 @@
 //
 // This is the real cast page, built for the fixture's origin, in every engine Den serves.
 import { test, expect, chromium, firefox, webkit } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { guardNetwork, routeTmdb } from './network.mjs';
 import { E2E_ORIGIN } from './base-url.mjs';
+import { buildCast } from './cast-build.mjs';
 
 const ORIGIN = E2E_ORIGIN;
 const CAST = 'https://cast.test';
 const MEDIA = 'https://media.test';
 const PATH = '/remux/s/AbCdEfGhIjKlMnOpQrStUv/sIgNaTuReSiGnAtUrE0123';
 const hls = new URL('./media/hls/', import.meta.url);
-const web = fileURLToPath(new URL('..', import.meta.url));
 const cors = { 'access-control-allow-origin': '*' };
 
 let built;
 test.beforeAll(() => {
-  built = mkdtempSync(join(tmpdir(), 'den-cast-stage-'));
-  execFileSync('npx', ['vite', 'build', '--config', 'vite.cast.config.ts', '--outDir', built], {
-    cwd: web,
-    env: { ...process.env, VITE_DEN_PARENT_ORIGINS: ORIGIN },
-    stdio: 'ignore',
-  });
+  built = buildCast(ORIGIN, 'den-cast-stage-');
 });
 test.afterAll(() => rmSync(built, { recursive: true, force: true }));
 

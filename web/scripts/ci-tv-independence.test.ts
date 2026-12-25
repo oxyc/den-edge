@@ -64,6 +64,8 @@ describe('TV CI independence', () => {
     const script = lines.map((line) => line.slice(indent)).join('\n');
     const passing = {
       SOURCE_CHANGED: 'true',
+      RUST_CHANGED: 'true',
+      WEB_CHANGED: 'true',
       CHECKS: 'success',
       E2E: 'success',
       E2E_PRODUCTION: 'success',
@@ -76,6 +78,32 @@ describe('TV CI independence', () => {
     const run = (env: Record<string, string>) =>
       spawnSync('bash', ['-e', '-c', script], { env: { PATH: process.env.PATH, ...env } }).status;
     expect(run(passing)).toBe(0);
+    expect(
+      run({
+        ...passing,
+        WEB_CHANGED: 'false',
+        E2E: 'skipped',
+        E2E_PRODUCTION: 'skipped',
+        TV_CHROMIUM: 'skipped',
+        TV_WEBKIT: 'skipped',
+        ANDROID_CHANGED: 'false',
+        ANDROID_TV: 'skipped',
+      }),
+    ).toBe(0);
+    expect(
+      run({
+        SOURCE_CHANGED: 'false',
+        RUST_CHANGED: 'false',
+        WEB_CHANGED: 'false',
+        CHECKS: 'skipped',
+        E2E: 'skipped',
+        E2E_PRODUCTION: 'skipped',
+        TV_CHROMIUM: 'skipped',
+        TV_WEBKIT: 'skipped',
+        ANDROID_CHANGED: 'false',
+        ANDROID_TV: 'skipped',
+      }),
+    ).toBe(0);
     for (const name of [
       'CHECKS',
       'E2E',
