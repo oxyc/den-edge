@@ -76,7 +76,7 @@ export const PARAMETER_FALLBACKS = {
   'player.stillWatching.other': 'The last {count} episodes started on their own. Next: {title}',
   'player.autoSkipIn': 'Auto-skip in {seconds}s',
   'player.autoSkipNotice':
-    'Skips automatically in {seconds} seconds. Pause or seek to keep watching.',
+    'Skips automatically in {seconds} seconds. Select Keep Watching, pause, or seek to stay.',
   'player.playNow': 'Play now: {title}',
   'player.resumedAt': 'Resumed at {time}',
   'player.volume': 'Volume {percent}%',

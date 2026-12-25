@@ -86,11 +86,13 @@ test('a scan pending at the first ask counts down and skips once a later ask fin
   );
   await page.goto(`${ORIGIN}/test/player.html?series&replaceEpisode&autoSkip`);
 
+  const keepWatching = page.getByRole('button', { name: 'Keep Watching', exact: true });
   const skip = page.getByRole('button', { name: 'Skip Intro', exact: true });
   const countdown = page.locator('.auto-skip-in');
   await expect.poll(() => asked.length, { timeout: 30_000 }).toBe(1);
   await playOn(page);
   expect(asked).toHaveLength(1);
+  await expect(keepWatching).toHaveCount(0);
   await expect(skip).toHaveCount(0);
 
   await page.clock.fastForward(46_000);
@@ -98,7 +100,7 @@ test('a scan pending at the first ask counts down and skips once a later ask fin
   expect(asked).toEqual(['/skipdb/tt42/1/1', '/skipdb/tt42/1/1']);
   // The #1208 grace: an 8 s visible countdown, then the skip itself.
   await expect(countdown).toHaveText(/^Auto-skip in [1-8]s$/, { timeout: 20_000 });
-  await expect(skip).toBeVisible();
+  await expect(keepWatching).toBeVisible();
   expect(await position(page)).toBeLessThan(40);
   await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(39.5);
   expect(asked).toHaveLength(2);

@@ -80,7 +80,7 @@ export const parameters = {
     'Los últimos {count} episodios empezaron automáticamente. Siguiente: {title}',
   'player.autoSkipIn': 'Se omite en {seconds} s',
   'player.autoSkipNotice':
-    'Se omite automáticamente en {seconds} segundos. Pausa o busca para seguir viendo.',
+    'Se omite automáticamente en {seconds} segundos. Selecciona Seguir viendo, pausa o busca para quedarte.',
   'player.playNow': 'Reproducir ya: {title}',
   'player.resumedAt': 'Reanudado en {time}',
   'player.volume': 'Volumen {percent}%',
