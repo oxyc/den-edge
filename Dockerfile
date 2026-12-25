@@ -45,16 +45,29 @@ RUN test -n "$DEN_TV_WEB_ORIGIN" \
 RUN npm run build:tv:webos
 
 FROM rust:1-alpine AS rust-build
+RUN apk add --no-cache musl-dev
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+# Pre-build dependencies in a separate cached layer so source edits reuse compiled crates from the BuildKit mount.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/app/target,sharing=locked \
+    mkdir -p src && printf 'fn main() {}\n' > src/main.rs \
+    && cargo build --release --locked \
+    && rm -rf src
 ARG DEN_PARENT_ORIGINS
 ARG DEN_PARENT_ORIGINS_EXTRA
 ENV DEN_PARENT_ORIGINS="$DEN_PARENT_ORIGINS $DEN_PARENT_ORIGINS_EXTRA"
 RUN test -n "$DEN_PARENT_ORIGINS" \
     || { echo 'DEN_PARENT_ORIGINS is required, e.g. "https://den.example http://localhost:5173"' >&2; exit 1; }
-RUN apk add --no-cache musl-dev
-WORKDIR /app
-COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-RUN cargo build --release --locked && mkdir -p /out/data
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/app/target,sharing=locked \
+    rm -rf /app/target/release/.fingerprint/den-edge-* /app/target/release/deps/den_edge* /app/target/release/den-edge \
+    && cargo build --release --locked \
+    && mkdir -p /out/data \
+    && cp /app/target/release/den-edge /out/den-edge
 
 # The runtime image copies this marker, so missing release metadata fails before an image can be pushed. The
 # version only reaches the final image configuration and does not invalidate the expensive Rust build.
@@ -76,7 +89,7 @@ ENV DATA_DIR=/data \
 LABEL org.opencontainers.image.version=$DEN_VERSION \
       org.opencontainers.image.revision=$GIT_REVISION
 COPY --from=release-metadata /den-version /den-version
-COPY --from=rust-build /app/target/release/den-edge /den-edge
+COPY --from=rust-build /out/den-edge /den-edge
 COPY --from=edge-web /web/dist /web
 COPY --from=tv-web /web/dist-tv-webos /tv-web
 COPY --from=cast-web /web/dist-cast /cast

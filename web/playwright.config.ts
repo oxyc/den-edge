@@ -71,8 +71,9 @@ export default defineConfig({
     ...PRODUCTION_BUILD_SPECS,
   ],
   timeout: 120_000,
-  // Files are isolated by Playwright contexts and do not share mutable server state.
-  // Keep local runs deterministic while allowing CI to execute independent files in parallel.
+  // Tests isolate their own contexts, ephemeral ports, and output paths; specs with file-level
+  // shared builds or reused browsers opt back into serial mode explicitly.
+  fullyParallel: true,
   // GitHub's public ubuntu-latest runner has four CPUs. Keep local runs conservative,
   // but use the runner rather than leaving half of it idle — as far as its memory allows (`WORKERS`).
   workers: WORKERS,

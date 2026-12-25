@@ -115,7 +115,7 @@ if (platform === 'tizen') {
       'DEN_TV_SERVICE_ORIGIN must be an exact HTTPS origin without credentials, path, query, or fragment',
     );
   const outDir = process.env.DEN_TV_OUT_DIR ?? 'dist-tv-tizen-package';
-  if (!/^dist-tv-tizen-package(?:-e2e-\d+)?$/.test(outDir))
+  if (!/^dist-tv-tizen-package(?:-(?:e2e-\d+|tier-\d+-\d+))?$/.test(outDir))
     usage('DEN_TV_OUT_DIR must name an isolated Tizen package output directory');
   const built = join(webRoot, outDir);
   if (!existsSync(join(built, 'index.html')))

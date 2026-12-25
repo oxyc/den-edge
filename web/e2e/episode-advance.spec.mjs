@@ -957,6 +957,7 @@ for (const role of ['Kid', 'Visitor']) {
 }
 
 test.describe('Den Cast', () => {
+  test.describe.configure({ mode: 'serial' });
   let built;
   test.beforeAll(() => {
     built = mkdtempSync(join(tmpdir(), 'den-episode-advance-'));

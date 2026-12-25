@@ -71,6 +71,8 @@ async function serveBuilt(route, path) {
   return body ? route.fulfill({ contentType: type, body }) : route.abort().catch(() => undefined);
 }
 
+test.describe.configure({ mode: 'serial' });
+
 let built;
 test.beforeAll(() => {
   built = mkdtempSync(join(tmpdir(), 'den-cast-sdk-'));

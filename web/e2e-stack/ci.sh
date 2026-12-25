@@ -16,8 +16,14 @@ echo "==> den-edge $(git -C "$edge" describe --tags --always) and den-hearth $(g
 
 # The cast page and den-edge's frame-ancestors name the page's origin at build time, as the image's name the public one.
 DEN_PARENT_ORIGINS=http://127.0.0.1:18180 cargo build --locked --manifest-path "$edge/Cargo.toml" --bin den-edge
-# The one build of Hearth whose fixed TorBox origins and source guard can name local fakes (den-hearth `stub.rs`).
-cargo build --locked --manifest-path "$hearth/Cargo.toml" -p den-hearth --features stub-upstreams
+hearth_bin="${DEN_HEARTH_BIN:-$hearth/target/debug/den-hearth}"
+if [ -z "${DEN_HEARTH_BIN:-}" ]; then
+  # The one build of Hearth whose fixed TorBox origins and source guard can name local fakes (den-hearth `stub.rs`).
+  cargo build --locked --manifest-path "$hearth/Cargo.toml" -p den-hearth --features stub-upstreams
+elif [ ! -x "$hearth_bin" ]; then
+  echo "DEN_HEARTH_BIN is not executable: $hearth_bin" >&2
+  exit 1
+fi
 
 echo "==> Remux's ffmpeg from $image"
 docker pull --quiet "$image" >/dev/null
@@ -43,7 +49,7 @@ docker run --rm --network host --ipc=host \
   -v "$edge:$edge" -v "$hearth:$hearth" -v "$work:$work" -w "$edge/web" \
   -e CI \
   -e DEN_EDGE_BIN="$edge/target/debug/den-edge" \
-  -e DEN_HEARTH_BIN="$hearth/target/debug/den-hearth" \
+  -e DEN_HEARTH_BIN="$hearth_bin" \
   -e DEN_EDGE_DIST="$edge/web/dist" \
   -e DEN_STACK_MEDIA="$hearth/crates/remux/testdata/h264.mkv" \
   -e DEN_REMUX_FFMPEG="$work/ffmpeg-remux" \

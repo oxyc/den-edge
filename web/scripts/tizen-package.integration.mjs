@@ -1,16 +1,25 @@
 #!/usr/bin/env node
 
 // Unsigned package-preparation smoke test. It deliberately never installs or signs.
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const webRoot = resolve(import.meta.dirname, '..');
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const shell = join(webRoot, 'tv-packages', 'smoke-test', 'tizen', 'shell');
 const widget = join(webRoot, 'tv-packages', 'smoke-test', 'tizen', 'packages', 'den-tv-tizen.wgt');
 
 const skipTizen3 = process.env.DEN_SKIP_TIZEN3 === '1';
-if (!skipTizen3) run(process.execPath, ['scripts/tizen3-core.integration.mjs'], process.env);
+const tiers = [
+  { tizenVersion: '8.0', wasmCspSource: "'wasm-unsafe-eval'" },
+  { tizenVersion: '6.5', wasmCspSource: "'unsafe-eval'" },
+  { tizenVersion: '5.5', wasmCspSource: "'unsafe-eval'" },
+  ...(skipTizen3 ? [] : [{ tizenVersion: '3.0', wasmCspSource: "'unsafe-eval'" }]),
+].map((tier) => ({
+  ...tier,
+  outDir: `dist-tv-tizen-package-tier-${tier.tizenVersion.replace('.', '-')}`,
+}));
 
 function run(command, args, env) {
   const result = spawnSync(command, args, {
@@ -22,14 +31,40 @@ function run(command, args, env) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-function testTier(tizenVersion, wasmCspSource) {
-  const env = {
+function runAsync(label, command, args, env) {
+  return new Promise((resolveResult) => {
+    const child = spawn(command, args, {
+      cwd: webRoot,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const chunks = [];
+    child.stdout.on('data', (chunk) => chunks.push({ stream: 'stdout', chunk }));
+    child.stderr.on('data', (chunk) => chunks.push({ stream: 'stderr', chunk }));
+    child.on('error', (error) => {
+      chunks.push({ stream: 'stderr', chunk: Buffer.from(`${error.message}\n`) });
+      resolveResult({ label, code: 1, chunks });
+    });
+    child.on('close', (code, signal) => {
+      if (signal)
+        chunks.push({ stream: 'stderr', chunk: Buffer.from(`Terminated by ${signal}\n`) });
+      resolveResult({ label, code: code ?? 1, chunks });
+    });
+  });
+}
+
+function tierEnv(tizenVersion, outDir) {
+  return {
     ...process.env,
     DEN_TV_PACKAGED: '1',
     DEN_TV_API_ORIGIN: 'https://den.example',
     DEN_TIZEN_VERSION: tizenVersion,
+    DEN_TV_OUT_DIR: outDir,
   };
-  run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build:tv:tizen'], env);
+}
+
+function verifyTier({ tizenVersion, wasmCspSource, outDir }) {
+  const env = tierEnv(tizenVersion, outDir);
   run(
     process.execPath,
     [
@@ -120,10 +155,40 @@ function testTier(tizenVersion, wasmCspSource) {
   run(process.execPath, ['scripts/tizen-unsigned-wgt.mjs', shell, widget], env);
 }
 
-testTier('8.0', "'wasm-unsafe-eval'");
-testTier('6.5', "'unsafe-eval'");
-testTier('5.5', "'unsafe-eval'");
-if (!skipTizen3) testTier('3.0', "'unsafe-eval'");
+try {
+  const parallelTasks = [
+    ...(skipTizen3
+      ? []
+      : [
+          runAsync(
+            'tizen3-core',
+            process.execPath,
+            ['scripts/tizen3-core.integration.mjs'],
+            process.env,
+          ),
+        ]),
+    ...tiers.map(({ tizenVersion, outDir }) =>
+      runAsync(
+        `build:tv:tizen (${tizenVersion})`,
+        npm,
+        ['run', 'build:tv:tizen'],
+        tierEnv(tizenVersion, outDir),
+      ),
+    ),
+  ];
+  const results = await Promise.all(parallelTasks);
+  let failed = 0;
+  for (const { label, code, chunks } of results) {
+    process.stdout.write(`==> ${label}\n`);
+    for (const { stream, chunk } of chunks) process[stream].write(chunk);
+    if (code !== 0 && failed === 0) failed = code;
+  }
+  if (failed !== 0) process.exit(failed);
+
+  for (const tier of tiers) verifyTier(tier);
+} finally {
+  for (const { outDir } of tiers) rmSync(join(webRoot, outDir), { recursive: true, force: true });
+}
 
 const rejected = spawnSync(
   process.execPath,

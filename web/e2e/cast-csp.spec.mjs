@@ -109,6 +109,8 @@ const SDK = `
   }, 10);
 `;
 
+test.describe.configure({ mode: 'serial' });
+
 let built;
 test.beforeAll(() => {
   built = mkdtempSync(join(tmpdir(), 'den-cast-csp-'));
