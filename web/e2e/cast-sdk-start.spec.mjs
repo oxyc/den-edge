@@ -2,17 +2,14 @@
 // desktop Chrome does. The page took that callback as final, never started Cast, and so never found a receiver:
 // pressing Cast said "No Chromecast found" with one on the network.
 import { test, expect, chromium } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { E2E_ORIGIN } from './base-url.mjs';
+import { buildCast } from './cast-build.mjs';
 
 const ORIGIN = E2E_ORIGIN;
 const CAST = 'https://cast.test';
-const web = fileURLToPath(new URL('..', import.meta.url));
 
 /**
  * Google's sender as Chrome runs it: the availability callback first, the framework `frameworkDelay` ms later. Its
@@ -75,25 +72,7 @@ test.describe.configure({ mode: 'serial' });
 
 let built;
 test.beforeAll(() => {
-  built = mkdtempSync(join(tmpdir(), 'den-cast-sdk-'));
-  execFileSync(
-    'npx',
-    [
-      'vite',
-      'build',
-      '--config',
-      'vite.cast.config.ts',
-      '--configLoader',
-      'native',
-      '--outDir',
-      built,
-    ],
-    {
-      cwd: web,
-      env: { ...process.env, VITE_DEN_PARENT_ORIGINS: ORIGIN },
-      stdio: 'ignore',
-    },
-  );
+  built = buildCast(ORIGIN, 'den-cast-sdk-');
 });
 test.afterAll(() => rmSync(built, { recursive: true, force: true }));
 

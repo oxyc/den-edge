@@ -4,6 +4,16 @@ import { newEdge, routeGuestEdge } from './guest-edge.mjs';
 
 const spatialModule = /\/(?:src\/lib\/spatialNavigation\.ts|assets\/spatialNavigation-[^/]+\.js)$/;
 
+// Reusing the production `dist/` bundle keeps `SharedWorker` enabled, whose fetches bypass
+// Playwright's `page.route`. Disable `SharedWorker` so worker fetches use a dedicated Worker.
+if (process.env.DEN_KEYBOARD_DIST) {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'SharedWorker', { value: undefined });
+    });
+  });
+}
+
 async function openGuest(page) {
   await routeGuestEdge(page, newEdge());
   await page.goto(E2E_ORIGIN);
