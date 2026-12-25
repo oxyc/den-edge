@@ -62,7 +62,7 @@ const position = (page) => page.locator('.player video').evaluate((video) => vid
 const seek = (page, to) =>
   page.locator('.player video').evaluate((video, at) => (video.currentTime = at), to);
 
-test('counts down visibly, keeps Skip pressable and its name fixed, then skips at the deadline', async ({
+test('counts down visibly with Keep Watching to cancel, then skips at the deadline', async ({
   page,
 }) => {
   // When the countdown first drew, and when the skip's seek began — to bound the grace length.
@@ -82,15 +82,16 @@ test('counts down visibly, keeps Skip pressable and its name fixed, then skips a
   await mockPlayer(page);
   await page.goto(`${ORIGIN}/test/player.html?autoSkip`);
 
+  const keepWatching = page.getByRole('button', { name: 'Keep Watching', exact: true });
   const skip = page.getByRole('button', { name: 'Skip Intro', exact: true });
   const countdown = page.locator('.auto-skip-in');
   await expect(countdown).toHaveText(/^Auto-skip in [1-8]s$/, { timeout: 30_000 });
-  // The seconds are visible only: the button's accessible name stays "Skip Intro" throughout.
-  await expect(skip).toBeVisible();
+  // While counting down, the button cancels auto-skip rather than skipping immediately; the seconds stay hidden from AT.
+  await expect(keepWatching).toBeVisible();
   await expect(countdown).toHaveAttribute('aria-hidden', 'true');
   // Said once, as it starts, with the grace length and how to refuse it.
   await expect(page.getByRole('status').filter({ hasText: 'Skips automatically' })).toHaveText(
-    'Skips automatically in 8 seconds. Pause or seek to keep watching.',
+    'Skips automatically in 8 seconds. Select Keep Watching, pause, or seek to stay.',
   );
   expect(await position(page)).toBeLessThan(INTRO_END);
 
@@ -98,6 +99,7 @@ test('counts down visibly, keeps Skip pressable and its name fixed, then skips a
     .poll(() => position(page), { timeout: 20_000 })
     .toBeGreaterThanOrEqual(INTRO_END - 0.5);
   await expect(countdown).toHaveCount(0);
+  await expect(keepWatching).toHaveCount(0);
   await expect(skip).toHaveCount(0);
   const { shown, skipped } = await page.evaluate(() => window.autoSkipTimes);
   // Not before the 8 s deadline (less the countdown's own first paint), and not long after it.
@@ -109,6 +111,32 @@ test('counts down visibly, keeps Skip pressable and its name fixed, then skips a
   await expect(skip).toBeVisible();
   await expect.poll(() => position(page)).toBeGreaterThan(6);
   await expect(countdown).toHaveCount(0);
+});
+
+test('clicking Keep Watching cancels the countdown and leaves manual Skip afterwards', async ({
+  page,
+}) => {
+  await mockPlayer(page);
+  await page.goto(`${ORIGIN}/test/player.html?autoSkip`);
+
+  const keepWatching = page.getByRole('button', { name: 'Keep Watching', exact: true });
+  const skip = page.getByRole('button', { name: 'Skip Intro', exact: true });
+  const countdown = page.locator('.auto-skip-in');
+  await expect(countdown).toBeVisible({ timeout: 30_000 });
+  await keepWatching.click();
+
+  await expect(countdown).toHaveCount(0);
+  await expect(keepWatching).toHaveCount(0);
+  await expect(skip).toBeVisible();
+
+  // Playing on past where the deadline was: the cancelled kind is not counted down again.
+  await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThan(10);
+  expect(await position(page)).toBeLessThan(INTRO_END);
+  await expect(countdown).toHaveCount(0);
+
+  await skip.click();
+  await expect.poll(() => position(page)).toBeGreaterThanOrEqual(INTRO_END - 0.5);
+  await expect(skip).toHaveCount(0);
 });
 
 test('pausing cancels the countdown; the manual Skip still works afterwards', async ({ page }) => {
@@ -143,12 +171,14 @@ test('leaving the segment drops the countdown, re-entering restarts it, and turn
   await mockPlayer(page);
   await page.goto(`${ORIGIN}/test/player.html?autoSkip`);
 
+  const keepWatching = page.getByRole('button', { name: 'Keep Watching', exact: true });
   const skip = page.getByRole('button', { name: 'Skip Intro', exact: true });
   const countdown = page.locator('.auto-skip-in');
   await expect(countdown).toBeVisible({ timeout: 30_000 });
 
   // A seek out of the segment is not "keep watching": it only drops this countdown.
   await seek(page, 45);
+  await expect(keepWatching).toHaveCount(0);
   await expect(skip).toHaveCount(0);
   await expect(countdown).toHaveCount(0);
   await seek(page, 1);
@@ -190,7 +220,7 @@ test('an outro in the front half of the title is never offered or counted down',
   await expect(page.locator('.auto-skip-in')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Skip Intro', exact: true })).toHaveCount(0);
   await seek(page, 32);
-  await expect(page.getByRole('button', { name: 'Skip Intro', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep Watching', exact: true })).toBeVisible();
 });
 
 /** An episode's credits as SkipDB shapes them: the last half minute of the 60 s fixture, running to its end. */
@@ -222,7 +252,7 @@ test('credits that run to the end finish the title at the countdown, as a natura
   await expect.poll(() => position(page), { timeout: 30_000 }).toBeGreaterThan(2);
   await seek(page, 31);
   const countdown = page.locator('.auto-skip-in');
-  await expect(page.getByRole('button', { name: 'Skip Credits', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep Watching', exact: true })).toBeVisible();
   await expect(countdown).toHaveText(/^Auto-skip in [1-8]s$/);
 
   // The deadline completes the title (progress 1, the next episode's card) and stops the picture, instead of
@@ -243,7 +273,7 @@ test('credits that stop short of the end are still skipped with no next episode'
 
   await expect.poll(() => position(page), { timeout: 30_000 }).toBeGreaterThan(2);
   await seek(page, 31);
-  await expect(page.getByRole('button', { name: 'Skip Credits', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep Watching', exact: true })).toBeVisible();
   await expect.poll(() => position(page), { timeout: 20_000 }).toBeGreaterThanOrEqual(44.5);
 });
 
@@ -257,10 +287,11 @@ test('Skip and its countdown speak the interface language, after a live change t
 
   const countdown = page.locator('.auto-skip-in');
   await expect(countdown).toHaveText(/^Hoppar över om [1-8] s$/, { timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Hoppa över intro', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fortsätt titta', exact: true })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Hoppas över' })).toHaveText(
-    'Hoppas över automatiskt om 8 sekunder. Pausa eller spola för att fortsätta titta.',
+    'Hoppas över automatiskt om 8 sekunder. Välj Fortsätt titta, pausa eller spola för att stanna.',
   );
+  await expect(page.getByRole('button', { name: 'Keep Watching' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Skip Intro' })).toHaveCount(0);
   await expect(page.getByText(/Auto-skip|Skips automatically/)).toHaveCount(0);
 });
@@ -271,7 +302,5 @@ test('Spanish Skip and countdown', async ({ page }) => {
   await expect(page.locator('.auto-skip-in')).toHaveText(/^Se omite en [1-8] s$/, {
     timeout: 30_000,
   });
-  await expect(
-    page.getByRole('button', { name: 'Omitir introducción', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Seguir viendo', exact: true })).toBeVisible();
 });

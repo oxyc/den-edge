@@ -78,7 +78,7 @@ export const parameters = {
   'player.stillWatching.other': 'De senaste {count} avsnitten startade automatiskt. Nästa: {title}',
   'player.autoSkipIn': 'Hoppar över om {seconds} s',
   'player.autoSkipNotice':
-    'Hoppas över automatiskt om {seconds} sekunder. Pausa eller spola för att fortsätta titta.',
+    'Hoppas över automatiskt om {seconds} sekunder. Välj Fortsätt titta, pausa eller spola för att stanna.',
   'player.playNow': 'Spela nu: {title}',
   'player.resumedAt': 'Fortsätter vid {time}',
   'player.volume': 'Volym {percent}%',

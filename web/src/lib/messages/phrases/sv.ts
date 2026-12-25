@@ -637,6 +637,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Mute: 'Stäng av ljudet',
   min: 'min',
   'Next episode': 'Nästa avsnitt',
+  'Keep Watching': 'Fortsätt titta',
   'Keyboard shortcuts': 'Kortkommandon',
   'More actions for': 'Fler åtgärder för',
   'More actions for Den Hearth': 'Fler åtgärder för Den Hearth',

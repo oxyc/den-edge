@@ -649,6 +649,7 @@ export const sourcePhrases: Readonly<Record<string, string>> = {
   Mute: 'Silenciar',
   min: 'min',
   'Next episode': 'Siguiente episodio',
+  'Keep Watching': 'Seguir viendo',
   'Keyboard shortcuts': 'Atajos de teclado',
   'More actions for': 'Otras acciones para',
   'More actions for Den Hearth': 'Otras acciones para Den Hearth',

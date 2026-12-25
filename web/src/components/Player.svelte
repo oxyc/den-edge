@@ -9161,18 +9161,18 @@
   </svg>
 {/snippet}
 
-<!-- Skip Intro/Credits, and while an automatic skip counts down, its seconds. The button stays pressable throughout and
-     its name never changes: the seconds are hidden from assistive technology, and the countdown is said once, as it
-     starts. Playback interaction (pause, play, a seek within the segment) is "keep watching", as on the Apple TV. -->
+<!-- Skip Intro/Credits, or while an automatic skip counts down, a "Keep Watching" button that cancels it.
+     The seconds are hidden from assistive technology, and the countdown is said once, as it starts.
+     Playback interaction (pause, play, a seek within the segment) also cancels it, as on the Apple TV. -->
 {#snippet skipAction(className: string)}
   {#if active}
     {@const counting = autoSkip && autoSkipIn !== null}
     <Button
       variant="primary"
       class={className}
-      label={SKIP_LABEL[active.kind]}
+      label={counting ? 'Keep Watching' : SKIP_LABEL[active.kind]}
       aria-describedby={counting ? 'auto-skip-notice' : undefined}
-      onclick={skipActive}
+      onclick={counting ? () => engageAutoSkip() : skipActive}
     >
       {#if counting}<span class="auto-skip-in" aria-hidden="true">
           {i18n.format('player.autoSkipIn', 'Auto-skip in {seconds}s', {
@@ -9184,7 +9184,7 @@
       <p id="auto-skip-notice" class="web-sr" role="status">
         {i18n.format(
           'player.autoSkipNotice',
-          'Skips automatically in {seconds} seconds. Pause or seek to keep watching.',
+          'Skips automatically in {seconds} seconds. Select Keep Watching, pause, or seek to stay.',
           { seconds: AUTO_SKIP_GRACE_MS / 1000 },
         )}
       </p>

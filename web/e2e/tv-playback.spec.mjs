@@ -481,7 +481,7 @@ test('TV auto-skip counts down on the Skip overlay and skips at its deadline', a
   const video = page.locator('.player video');
   const countdown = page.locator('.tv-skip-overlay .auto-skip-in');
   await expect(countdown).toHaveText(/^Auto-skip in [1-8]s$/, { timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Skip Intro', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep Watching', exact: true })).toBeVisible();
   expect(await video.evaluate((element) => element.currentTime)).toBeLessThan(40);
   await expect
     .poll(() => video.evaluate((element) => element.currentTime), { timeout: 20_000 })
