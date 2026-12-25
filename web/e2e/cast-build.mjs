@@ -1,14 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  renameSync,
-  rmSync,
-  statSync,
-} from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,7 +63,7 @@ export function buildCast(parentOrigins, prefix = 'den-cast-') {
         renameSync(stage, cached);
       } catch (error) {
         rmSync(stage, { recursive: true, force: true });
-        if (error?.stderr) throw new Error(`${error.message}\n${error.stderr}`);
+        if (error?.stderr) throw new Error(`${error.message}\n${error.stderr}`, { cause: error });
         throw error;
       }
     }
