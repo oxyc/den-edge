@@ -514,6 +514,38 @@ test('a neutral media failure renews in place and never posts a legacy delivery 
   );
 });
 
+test('a neutral media failure preserves lastPosition even if the video resets currentTime to 0', async ({
+  page,
+}) => {
+  const seen = await mockNeutralPlayer(page, async (operation) =>
+    operation.path.endsWith('/renew')
+      ? neutralSession({ deliveryUrl: `${CDN}/recovered/master.m3u8` })
+      : neutralSession(),
+  );
+  await page.goto(`${ORIGIN}/test/player.html?playback=managed`);
+  const video = page.locator('.player video');
+  await expect
+    .poll(() => video.evaluate((element) => element.currentTime), { timeout: 30_000 })
+    .toBeGreaterThan(1);
+  const beforeReset = await video.evaluate((element) => element.currentTime);
+  await video.evaluate((element) => {
+    Object.defineProperty(element, 'currentTime', {
+      configurable: true,
+      get: () => 0,
+      set: () => {},
+    });
+    element.dispatchEvent(new Event('timeupdate'));
+    Object.defineProperty(element, 'error', {
+      configurable: true,
+      value: { code: MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, message: 'reset after airplay drop' },
+    });
+    element.dispatchEvent(new Event('error'));
+  });
+  await expect.poll(() => seen.operations.some(({ path }) => path.endsWith('/renew'))).toBe(true);
+  const renew = seen.operations.find(({ path }) => path.endsWith('/renew'));
+  expect(renew?.body?.startAt).toBeGreaterThanOrEqual(Math.floor(beforeReset) - 1);
+});
+
 // AirPlay to a TV that is not an Apple TV: the page cannot tell a neutral TorBox delivery from a Remux one, so it asks
 // Hearth once, as an AirPlay receiver (playback-sessions-v1 `player`), and Hearth decides. Safari is the AirPlay
 // browser, so these run in WebKit; the route is WebKit's own wireless-target property and event, stubbed. Each runs

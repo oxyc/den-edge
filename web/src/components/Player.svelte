@@ -2658,7 +2658,7 @@
   ): void {
     current.dispose?.();
     if (at !== undefined) startAt = { seconds: at, fraction: total ? at / total : 0 };
-    started = current.castOrigin ? at : undefined;
+    started = at && at > 0 ? at : undefined;
     renewedCastPaused = current.castOrigin ? !wasPlaying : undefined;
     if (current.castOrigin) castLoadGeneration += 1;
     let next: Session = {
@@ -4848,6 +4848,7 @@
     if (!session) return;
     const at = video?.currentTime ?? remoteTime;
     if (at > 0) {
+      lastPosition = at;
       const total = progressLength();
       progress.report(at, total, slack, { creditsReached: reachedCredits(at) });
       ensureActivitySession()?.emitProgress('playing', at, total ?? 0);
@@ -5745,9 +5746,10 @@
       if (!scrubbing) tvPosition = at;
       tvDuration = length();
     }
-    // Where it last was, for `carryPosition`'s fallback once the element is gone. How much actually played is
-    // `totalPlayedSecs`, from the element's own `played` ranges — never summed here.
-    lastPosition = at;
+    // Where it last was, for `carryPosition` and `renewNeutral` once the element errors or reloads. Never overwrite
+    // a real position with a browser-driven reset to 0 (intentional seeks to 0 clear it explicitly). How much
+    // actually played is `totalPlayedSecs`, from the element's own `played` ranges — never summed here.
+    if (at > 0) lastPosition = at;
     if (webTransport) {
       tvBuffered = bufferedEnd();
       describeNext(at);
@@ -5912,6 +5914,7 @@
     if (!video) return;
     video.currentTime = 0;
     tvPosition = 0;
+    lastPosition = 0;
     void video.play().catch(() => undefined);
   }
 
@@ -5933,6 +5936,7 @@
     if (!video) return;
     video.currentTime = time;
     tvPosition = video.currentTime;
+    if (time === 0) lastPosition = 0;
   }
 
   /**
