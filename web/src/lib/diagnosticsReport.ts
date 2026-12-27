@@ -255,6 +255,22 @@ export function replaceClientFailureGeneration(
     );
 }
 
+/**
+ * True for a window `error` event that clearly came from a browser-injected or third-party script
+ * (for example Brave iOS `WKUserScript`s or extensions) rather than Den's own page/assets.
+ */
+export function isForeignErrorEvent(
+  event: Pick<ErrorEvent, 'filename' | 'lineno' | 'colno' | 'error'>,
+  origin: string | undefined = typeof location === 'undefined' ? undefined : location.origin,
+): boolean {
+  if (!origin || origin === 'null') return false;
+  const filename = event.filename;
+  if (filename) return !filename.startsWith(origin);
+  if (event.lineno !== 0 || event.colno !== 0) return false;
+  const stack = event.error instanceof Error ? event.error.stack : undefined;
+  return !stack || !stack.includes(origin);
+}
+
 export function clientFailureErrorClass(
   error: unknown,
 ): import('./failureReport').FailureErrorClass {

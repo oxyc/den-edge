@@ -8,6 +8,7 @@ import {
   hlsFatalFromMessage,
   hlsFatalTypeOf,
   identityOf,
+  isForeignErrorEvent,
   loadRelease,
   moduleOf,
   pageError,
@@ -180,6 +181,50 @@ describe('errorKindOf', () => {
     expect(errorKindOf(spoofed)).toBe('other');
     expect(errorKindOf('not an error')).toBe('other');
     expect(errorKindOf(undefined)).toBe('other');
+  });
+});
+
+describe('isForeignErrorEvent', () => {
+  const ORIGIN = 'https://d.oxy.fi';
+
+  it('ignores errors from non-same-origin scripts and scriptless injected errors', () => {
+    expect(
+      isForeignErrorEvent(
+        { filename: 'webkit-masked-url://hidden/', lineno: 1, colno: 1, error: new TypeError('x') },
+        ORIGIN,
+      ),
+    ).toBe(true);
+    expect(
+      isForeignErrorEvent(
+        { filename: '', lineno: 0, colno: 0, error: new ReferenceError('x') },
+        ORIGIN,
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps errors from this origin or with same-origin stack frames', () => {
+    expect(
+      isForeignErrorEvent(
+        {
+          filename: 'https://d.oxy.fi/assets/Player-abc12345.js',
+          lineno: 42,
+          colno: 8,
+          error: new TypeError('x'),
+        },
+        ORIGIN,
+      ),
+    ).toBe(false);
+    const sameOrigin = new TypeError('x');
+    sameOrigin.stack = 'TypeError: x\n    at play (https://d.oxy.fi/assets/Player-abc12345.js:1:1)';
+    expect(
+      isForeignErrorEvent({ filename: '', lineno: 0, colno: 0, error: sameOrigin }, ORIGIN),
+    ).toBe(false);
+    expect(
+      isForeignErrorEvent(
+        { filename: '', lineno: 12, colno: 3, error: new TypeError('inline') },
+        ORIGIN,
+      ),
+    ).toBe(false);
   });
 });
 

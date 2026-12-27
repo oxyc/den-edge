@@ -425,6 +425,21 @@ describe('findReel', () => {
     ).toBeNull();
     expect(asked).toEqual(['/reel/health']);
   });
+
+  it('uses /reel/health without probing a guessed manifest when the public routes table omits reel', async () => {
+    const { asked, fetchImpl } = addons({ '/reel/health': { status: 'ok' } });
+    expect(
+      await findReel(
+        ['https://box.tailce93d3.ts.net:8443/reel/sealed-cfg/manifest.json'],
+        {},
+        fetchImpl,
+      ),
+    ).toEqual({
+      install: '/reel',
+      base: '/reel',
+    });
+    expect(asked).toEqual(['/reel/health']);
+  });
 });
 
 describe('denAddonOf', () => {
