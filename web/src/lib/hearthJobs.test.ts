@@ -515,4 +515,24 @@ describe('HearthJobsClient and HearthJobsStore (hearth-jobs-v1)', () => {
       video: { content: { namespace: 'tmdb', type: 'tv', id: '42' }, id: 'episode:2:5' },
     });
   });
+
+  it('does not re-fetch /jobs when a new observer attaches after a 404 unavailable answer', async () => {
+    let calls = 0;
+    const store = new HearthJobsStore();
+    store.configure(
+      '/den/cfg/jobs',
+      () => CONTEXT,
+      async () => {
+        calls += 1;
+        return new Response(null, { status: 404 });
+      },
+    );
+    const stop1 = store.observe();
+    await vi.waitFor(() => expect(store.availability).toBe('unavailable'));
+    stop1();
+    const stop2 = store.observe();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls).toBe(1);
+    stop2();
+  });
 });

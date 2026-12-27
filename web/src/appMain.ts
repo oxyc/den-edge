@@ -4,6 +4,7 @@ import App from './App.svelte';
 import {
   chunkOf,
   clientFailureErrorClass,
+  isForeignErrorEvent,
   moduleOf,
   pageError,
   loadRelease,
@@ -70,6 +71,7 @@ if (!__DEN_TV__) {
 // den-edge's own request log sees nothing past the page load that reached it: an uncaught error or an unhandled
 // rejection anywhere in the app today just sits in the browser console, for nobody to read (den-edge#262).
 window.addEventListener('error', (event) => {
+  if (isForeignErrorEvent(event)) return;
   reportClientFailure({
     operation: 'uncaught',
     kind: 'uncaught',

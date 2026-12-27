@@ -101,7 +101,12 @@ export class HearthJobsStore {
   /** Retain observation while a surface (Downloads page, Home row, Detail) is visible. */
   observe(): () => void {
     this.#watchers += 1;
-    if (this.#watchers === 1 && this.#client && !this.updateRequired) {
+    if (
+      this.#watchers === 1 &&
+      this.#client &&
+      !this.updateRequired &&
+      this.availability !== 'unavailable'
+    ) {
       void this.refresh();
     }
     return () => {

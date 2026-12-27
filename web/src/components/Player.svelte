@@ -2658,7 +2658,7 @@
   ): void {
     current.dispose?.();
     if (at !== undefined) startAt = { seconds: at, fraction: total ? at / total : 0 };
-    started = current.castOrigin ? at : undefined;
+    started = at && at > 0 ? at : undefined;
     renewedCastPaused = current.castOrigin ? !wasPlaying : undefined;
     if (current.castOrigin) castLoadGeneration += 1;
     let next: Session = {
@@ -3883,7 +3883,6 @@
           clearAirPlayProgressWatch();
           airPlayFallbackSession = undefined;
           airPlayReceiverSafeSession = undefined;
-          airPlayReceiverSessions.clear();
           endAirPlaySession();
           revealWebControls();
           playHereAgain(element);
@@ -3948,22 +3947,29 @@
   }
 
   /**
-   * The route came back to this device: the same source is loaded again in place and sought to where the receiver was.
-   * Reported 2026-11-20 on an iPhone after an LG receiver, TorBox direct (native HLS): the picture stayed black once
-   * playback returned. Why WebKit shows no frame there was not measured; reloading the element is the inferred repair,
-   * and the only one a page has. Native HLS only — hls.js owns its own attachment.
+   * The route came back to this device: a direct (TorBox) native-HLS stream is loaded again in place and sought to
+   * where the receiver was. Reported 2026-11-20 on an iPhone after an LG receiver, TorBox direct (native HLS): the
+   * picture stayed black once playback returned. Converted Den Remux fMP4 HLS already resumes locally in WebKit;
+   * calling `element.load()` 1 s later aborts WebKit's in-flight segment fetch and can trigger `MEDIA_ERR_DECODE`.
+   * Native HLS only — hls.js owns its own attachment.
    */
   function playHereAgain(element: HTMLVideoElement) {
     const current = session;
-    if (!current || hls || video !== element || !element.currentSrc) return;
-    const at = element.currentTime;
+    if (!current || hls || video !== element || !element.currentSrc || !isDirectSession(current))
+      return;
+    const at = element.currentTime || lastPosition || 0;
     const resume = !element.paused;
+    playedSecs += playedSecondsOf(element.played);
+    if (at > 0) {
+      started = at;
+      startAt = null;
+    }
     element.addEventListener(
       'loadedmetadata',
       () => {
-        // After the player's own `loadedmetadata` (`seekToStart`), which would put it at its session's start.
-        if (video !== element || session !== current) return;
-        if (at > 0) element.currentTime = at;
+        if (video !== element || session !== current || airPlayActive) return;
+        if (at > 0 && Math.abs(element.currentTime - at) > START_SLACK_SECS)
+          element.currentTime = at;
         if (resume)
           void element
             .play()
@@ -4075,6 +4081,7 @@
       framePlays ||
       !current ||
       !sessionId ||
+      !isDirectSession(current) ||
       airPlayReceiverSessions.has(sessionId)
     )
       return;
@@ -4841,6 +4848,7 @@
     if (!session) return;
     const at = video?.currentTime ?? remoteTime;
     if (at > 0) {
+      lastPosition = at;
       const total = progressLength();
       progress.report(at, total, slack, { creditsReached: reachedCredits(at) });
       ensureActivitySession()?.emitProgress('playing', at, total ?? 0);
@@ -5738,9 +5746,10 @@
       if (!scrubbing) tvPosition = at;
       tvDuration = length();
     }
-    // Where it last was, for `carryPosition`'s fallback once the element is gone. How much actually played is
-    // `totalPlayedSecs`, from the element's own `played` ranges — never summed here.
-    lastPosition = at;
+    // Where it last was, for `carryPosition` and `renewNeutral` once the element errors or reloads. Never overwrite
+    // a real position with a browser-driven reset to 0 (intentional seeks to 0 clear it explicitly). How much
+    // actually played is `totalPlayedSecs`, from the element's own `played` ranges — never summed here.
+    if (at > 0) lastPosition = at;
     if (webTransport) {
       tvBuffered = bufferedEnd();
       describeNext(at);
@@ -5905,7 +5914,8 @@
     if (!video) return;
     video.currentTime = 0;
     tvPosition = 0;
-    void video.play();
+    lastPosition = 0;
+    void video.play().catch(() => undefined);
   }
 
   function seekBy(seconds: number) {
@@ -5926,6 +5936,7 @@
     if (!video) return;
     video.currentTime = time;
     tvPosition = video.currentTime;
+    if (time === 0) lastPosition = 0;
   }
 
   /**
@@ -5952,14 +5963,14 @@
       return;
     }
     if (!video) return;
-    if (video.paused) void video.play();
+    if (video.paused) void video.play().catch(() => undefined);
     else video.pause();
   }
 
   $effect(() => {
     if (!oncontrols) return;
     oncontrols({
-      play: () => void video?.play(),
+      play: () => void video?.play().catch(() => undefined),
       pause: () => video?.pause(),
       seekBy,
     });
@@ -7707,7 +7718,7 @@
         },
         play: () => {
           viewerPresent();
-          void video?.play();
+          void video?.play().catch(() => undefined);
         },
         paused: () => video?.paused ?? true,
         adjustSubtitleTiming: (seconds) => {
@@ -8322,7 +8333,8 @@
             </button>
             <button
               type="button"
-              onclick={() => (video?.paused ? void video.play() : video?.pause())}
+              onclick={() =>
+                video?.paused ? void video.play().catch(() => undefined) : video?.pause()}
             >
               {tvPaused ? 'Play' : 'Pause'}
             </button>

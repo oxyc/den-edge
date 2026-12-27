@@ -362,6 +362,12 @@ export async function findReel(
   routes: Routes,
   fetchImpl: typeof fetch = relayFetch,
 ): Promise<Addon | null> {
+  const hasSharedReel = plugins.some((url) =>
+    sharedInstallOf(url)?.path.startsWith(`${REEL.path}/`),
+  );
+  if (!routes[REEL.name]?.length && !hasSharedReel && (await servesHealth(REEL.path, fetchImpl))) {
+    return { install: REEL.path, base: REEL.path };
+  }
   const plugin = await findAddon(plugins, routes, REEL, fetchImpl);
   if (plugin) return plugin;
   return (await servesHealth(REEL.path, fetchImpl))
