@@ -47,6 +47,7 @@
     resumeSeekSeconds,
   } from '../lib/playbackProgress';
   import { playable, withoutRefused, type Playable } from '../lib/playable';
+  import { relayFetch } from '../lib/relayFetch';
   import { ensureDeferredSyncPolicy } from '../lib/syncLoader';
   import {
     pickSubtitleTrack,
@@ -1694,16 +1695,18 @@
         ? withoutRefused(claimed)
         : claimed;
     // Away from home every byte crosses the home upload: den-remux is told what the link carries, measured once.
-    // A direct remote origin can be measured before creation. Through the public control relay the link is what this
-    // browser remembers (timed on the title's page, or at an earlier play); with nothing remembered, the first session
-    // is measured inside for the next to ask with, and plays on as it is (`castMessage`). The receipt preparation is
-    // let finish first, so its requests are not on the connection being timed; its outcome is applied further down.
+    // A direct remote origin can be measured before creation. Through the public control relay, use any remembered
+    // link first and otherwise measure `/remux/speed` directly: neutral sessions and direct iOS `<video>` playback
+    // do not run the Cast iframe's post-load speed probe, so without this `maxBitrate` would stay unset on reload.
+    // The receipt preparation is let finish first, so its requests are not on the connection being timed; its outcome
+    // is applied further down.
     await receiptsPreparing;
     const maxBitrate =
       extra.maxBitrate ??
       (/^https?:/.test(route)
         ? await linkLimit(route)
-        : (publicMaxBitrate = relayLimit(route, publicMaxBitrate)));
+        : (publicMaxBitrate =
+            relayLimit(route, publicMaxBitrate) ?? (await linkLimit(route, relayFetch))));
     if (attempt.signal.aborted || ended) return false;
     // Not the very start, nor the credits. A resume the library holds as a fraction alone can't be named before the
     // video's length is known: it is sought to once the video has loaded, as before.
