@@ -64,7 +64,7 @@ COPY src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/app/target,sharing=locked \
-    rm -rf /app/target/release/.fingerprint/den-edge-* /app/target/release/deps/den_edge* /app/target/release/den-edge \
+    cargo clean --release -p den-edge \
     && cargo build --release --locked \
     && mkdir -p /out/data \
     && cp /app/target/release/den-edge /out/den-edge
