@@ -19,6 +19,14 @@
   const search = new URLSearchParams(location.search);
   const fullActions = search.has('actions');
   const noop = () => {};
+  const playedOn: string[] = [];
+  /** `same-name-tvs`: a second TV with the first one's name, as an Apple TV that joined the library twice has. */
+  const tvs = search.has('same-name-tvs')
+    ? [
+        { id: 'aaaa000000000001', name: 'Apple TV', play: 'A'.repeat(43) },
+        { id: 'bbbb000000000002', name: 'Apple TV', play: 'B'.repeat(43) },
+      ]
+    : [{ id: 'aaaa000000000001', name: 'Living room', play: 'A'.repeat(43) }];
 
   onMount(installKeyboardNavigation);
 
@@ -115,6 +123,7 @@
         seenCalls: () => number;
         reactionCalls: () => number;
         finishWatchlist: () => void;
+        playedOn: () => string[];
       };
     }
   ).fixture = {
@@ -123,6 +132,7 @@
     seenCalls: () => seenCalls,
     reactionCalls: () => reactionCalls,
     finishWatchlist: () => finishWatchlist?.(),
+    playedOn: () => playedOn,
   };
 </script>
 
@@ -149,8 +159,8 @@
       reactionCalls += 1;
       setReaction(reaction);
     }}
-    onplay={fullActions ? noop : undefined}
-    tvs={fullActions ? [{ id: 'aaaa000000000001', name: 'Living room', play: 'A'.repeat(43) }] : []}
+    onplay={fullActions ? (tv) => void playedOn.push(tv) : undefined}
+    tvs={fullActions ? tvs : []}
     onplayhere={fullActions ? noop : undefined}
     kidTitleAccessHandoff={search.has('kid-handoff')
       ? `${__DEN_TV_WEB_ORIGIN__ || location.origin}/movie/42`
