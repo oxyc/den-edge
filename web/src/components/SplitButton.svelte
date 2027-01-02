@@ -141,7 +141,8 @@
   </div>
   {#if open}
     <div class="split-menu" id={menuId} role="menu">
-      {#each alternates as item, index (item.label)}
+      <!-- Two TVs can share a name, so the label alone is no identity. -->
+      {#each alternates as item, index (`${item.label}:${index}`)}
         {#if index === 0}
           <Button
             bind:element={alternate}

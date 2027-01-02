@@ -396,6 +396,34 @@ test('a second touch closes the split Play menu in WebKit', async () => {
   }
 });
 
+test('two TVs with the same name both open in the split Play menu, each playing on its own TV', async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await mock(page);
+    await page.goto(`${E2E_ORIGIN}/test/detail-a11y.html?actions&same-name-tvs`);
+    const disclosure = page.getByRole('button', { name: 'More ways to play' });
+    const destinations = page.getByRole('menuitem', { name: 'Play on Apple TV' });
+    for (const index of [0, 1]) {
+      await disclosure.tap();
+      await expect(destinations).toHaveCount(2);
+      await destinations.nth(index).tap();
+      await expect(destinations).toHaveCount(0);
+    }
+    expect(await page.evaluate(() => window.fixture.playedOn())).toEqual([
+      'aaaa000000000001',
+      'bbbb000000000002',
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('desktop split destination preserves pointer-to-keyboard focus and menu behavior', async () => {
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
